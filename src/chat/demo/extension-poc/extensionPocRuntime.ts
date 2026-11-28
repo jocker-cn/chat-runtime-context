@@ -1,3 +1,4 @@
+import type { RunAgentInput } from "@ag-ui/client";
 import {
   addAssistantErrorMessage,
   AgUiAgentSource,
@@ -24,7 +25,7 @@ export interface ChatSubmission {
 }
 
 export interface ExtensionPocRuntimeOptions {
-  websocketUrl?: string;
+  sseUrl?: string;
   threadId?: string;
   history?: readonly DemoMessage[];
 }
@@ -43,7 +44,7 @@ export interface ExtensionPocRuntimeController {
 }
 
 export function createExtensionPocRuntime({
-  websocketUrl = "ws://localhost:8080/ws/copilot",
+  sseUrl = "/api/deepseek/chat/stream",
   threadId = "extension-poc",
   history = [],
 }: ExtensionPocRuntimeOptions = {}): ExtensionPocRuntimeController {
@@ -54,8 +55,8 @@ export function createExtensionPocRuntime({
   const sources = ["agent-a", "agent-b"].map((branchId, index) => {
     const label = index === 0 ? "Agent A" : "Agent B";
     const agent = createAgent({
-      transport: "websocket",
-      url: websocketUrl,
+      transport: "sse",
+      url: sseUrl,
       options: {
         agentId: branchId,
         description: label,
@@ -63,10 +64,13 @@ export function createExtensionPocRuntime({
         // The mock initializes both agents with context; history rendering remains on A.
         initialMessages: structuredClone([...history]),
         handleRunErrors: true,
+        showWorkflow: true,
+        transport: { serializeRun: serializeChatStreamRun },
       },
     });
     traceObserver.observe(agent, branchId);
-    return { branchId, label, metadata: { agent }, source: new AgUiAgentSource<string>({ id: branchId, label, agent }) };
+    const source = new AgUiAgentSource<string>({ id: branchId, label, agent });
+    return { branchId, label, metadata: { agent, liveMessageReader: source.messageReader }, source };
   });
   const runtime = new CompareChatRuntime<string, DemoMessage>({
     threadId,
@@ -154,6 +158,36 @@ function waitUntilRuntimeStopsRunning(runtime: CompareChatRuntime<string, DemoMe
     };
     unsubscribe = runtime.subscribe(checkStatus);
     checkStatus();
+  });
+}
+
+function serializeChatStreamRun(input: RunAgentInput): string {
+  const user = input.messages.findLast((message) => message.role === "user");
+  const content = user?.content;
+  const message = typeof content === "string"
+    ? content
+    : content?.flatMap((part) => part.type === "text" ? [part.text] : []).join("") ?? "";
+  const context = new Map<string, unknown>();
+  for (const { description, value } of input.context) {
+    let parsed: unknown = value;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      // Plain text is a valid context value.
+    }
+    if (description.trim()) {
+      context.set(description, parsed);
+    } else if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      Object.entries(parsed).forEach(([key, item]) => context.set(key, item));
+    }
+  }
+  return JSON.stringify({
+    threadId: input.threadId,
+    runId: input.runId,
+    turnId: user?.id,
+    message,
+    context: Object.fromEntries(context),
+    tools: input.tools,
   });
 }
 

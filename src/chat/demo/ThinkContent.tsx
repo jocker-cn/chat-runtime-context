@@ -1,20 +1,27 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useState, type ReactNode } from "react";
 
 export interface ThinkContentProps {
   title: string;
   children?: ReactNode;
   phase: string;
+  autoExpand?: boolean;
+  typing?: boolean;
 }
 
 export function ThinkContent({
   title,
   children,
   phase,
+  autoExpand,
+  typing = false,
 }: ThinkContentProps) {
   const titleId = useId();
   const contentId = useId();
   const hasContent =
     children !== null && children !== undefined && children !== "";
+  const [override, setOverride] = useState<{ autoExpand: boolean; open: boolean }>();
+  const open = override && override.autoExpand === autoExpand ? override.open : autoExpand ?? true;
+  const collapsible = hasContent && autoExpand !== undefined;
 
   return (
     <section
@@ -23,7 +30,7 @@ export function ThinkContent({
       role="article"
       tabIndex={0}
       aria-labelledby={titleId}
-      aria-describedby={hasContent ? contentId : undefined}
+      aria-describedby={hasContent && open ? contentId : undefined}
       aria-busy={phase !== "completed"}
     >
       <header
@@ -34,13 +41,46 @@ export function ThinkContent({
         aria-atomic="true"
       >
         <span className="thinking-card-indicator" aria-hidden="true" />
-        {title}
+        {collapsible ? (
+          <button
+            className="thinking-card-toggle"
+            type="button"
+            aria-expanded={open}
+            aria-controls={contentId}
+            onClick={() => setOverride({ autoExpand, open: !open })}
+          >
+            <span aria-hidden="true">{open ? "▾" : "▸"}</span> {title}
+          </button>
+        ) : title}
       </header>
       {hasContent ? (
-        <div id={contentId} className="thinking-card-content">
-          {children}
+        <div id={contentId} className="thinking-card-content" hidden={!open}>
+          {typeof children === "string" && autoExpand !== undefined
+            ? <TypewriterText text={children} active={typing && open} />
+            : children}
         </div>
       ) : null}
     </section>
   );
+}
+
+export function TypewriterText({ text, active }: { text: string; active: boolean }) {
+  const [length, setLength] = useState(() => active ? 0 : Array.from(text).length);
+  const characters = Array.from(text);
+  const total = characters.length;
+  const step = useEffectEvent(() => {
+    setLength((current) => Math.min(total, current + Math.max(1, Math.ceil((total - current) / 12))));
+  });
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  const animating = active && !reducedMotion;
+  const pending = animating && length < total;
+  useEffect(() => {
+    if (!animating) setLength(total);
+  }, [animating, total]);
+  useEffect(() => {
+    if (!pending) return;
+    const interval = window.setInterval(() => step(), 24);
+    return () => window.clearInterval(interval);
+  }, [pending]);
+  return <>{animating ? characters.slice(0, length).join("") : text}</>;
 }

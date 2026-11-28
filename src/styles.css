@@ -453,6 +453,15 @@ p {
   white-space: pre-wrap;
 }
 
+.thinking-card-toggle {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
+
 .message-card-tool {
   background: #182026;
   color: #dceee8;

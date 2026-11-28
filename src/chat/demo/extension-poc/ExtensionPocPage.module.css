@@ -202,6 +202,124 @@
   margin: var(--ui-space-1) 0 var(--ui-space-0-5);
 }
 
+.chatHeaderControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+.workflowModes {
+  display: flex;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-pill);
+  padding: 2px;
+}
+
+.workflowModes button {
+  background: none;
+  border: 0;
+  border-radius: inherit;
+  color: var(--ui-text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--ui-text-sm);
+  padding: 5px 9px;
+}
+
+.workflowModes button[aria-pressed="true"] {
+  background: var(--ui-selected);
+  color: var(--ui-text);
+}
+
+.workflowSingle,
+.workflowRow,
+.workflowList {
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-text-sm);
+}
+
+.workflowSingle,
+.workflowRow {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-width: 0;
+}
+
+.workflowRow {
+  padding: 0 0 4px;
+  margin: 0;
+  list-style: none;
+  overflow-x: auto;
+}
+
+.workflowRow li {
+  flex-shrink: 0;
+}
+
+.workflowItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.workflowRow .workflowItem {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-pill);
+  padding: 4px 9px;
+  white-space: nowrap;
+}
+
+.workflowKind {
+  font-size: 1rem;
+}
+
+.workflowState {
+  border-left: 1px solid var(--ui-border);
+  padding-left: 6px;
+  color: var(--ui-text-muted);
+}
+
+.workflowItem[data-status="running"] :is(.workflowState, .workflowKind) {
+  color: var(--ui-primary);
+}
+
+.workflowItem[data-status="failed"] :is(.workflowState, .workflowKind) {
+  color: #b44335;
+}
+
+.workflowExcerpt {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ui-text-muted);
+}
+
+.workflowPulse {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--ui-primary);
+}
+
+.workflowDetail {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.workflowDetail summary {
+  cursor: pointer;
+}
+
+.workflowDetail pre {
+  margin: 6px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .agentToggle {
   align-items: center;
   border: 1px solid var(--ui-border);

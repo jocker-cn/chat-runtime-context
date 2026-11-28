@@ -17,7 +17,7 @@ function useChatData(data: ChatSessionRepository) {
     vi.spyOn(chatData, key).mockImplementation(data[key] as never);
   }
 }
-import { FakeSocket } from "./backendSocketMock";
+import { FakeSse } from "./backendSseMock";
 
 beforeEach(() => {
   vi.stubGlobal("crypto", webcrypto);
@@ -50,10 +50,60 @@ afterEach(() => {
   window.localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  FakeSocket.instances = [];
+  FakeSse.requests = [];
 });
 
 describe("ExtensionPocPage", () => {
+  it("switches all three views over the same live workflow and folds Think when a tool arrives", async () => {
+    vi.stubGlobal("fetch", FakeSse.fetch());
+    const runtime = vi.spyOn(pocRuntime, "createExtensionPocRuntime");
+    render(<ExtensionPocPage sessionId="extension-poc" />);
+    await screen.findByRole("group", { name: "Workflow display" });
+    const controller = runtime.mock.results.at(-1)!.value as pocRuntime.ExtensionPocRuntimeController;
+    controller.setSecondaryAgentEnabled(false);
+    act(() => { controller.queue.enqueue({ text: "Look for updates" }); });
+    await waitFor(() => expect(FakeSse.requests).toHaveLength(1));
+    const stream = FakeSse.requests[0]!;
+    expect(stream.url).toBe("/api/deepseek/chat/stream");
+    expect(stream.input).toMatchObject({ message: "Look for updates", context: {}, tools: [] });
+    const send = async (event: string, message?: Record<string, unknown>) => {
+      await act(async () => stream.message({ event, message, runId: stream.input.runId }));
+    };
+    await send("thinking_delta", { id: "think-1", content: "Checking the inbox" });
+    const think = await screen.findByRole("button", { name: "Thought" });
+    expect(think.getAttribute("aria-expanded")).toBe("true");
+    await send("mcp_started", { id: "mcp-1", name: "get_server_time", parentToolCallId: "tool-1" });
+    const row = await screen.findByRole("list", { name: "Execution status" });
+    const firstIcon = within(row).getByRole("listitem");
+    expect(firstIcon.textContent).toContain("get_server_timeRunning");
+    await send("tool_started", { id: "tool-1", name: "get_server_time", source: "mcp" });
+    await waitFor(() => {
+      expect(think.getAttribute("aria-expanded")).toBe("false");
+      expect(within(row).getAllByRole("listitem")).toEqual([firstIcon]);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Single line" }));
+    expect(screen.queryByRole("button", { name: "Thought" })).toBeNull();
+    expect(within(screen.getByLabelText("Current activity")).getByText("get_server_time")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Expandable list" }));
+    expect(screen.getByLabelText("Execution details").querySelectorAll("details")).toHaveLength(2);
+    await send("mcp_result", { id: "mcp-1", parentToolCallId: "tool-1", content: "UTC time", status: "completed" });
+    fireEvent.click(screen.getByRole("button", { name: "Status icons" }));
+    const statuses = () => within(screen.getByRole("list", { name: "Execution status" })).getAllByRole("listitem");
+    const currentIcon = statuses()[0];
+    expect(currentIcon.textContent).toContain("get_server_timeRunning");
+    await send("tool_result", { id: "tool-1", content: "UTC time", status: "completed" });
+    await send("mcp_app", { id: "tool-1", name: "get_server_time", arguments: {} });
+    await waitFor(() => {
+      expect(statuses()).toEqual([currentIcon]);
+      expect(currentIcon.textContent).toContain("get_server_timeCompleted");
+    });
+    await send("tool_started", { id: "tool-2", name: "get_server_time", source: "mcp" });
+    await waitFor(() => expect(statuses().map((item) => item.textContent)).toEqual([
+      expect.stringContaining("get_server_timeCompleted"), expect.stringContaining("get_server_timeRunning"),
+    ]));
+    await send("completed");
+  });
+
   it("works with only a sessionId and does not copy old history into a new session on prop changes", async () => {
     const next = await chatData.createSession();
     const view = render(<ExtensionPocPage sessionId="extension-poc"/>);
@@ -348,21 +398,17 @@ describe("ExtensionPocPage", () => {
 
   it("names a chat after sending and retains its messages when switching histories", async () => {
     // Offline sources verify the UI flow without calling the user's LLM API.
-    vi.stubGlobal("WebSocket", class extends FakeSocket {
-      constructor(url: string) { super(url); queueMicrotask(() => this.open()); }
-      override send(payload: string) {
-        super.send(payload);
-        const { input } = JSON.parse(payload);
+    vi.stubGlobal("fetch", FakeSse.fetch((stream) => {
+        const { input } = stream;
         const prefix = input.threadId.endsWith("agent-a") ? "A" : "B";
-        const text = input.messages.filter((message: { role: string }) => message.role === "user").at(-1).content;
-        queueMicrotask(() => {
-          this.message({ event: "streaming_started", message: { id: `${prefix}-${input.runId}` } });
-          this.message({ event: "streaming", message: { id: `${prefix}-${input.runId}`, content: `${prefix} answer: ${text}` } });
-          this.message({ event: "streaming_completed", message: { id: `${prefix}-${input.runId}` } });
-          this.message({ event: "completed" });
-        });
-      }
-    });
+        const text = input.message;
+        const id = `${prefix}-${input.runId}`;
+        stream.message({ event: "streaming_started", message: { id } });
+        stream.message({ event: "streaming", message: { id, content: `${prefix} answer: ${text}` } });
+        stream.message({ event: "streaming_completed", message: { id } });
+        stream.message({ event: "completed" });
+        stream.end();
+    }));
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "新建对话" }));
     await screen.findByRole("heading", { name: "新对话" });

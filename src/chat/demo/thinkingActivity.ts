@@ -12,6 +12,7 @@ export interface ThinkingActivityContent {
   [key: string]: unknown;
   phase: ThinkingActivityPhase;
   text: string;
+  workflowStarted?: boolean;
 }
 
 export type ThinkingActivityMessage = Omit<

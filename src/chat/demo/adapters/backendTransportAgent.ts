@@ -40,6 +40,7 @@ export type BackendTransportAgentOptions = {
   initialMessages?: Message[];
   /** Convert failures to run-owned error messages before ending the stream. */
   handleRunErrors?: boolean;
+  showWorkflow?: boolean;
   onDisconnected?: (event: BackendTransportDisconnectEvent) => void;
 };
 
@@ -51,6 +52,7 @@ export type BackendTransportAgentCloseOptions = {
 export class BackendTransportAgent extends AbstractAgent {
   private readonly transport: BackendTransport;
   private readonly handleRunErrors: boolean;
+  private readonly showWorkflow: boolean;
   private activeRun?: {
     input: RunAgentInput;
     cancelled: boolean;
@@ -70,6 +72,7 @@ export class BackendTransportAgent extends AbstractAgent {
     });
     this.transport = transport;
     this.handleRunErrors = options.handleRunErrors ?? false;
+    this.showWorkflow = options.showWorkflow ?? false;
     if (options.onDisconnected) {
       this.onDisconnected = options.onDisconnected;
     }
@@ -107,20 +110,23 @@ export class BackendTransportAgent extends AbstractAgent {
 
   run(input: RunAgentInput): Observable<BaseEvent> {
     return new Observable<BaseEvent>((subscriber) => {
+      const emit = (event: BaseEvent) => subscriber.next(event);
+      const converter = createBackendMessageEventConverter(input, this.showWorkflow);
       const run = {
         input,
         cancelled: false,
         stop: (error?: Error) => {
           if (error) subscriber.error(error);
-          else subscriber.complete();
+          else {
+            converter.cancel().forEach(emit);
+            subscriber.complete();
+          }
         },
       };
       this.activeRun = run;
       subscriber.add(() => {
         if (this.activeRun === run) this.activeRun = undefined;
       });
-      const emit = (event: BaseEvent) => subscriber.next(event);
-      const converter = createBackendMessageEventConverter(input);
       converter.start().forEach(emit);
       if (subscriber.closed) return;
 
@@ -137,7 +143,7 @@ export class BackendTransportAgent extends AbstractAgent {
       try {
         disconnect = this.transport.run(input, {
           onMessage: (message) => {
-            if (subscriber.closed || run.cancelled) return;
+            if (subscriber.closed || run.cancelled || (message.runId && message.runId !== input.runId)) return;
             try {
               // Preserve native fields for independent AG-UI observers before the message conversion.
               emit({ type: EventType.RAW, source: "copilot-backend", event: message });

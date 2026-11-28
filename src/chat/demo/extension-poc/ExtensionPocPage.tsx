@@ -11,7 +11,13 @@ import {chatData} from "./chatHistory";
 import {ExtensionComposer} from "./ExtensionComposer";
 import styles from "./ExtensionPocPage.module.css";
 import {PendoChatSidecar} from "./analytics/sidecars";
-import {extensionPocRenderer} from "./McpAppCard";
+import {WorkflowModeContext, type WorkflowMode} from "./WorkflowStatusCard";
+
+const workflowModes = [
+    {id: "single", label: "Single line"},
+    {id: "list", label: "Expandable list"},
+    {id: "icons", label: "Status icons"},
+] as const;
 
 /** A single session page. History, Runtime and message interactions stay here. */
 export function ExtensionPocPage({sessionId}: { sessionId: string }) {
@@ -36,7 +42,7 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
 
     const controller = useMemo(() => createExtensionPocRuntime({
         threadId: sessionId,
-        websocketUrl: import.meta.env.VITE_COPILOT_WS_URL ?? "ws://localhost:8080/ws/copilot",
+        sseUrl: import.meta.env.VITE_COPILOT_SSE_URL,
         history,
     }), [sessionId, history]);
     const lifecycle = useRef(0);
@@ -64,6 +70,7 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
     }, [controller, history, sessionId]);
 
     const [secondaryEnabled, setSecondaryEnabled] = useState(true);
+    const [workflowMode, setWorkflowMode] = useState<WorkflowMode>("icons");
     const [reference, setReference] = useState<{ id: string; text: string }>();
     const [formError, setFormError] = useState("");
     const viewportRef = useRef<HTMLDivElement>(null);
@@ -111,14 +118,23 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
                     <h2>{title}</h2>
                     <p>Agent A 始终运行；Agent B 可按轮次关闭，不重建会话。</p>
                 </div>
-                <label className={styles.agentToggle}>
-                    <input
-                        type="checkbox"
-                        checked={secondaryEnabled}
-                        onChange={(event) => setSecondaryEnabled(event.target.checked)}
-                    />
+                <div className={styles.chatHeaderControls}>
+                    <div className={styles.workflowModes} role="group" aria-label="Workflow display">
+                        {workflowModes.map(({id, label}) => (
+                            <button type="button" key={id} aria-pressed={workflowMode === id} onClick={() => setWorkflowMode(id)}>
+                                {label}
+                            </button>
+                        ))}
+                    </div>
+                    <label className={styles.agentToggle}>
+                        <input
+                            type="checkbox"
+                            checked={secondaryEnabled}
+                            onChange={(event) => setSecondaryEnabled(event.target.checked)}
+                        />
                     <span>Agent B {secondaryEnabled ? "开启" : "关闭"}</span>
                 </label>
+                </div>
             </header>
 
             <div className={styles.chatBody}>
@@ -126,13 +142,15 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
                                         className={styles.navigationRail} markerClassName={styles.navigationMarker}
                                         tooltipClassName={styles.navigationTooltip}/>
                 <div ref={viewportRef} className={styles.chatViewport}>
+                    <WorkflowModeContext.Provider value={workflowMode}>
                     <ToolPresentationProvider>
-                        <ChatRuntimeView runtime={controller.runtime} renderer={extensionPocRenderer} extensions={extensions}
+                        <ChatRuntimeView runtime={controller.runtime} renderer={demoRenderer} extensions={extensions}
                                          renderInput={renderDemoInput}
                                          classNames={{root: styles.runtime, branch: styles.branch}}
                                          empty={<p className={styles.chatEmpty}>从下方输入框开始对话。</p>}
                                          loadingIndicator={<p className={styles.loading}>正在生成回复…</p>}/>
                     </ToolPresentationProvider>
+                    </WorkflowModeContext.Provider>
                 </div>
             </div>
 

@@ -13,14 +13,13 @@ import {
   type DemoMessage,
 } from "./demoMessage";
 import { MarkdownMessage } from "./MarkdownMessage";
-import { ThinkContent } from "./ThinkContent";
-import {
-  isThinkingActivityMessage,
-  type ThinkingActivityPhase,
-} from "./thinkingActivity";
+import { isThinkingActivityMessage } from "./thinkingActivity";
 import { ApiRequestAction } from "./ApiRequestAction";
 import { MessageContentEditor } from "./MessageContentEditor";
 import { MCP_APP_ACTIVITY_TYPE } from "./mcpAppActivity";
+import { McpAppCard } from "./extension-poc/McpAppCard";
+import { WorkflowStatusCard, WorkflowThinkingCard } from "./extension-poc/WorkflowStatusCard";
+import { isWorkflowActivity } from "./workflowActivity";
 import { ResponseTraceDialog, useResponseTrace, type ResponseTraceStore } from "../../features/ai-response-trace";
 
 export interface DemoChatExtensions extends ChatExtensionStore {
@@ -47,15 +46,16 @@ export const demoRenderer = createFrameRenderer<DemoMessage>({
     activity: [
       {
         condition: (message) => message.role === "activity" && message.activityType === MCP_APP_ACTIVITY_TYPE,
-        card: () => null,
+        card: McpAppCard,
       },
+      { condition: isWorkflowActivity, card: WorkflowStatusCard },
       {
         condition: isDemoAiErrorMessage,
         card: AiErrorMessageCard,
       },
       {
         condition: isThinkingActivityMessage,
-        card: ThinkingActivityCard,
+        card: WorkflowThinkingCard,
       },
     ],
     tool: ToolMessageCard,
@@ -256,34 +256,6 @@ function ReasoningMessageCard({ message }: FrameCardProps<DemoMessage>) {
       </div>
     </article>
   );
-}
-
-function ThinkingActivityCard({ message }: FrameCardProps<DemoMessage>) {
-  if (!isThinkingActivityMessage(message)) {
-    return null;
-  }
-
-  return (
-    <ThinkContent
-      title={thinkingTitle(message.content.phase)}
-      phase={message.content.phase}
-    >
-      {message.content.text}
-    </ThinkContent>
-  );
-}
-
-function thinkingTitle(phase: ThinkingActivityPhase) {
-  switch (phase) {
-    case "processing":
-      return "Processing";
-    case "thought":
-      return "Thought";
-    case "answering":
-      return "AI Search";
-    case "completed":
-      return "How AI Think";
-  }
 }
 
 function ToolMessageCard({ message }: FrameCardProps<DemoMessage>) {

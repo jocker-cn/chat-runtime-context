@@ -1,25 +1,24 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addAssistantErrorMessage } from "../../../src/core";
-import { FakeSocket } from "./backendSocketMock";
+import { FakeSse } from "./backendSseMock";
 import { createExtensionPocRuntime, type ExtensionPocRuntimeController } from "../../../src/chat/demo/extension-poc/extensionPocRuntime";
 import {createInitialChatHistory} from "../../../src/chat/demo/extension-poc/chatHistory";
 
 const controllers: ExtensionPocRuntimeController[] = [];
-beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
+beforeEach(() => vi.stubGlobal("fetch", FakeSse.fetch()));
 afterEach(async () => {
   await Promise.allSettled(controllers.splice(0).map((controller) => controller.dispose()));
   vi.unstubAllGlobals();
-  FakeSocket.instances = [];
+  FakeSse.requests = [];
 });
 
 async function startChat() {
   const controller = createExtensionPocRuntime();
   controllers.push(controller);
   const handle = await controller.runtime.send("Question");
-  await vi.waitFor(() => expect(FakeSocket.instances).toHaveLength(2));
-  const [a, b] = FakeSocket.instances;
-  a!.open(); b!.open();
+  await vi.waitFor(() => expect(FakeSse.requests).toHaveLength(2));
+  const [a, b] = FakeSse.requests;
   return { controller, handle, a: a!, b: b! };
 }
 
@@ -30,8 +29,8 @@ describe("extension-poc branch errors", () => {
     a.message({ event: "streaming_started", message: { id: "partial-a" } });
     a.message({ event: "streaming", message: { id: "partial-a", content: "Partial answer" } });
     if (failure === "backend") a.message({ event: "error", error: "Insufficient Balance" });
-    if (failure === "disconnect") { a.onerror?.(); a.end(); }
-    if (failure === "parse") a.onmessage?.({ data: "not-json" });
+    if (failure === "disconnect") a.end();
+    if (failure === "parse") a.frame("tool_started", "not-json");
     await vi.waitFor(() => expect(controller.runtime.getSnapshot().branchesById[handle.branchIds[0]!]!.status).toBe("error"));
     const snapshot = controller.runtime.getSnapshot();
     const messages = snapshot.branchesById[handle.branchIds[0]!]!.messageReader.getMessages();
@@ -55,6 +54,7 @@ describe("extension-poc branch errors", () => {
     await vi.waitFor(() => expect(controller.runtime.getSnapshot().status).toBe("error"));
     expect(controller.runtime.getSnapshot().branchesById[handle.branchIds[0]!]!.messageReader.getMessages()).toEqual([
       expect.objectContaining({ role: "activity", activityType: "error", content: { message: "Unavailable", phase: "error", thinkingText: "" } }),
+      expect.objectContaining({ role: "activity", activityType: "workflow_status_row", content: expect.objectContaining({ items: [], phase: "failed" }) }),
     ]);
   });
 
@@ -79,8 +79,7 @@ describe("extension-poc branch errors", () => {
         expect.objectContaining({ activityType: "error", content: { message: `External ${index === 0 ? "A" : "B"} error` } }),
       ]);
     }
-    expect(a.sent).toHaveLength(1);
-    expect(b.sent).toHaveLength(1);
+    expect(FakeSse.requests).toHaveLength(2);
     await addAssistantErrorMessage(controller.runtime, { content: { message: "Standalone error" } }, "agent-a");
     expect(controller.runtime.getSnapshot().turnIds).toHaveLength(4);
   });
@@ -141,25 +140,28 @@ describe("extension-poc session runtime", () => {
     expect(controller.responseTraces.getSnapshot(refB)?.entries.some((entry) => entry.type === "function_call")).toBe(false);
   });
 
-  it("restores A's history and initializes both mock agents with the full transcript", async () => {
+  it("restores A's history, initializes both agents, and sends the new message to SSE", async () => {
     const history = createInitialChatHistory();
     const controller = createExtensionPocRuntime({history});
     controllers.push(controller);
     const snapshot = controller.runtime.getSnapshot();
     expect(snapshot.turnIds).toHaveLength(2);
     expect(Object.values(snapshot.branchesById).map((branch) => branch.sourceId)).toEqual(["agent-a", "agent-a"]);
-    await controller.runtime.send("Continue");
-    await vi.waitFor(() => expect(FakeSocket.instances).toHaveLength(2));
-    for (const socket of FakeSocket.instances) socket.open();
-    await vi.waitFor(() => expect(FakeSocket.instances.every((socket) => socket.sent.length === 1)).toBe(true));
-    for (const socket of FakeSocket.instances) {
-      const request = JSON.parse(socket.sent[0]!);
-      expect(request.input.messages.slice(0, history.length)).toEqual(history);
-      socket.message({event: "completed"});
+    const handle = await controller.runtime.send("Continue");
+    await vi.waitFor(() => expect(FakeSse.requests).toHaveLength(2));
+    for (const branchId of handle.branchIds) {
+      const reader = controller.runtime.getSnapshot().branchesById[branchId]?.metadata?.liveMessageReader;
+      expect(reader).toBeDefined();
+      expect((reader as { getMessages(): readonly unknown[] }).getMessages().slice(0, history.length)).toEqual(history);
+    }
+    for (const request of FakeSse.requests) {
+      expect(request.input.message).toBe("Continue");
+      expect(request.input.turnId).toBe(`${handle.turnId}:input`);
+      request.message({event: "completed"});
     }
   });
 
-  it("changes the next dispatch's sources without cancelling an active B or rebuilding sockets", async () => {
+  it("changes the next dispatch's sources without cancelling an active B", async () => {
     const { controller, handle, a, b } = await startChat();
     controller.setSecondaryAgentEnabled(false);
     expect(controller.runtime.getSnapshot().branchesById[handle.branchIds[1]!]!.status).toBe("running");
@@ -168,22 +170,20 @@ describe("extension-poc session runtime", () => {
     await vi.waitFor(() => expect(controller.runtime.getSnapshot().status).not.toBe("running"));
 
     controller.queue.enqueue({ text: "Only A", referencedMessageId: "original-answer" });
-    await vi.waitFor(() => expect(a.sent).toHaveLength(2));
-    expect(b.sent).toHaveLength(1);
+    await vi.waitFor(() => expect(FakeSse.requests).toHaveLength(3));
+    expect(FakeSse.requests[2]?.input.threadId).toBe(a.input.threadId);
     const snapshot = controller.runtime.getSnapshot();
     const turn = snapshot.turnsById[snapshot.turnIds.at(-1)!]!;
     expect(turn.inputMessage).toMatchObject({ content: "Only A", referencedMessageId: "original-answer" });
     expect(turn.branchIds.map((id) => snapshot.branchesById[id]!.sourceId)).toEqual(["agent-a"]);
-    a.message({ event: "completed" });
+    FakeSse.requests[2]!.message({ event: "completed" });
     await vi.waitFor(() => expect(controller.runtime.getSnapshot().status).not.toBe("running"));
 
     controller.setSecondaryAgentEnabled(true);
     controller.queue.enqueue({ text: "Both again" });
-    await vi.waitFor(() => expect(b.sent).toHaveLength(2));
-    expect(a.sent).toHaveLength(3);
-    expect(FakeSocket.instances).toHaveLength(2);
-    a.message({ event: "completed" });
-    b.message({ event: "completed" });
+    await vi.waitFor(() => expect(FakeSse.requests).toHaveLength(5));
+    expect(FakeSse.requests.slice(3).map((request) => request.input.threadId)).toEqual([a.input.threadId, b.input.threadId]);
+    for (const request of FakeSse.requests.slice(3)) request.message({ event: "completed" });
   });
 
 });

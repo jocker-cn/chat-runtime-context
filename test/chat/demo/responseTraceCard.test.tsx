@@ -4,15 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatRuntimeView, createChatExtensionStore } from "../../../src/core";
 import { demoRenderer } from "../../../src/chat/demo/demoRenderer";
 import { createExtensionPocRuntime, type ExtensionPocRuntimeController } from "../../../src/chat/demo/extension-poc/extensionPocRuntime";
-import { FakeSocket } from "./backendSocketMock";
+import { FakeSse } from "./backendSseMock";
 
 const controllers: ExtensionPocRuntimeController[] = [];
-beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
+beforeEach(() => vi.stubGlobal("fetch", FakeSse.fetch()));
 afterEach(async () => {
   cleanup();
   await Promise.allSettled(controllers.splice(0).map((controller) => controller.dispose()));
   vi.unstubAllGlobals();
-  FakeSocket.instances = [];
+  FakeSse.requests = [];
 });
 
 async function start() {
@@ -24,9 +24,8 @@ async function start() {
   });
   render(<ChatRuntimeView runtime={controller.runtime} renderer={demoRenderer} extensions={extensions} />);
   await act(async () => { await controller.runtime.send("Question"); });
-  await waitFor(() => expect(FakeSocket.instances).toHaveLength(2));
-  const [a, b] = FakeSocket.instances;
-  await act(async () => { a!.open(); b!.open(); });
+  await waitFor(() => expect(FakeSse.requests).toHaveLength(2));
+  const [a, b] = FakeSse.requests;
   return { controller, a: a!, b: b! };
 }
 
@@ -57,7 +56,7 @@ describe("Message Card optional response trace action", () => {
     expect(document.activeElement).toBe(button);
     fireEvent.click(button);
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(a.sent).toHaveLength(1);
+    expect(FakeSse.requests).toHaveLength(2);
     await act(async () => { b.message({ event: "completed" }); });
   });
 
@@ -65,15 +64,15 @@ describe("Message Card optional response trace action", () => {
     const { a, b } = await start();
     await act(async () => {
       if (failure === "backend") a.message({ event: "error", error: "Unavailable" });
-      if (failure === "disconnect") { a.onerror?.(); a.end(); }
-      if (failure === "parse") a.onmessage?.({ data: "not-json" });
+      if (failure === "disconnect") a.end();
+      if (failure === "parse") a.frame("tool_started", "not-json");
     });
     const button = await screen.findByRole("button", { name: "查看响应过程" });
     await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(button);
     fireEvent.click(screen.getByRole("button", { name: "查看 error 内容" }));
     const detail = screen.getByRole("region", { name: "事件详情" }).textContent;
-    expect(detail).toMatch(failure === "backend" ? /Unavailable/ : failure === "disconnect" ? /WebSocket/ : /JSON|Unexpected/);
+    expect(detail).toMatch(failure === "backend" ? /Unavailable/ : failure === "disconnect" ? /SSE/ : /JSON|Unexpected/);
     await act(async () => { b.message({ event: "completed" }); });
   });
 });

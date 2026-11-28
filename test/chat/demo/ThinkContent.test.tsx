@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ThinkContent } from "../../../src/chat/demo/ThinkContent";
 
 afterEach(cleanup);
@@ -36,5 +36,30 @@ describe("ThinkContent accessibility", () => {
     expect(document.getElementById(descriptionId!)?.textContent).toBe(
       "Compared rollback readiness and metrics.",
     );
+  });
+
+  it("types into the expanded panel, collapses when a tool arrives, and keeps the text available", () => {
+    vi.useFakeTimers();
+    try {
+      const text = "Checking the latest tool output.";
+      const { rerender } = render(
+        <ThinkContent title="Thinking" phase="thought" autoExpand typing>{text}</ThinkContent>,
+      );
+      const toggle = screen.getByRole("button", { name: "Thinking" });
+      const content = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(content.textContent).toBe("");
+      act(() => vi.advanceTimersByTime(24));
+      expect(content.textContent).toMatch(/^Che/);
+
+      rerender(<ThinkContent title="Thinking" phase="thought" autoExpand={false}>{text}</ThinkContent>);
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(content.hidden).toBe(true);
+      fireEvent.click(toggle);
+      expect(content.hidden).toBe(false);
+      expect(content.textContent).toBe(text);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

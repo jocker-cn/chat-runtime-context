@@ -1,13 +1,12 @@
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { McpUiToolResultNotificationSchema } from "@modelcontextprotocol/ext-apps";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
-import { useToolPresentation, type FrameCardProps, type FrameRenderer } from "../../../core";
-import { demoRenderer } from "../demoRenderer";
+import { useToolPresentation, type FrameCardProps } from "../../../core";
 import type { DemoMessage } from "../demoMessage";
+import { WorkflowModeContext } from "./WorkflowStatusCard";
 import {
-  MCP_APP_ACTIVITY_TYPE,
   readMcpAppPayload,
   type McpAppPayload,
 } from "../mcpAppActivity";
@@ -26,15 +25,12 @@ const selectionParams = z.object({
   })),
 });
 
-export const extensionPocRenderer: FrameRenderer<DemoMessage> = {
-  getCard(message, context) {
-    return message.role === "activity" && message.activityType === MCP_APP_ACTIVITY_TYPE
-      ? McpAppCard
-      : demoRenderer.getCard(message, context);
-  },
-};
+export function McpAppCard(props: FrameCardProps<DemoMessage>) {
+  const mode = useContext(WorkflowModeContext);
+  return mode ? <McpAppContent {...props} /> : null;
+}
 
-function McpAppCard({ message }: FrameCardProps<DemoMessage>) {
+function McpAppContent({ message }: FrameCardProps<DemoMessage>) {
   const { openDialog } = useToolPresentation();
   const [selectedCount, setSelectedCount] = useState<number>();
   const payload = useMemo(() => readMcpAppPayload(message.content), [message.content]);

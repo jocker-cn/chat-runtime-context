@@ -418,3 +418,42 @@ describe("MCP App messages", () => {
     ]);
   });
 });
+
+describe("workflow status activities", () => {
+  it("keeps result-first calls complete and uses one row for interleaved tool and MCP updates", () => {
+    const converter = createBackendMessageEventConverter(runInput("workflow"), true);
+    expect(converter.start().at(-1)).toMatchObject({
+      messageId: "workflow-row:workflow",
+      content: { items: [] },
+    });
+    const first = converter.convert({
+      event: "mcp_result",
+      message: { id: "mcp-1", parentToolCallId: "tool-1", content: "ready" },
+    }).events;
+    expect(first[0]).toMatchObject({ content: { workflowStarted: true } });
+    converter.convert({ event: "tool_started", message: { id: "tool-1", name: "Search", source: "mcp" } });
+    const lateStart = converter.convert({
+      event: "mcp_started",
+      message: { id: "mcp-1", name: "Gmail", parentToolCallId: "tool-1" },
+    }).events;
+
+    expect(lateStart).toEqual([expect.objectContaining({
+      messageId: "workflow-row:workflow",
+      content: expect.objectContaining({
+        items: [
+          expect.objectContaining({ id: "mcp:mcp-1", name: "Gmail", status: "completed", detail: "ready" }),
+          expect.objectContaining({ id: "tool:tool-1", name: "Search", status: "running" }),
+        ],
+      }),
+    })]);
+  });
+
+  it("uses activity messages for server tools and leaves frontend execution events intact", () => {
+    const converter = createBackendMessageEventConverter(runInput("workflow"), true);
+    const call = { event: "function_call" as const, message: { id: "call-1", name: "Search" } };
+    const server = converter.convert({ ...call, message: { ...call.message, source: "backend" } });
+    expect(server.events.every((event) => event.type === EventType.ACTIVITY_SNAPSHOT)).toBe(true);
+    const frontend = converter.convert({ ...call, message: { ...call.message, id: "call-2", source: "frontend" } });
+    expect(frontend.events.map((event) => event.type)).toContain(EventType.TOOL_CALL_END);
+  });
+});
