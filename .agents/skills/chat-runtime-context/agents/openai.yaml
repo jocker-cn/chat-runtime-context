@@ -1,0 +1,4 @@
+interface:
+  display_name: "Chat Runtime 项目开发规范"
+  short_description: "按现有架构定位聊天、工作台、扩展配置和观测需求，核对规划与验收边界"
+  default_prompt: "使用 $chat-runtime-context，在现有项目中定位本次需求的实现层、约束和验证入口。"
