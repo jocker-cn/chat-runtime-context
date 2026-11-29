@@ -1,11 +1,9 @@
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { McpUiToolResultNotificationSchema } from "@modelcontextprotocol/ext-apps";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { z } from "zod";
-import { useToolPresentation, type FrameCardProps } from "../../../core";
 import type { DemoMessage } from "../demoMessage";
-import { WorkflowModeContext } from "./WorkflowStatusCard";
+import { withMcpAppsClient } from "./mcpAppsClient";
 import {
   readMcpAppPayload,
   type McpAppPayload,
@@ -25,41 +23,65 @@ const selectionParams = z.object({
   })),
 });
 
-export function McpAppCard(props: FrameCardProps<DemoMessage>) {
-  const mode = useContext(WorkflowModeContext);
-  return mode ? <McpAppContent {...props} /> : null;
-}
-
-function McpAppContent({ message }: FrameCardProps<DemoMessage>) {
-  const { openDialog } = useToolPresentation();
+export function McpAppCard({ message }: { message: DemoMessage }) {
   const [selectedCount, setSelectedCount] = useState<number>();
   const payload = useMemo(() => readMcpAppPayload(message.content), [message.content]);
-  if (!payload || (payload.resourceUri !== recordPickerUri && payload.resourceUri !== analyticsDashboardUri)) return null;
+  if (!payload) return null;
 
   if (payload.resourceUri === analyticsDashboardUri) {
-    return (
-      <article className="message-card" aria-label="经营分析看板消息">
-        <button
-          type="button"
-          className={styles.mcpOpenButton}
-          onClick={() => openDialog({
-            title: "经营分析看板",
-            size: "large",
-            render: () => <McpAppFrame payload={payload} title="经营分析看板" />,
-          })}
-        >
-          查看经营看板
-        </button>
-      </article>
-    );
+    return <AnalyticsDashboardCard payload={payload} />;
   }
 
+  const isRecordPicker = payload.resourceUri === recordPickerUri;
+  const title = isRecordPicker ? "订单记录选择器" : payload.resourceUri.slice("ui://".length).split("/")[0] || "MCP App";
   return (
-    <article className={`message-card ${styles.mcpCard}`} aria-label="订单记录选择器消息">
-      <McpAppFrame payload={payload} title="订单记录选择器" onSelectionCount={setSelectedCount} />
+    <article className={`message-card ${styles.mcpCard}`} aria-label={`${title}消息`}>
+      <McpAppFrame payload={payload} title={title} onSelectionCount={isRecordPicker ? setSelectedCount : undefined} />
       {selectedCount !== undefined && (
         <p className={styles.mcpSelection} role="status">宿主收到 {selectedCount} 条选中记录</p>
       )}
+    </article>
+  );
+}
+
+function AnalyticsDashboardCard({ payload }: { payload: McpAppPayload }) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <article className="message-card" aria-label="经营分析看板消息">
+      <button
+        type="button"
+        className={styles.mcpOpenButton}
+        aria-haspopup="dialog"
+        onClick={() => {
+          dialogRef.current?.showModal();
+          setOpen(true);
+        }}
+      >
+        查看经营看板
+      </button>
+      <dialog
+        ref={dialogRef}
+        className={styles.mcpDialog}
+        aria-labelledby={titleId}
+        onClose={(event) => {
+          if (!event.currentTarget.open) setOpen(false);
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) event.currentTarget.close();
+        }}
+      >
+        <header className={styles.mcpDialogHeader}>
+          <h2 id={titleId}>经营分析看板</h2>
+          <button type="button" aria-label="关闭经营分析看板" onClick={() => dialogRef.current?.close()}>×</button>
+        </header>
+        {open && (
+          <div className={styles.mcpDialogContent}>
+            <McpAppFrame payload={payload} title="经营分析看板" />
+          </div>
+        )}
+      </dialog>
     </article>
   );
 }
@@ -85,7 +107,14 @@ function McpAppFrame({ payload, title, onSelectionCount }: {
     }
 
     const controller = new AbortController();
-    const bridge = new AppBridge(null, { name: "Chat Runtime", version: "0.1.0" }, {});
+    const bridge = new AppBridge(null, { name: "Chat Runtime", version: "0.1.0" }, {
+      serverTools: {},
+      serverResources: {},
+    });
+    bridge.oncalltool = (params, { mcpReq }) => withMcpAppsClient(controller.signal, (client) =>
+      client.callTool(params, { signal: mcpReq.signal }));
+    bridge.onreadresource = (params, { mcpReq }) => withMcpAppsClient(controller.signal, (client) =>
+      client.readResource(params, { signal: mcpReq.signal }));
     const fail = () => {
       if (!controller.signal.aborted) setState("error");
     };
@@ -96,12 +125,12 @@ function McpAppFrame({ payload, title, onSelectionCount }: {
         { params: selectionParams },
         ({ selectedRecords }) => onSelectionCount(selectedRecords.length),
       );
-      bridge.onsizechange = ({ height }) => {
-        if (typeof height === "number" && Number.isFinite(height) && height > 0) {
-          setHeight(Math.min(520, Math.max(200, Math.ceil(height))));
-        }
-      };
     }
+    bridge.onsizechange = ({ height }) => {
+      if (typeof height === "number" && Number.isFinite(height) && height > 0) {
+        setHeight(Math.min(onSelectionCount ? 520 : 720, Math.max(200, Math.ceil(height))));
+      }
+    };
 
     bridge.oninitialized = () => {
       void bridge.sendToolInput({ arguments: payload.toolInput })
@@ -132,7 +161,7 @@ function McpAppFrame({ payload, title, onSelectionCount }: {
         ref={iframe}
         title={title}
         className={styles.mcpFrame}
-        style={onSelectionCount ? { height } : undefined}
+        style={{ height }}
         hidden={state !== "ready"}
         tabIndex={0}
         sandbox="allow-scripts"
@@ -143,23 +172,12 @@ function McpAppFrame({ payload, title, onSelectionCount }: {
 }
 
 async function readAppHtml(uri: string, signal: AbortSignal) {
-  const client = new Client({ name: "chat-runtime-mcp-apps", version: "0.1.0" });
-  const transport = new StreamableHTTPClientTransport(new URL("/mcp-apps", window.location.origin), {
-    fetch: (input, init) => fetch(input, {
-      ...init,
-      signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
-    }),
-  });
-
-  try {
-    await client.connect(transport);
+  return withMcpAppsClient(signal, async (client) => {
     const { contents } = await client.readResource({ uri }, { signal });
     const resource = contents.find((entry) => entry.uri === uri && entry.mimeType === "text/html;profile=mcp-app");
     if (!resource || !("text" in resource)) throw new Error("MCP app HTML was not returned.");
     return resource.text;
-  } finally {
-    await client.close();
-  }
+  });
 }
 
 function sandboxDocument(html: string) {

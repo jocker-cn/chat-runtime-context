@@ -1,8 +1,8 @@
-import {useEffect, useMemo, useRef, useState} from "react";
+import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from "react";
 import {
     ChatRuntimeView, ChatTurnNavigationRail, useChatTurnNavigation,
-    createChatExtensionStore, findChatMessageById, ToolPresentationProvider,
-    type ChatViewportAdapter, type FrameCardProps,
+    createChatExtensionStore, findChatMessageById,
+    type ChatExtensionStore, type ChatViewportAdapter, type FrameCardProps,
 } from "../../../core";
 import {demoRenderer, type DemoChatExtensions} from "../demoRenderer";
 import {getDemoMessageText, type DemoMessage} from "../demoMessage";
@@ -11,7 +11,8 @@ import {chatData} from "./chatHistory";
 import {ExtensionComposer} from "./ExtensionComposer";
 import styles from "./ExtensionPocPage.module.css";
 import {PendoChatSidecar} from "./analytics/sidecars";
-import {WorkflowModeContext, type WorkflowMode} from "./WorkflowStatusCard";
+import {workflowModeExtension, type WorkflowMode} from "./WorkflowStatusCard";
+import {ResponsiveSidePanel} from "./ResponsiveSidePanel";
 
 const workflowModes = [
     {id: "single", label: "Single line"},
@@ -70,7 +71,6 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
     }, [controller, history, sessionId]);
 
     const [secondaryEnabled, setSecondaryEnabled] = useState(true);
-    const [workflowMode, setWorkflowMode] = useState<WorkflowMode>("icons");
     const [reference, setReference] = useState<{ id: string; text: string }>();
     const [formError, setFormError] = useState("");
     const viewportRef = useRef<HTMLDivElement>(null);
@@ -81,8 +81,9 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
     useEffect(() => {
         controller.setSecondaryAgentEnabled(secondaryEnabled);
     }, [controller, secondaryEnabled]);
-    const extensions = useMemo<DemoChatExtensions>(() => Object.assign(createChatExtensionStore(), {
+    const sessionExtensions = useMemo<DemoChatExtensions>(() => Object.assign(createChatExtensionStore(), {
         allowMessageEditing: true,
+        getWorkflowMode,
         responseTraces: controller.responseTraces,
         resolveResponseTrace: controller.resolveResponseTrace,
         resolveMessageById: (id: string) => findChatMessageById(controller.runtime, id),
@@ -91,6 +92,12 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
             setFormError(revealReferencedMessage(viewportRef.current, id) ? "" : "原消息已删除或当前分支不可见。");
         },
     }), [controller]);
+    const readWorkflowMode = () => sessionExtensions.getWorkflowMode?.();
+    const workflowMode = useSyncExternalStore(
+        useCallback((notify: () => void) => sessionExtensions.subscribe(...workflowModeExtension, notify), [sessionExtensions]),
+        readWorkflowMode,
+        readWorkflowMode,
+    );
     const sendMessage = (message: ChatSubmission) => {
         controller.queue.enqueue(message);
         setReference(undefined);
@@ -112,62 +119,66 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
     return (
         <section className={styles.chatColumn} aria-label={`聊天：${title}`}>
             <PendoChatSidecar runtime={controller.runtime} queue={controller.queue} secondaryEnabled={secondaryEnabled}/>
-            <header className={styles.chatHeader}>
-                <div>
-                    <span className={styles.overline}>COMPARE AGENT RUNTIME</span>
-                    <h2>{title}</h2>
-                    <p>Agent A 始终运行；Agent B 可按轮次关闭，不重建会话。</p>
-                </div>
-                <div className={styles.chatHeaderControls}>
-                    <div className={styles.workflowModes} role="group" aria-label="Workflow display">
-                        {workflowModes.map(({id, label}) => (
-                            <button type="button" key={id} aria-pressed={workflowMode === id} onClick={() => setWorkflowMode(id)}>
-                                {label}
-                            </button>
-                        ))}
+            <ResponsiveSidePanel
+                title="聊天设置"
+                header={<div className={styles.chatHeader}><h2>{title}</h2></div>}
+                panel={(
+                    <div className={styles.chatSettings}>
+                        <div className={styles.workflowModes} role="group" aria-label="工作流展示">
+                            <p>工作流展示</p>
+                            {workflowModes.map(({id, label}) => (
+                                <button type="button" key={id} aria-pressed={workflowMode === id}
+                                        onClick={() => sessionExtensions.set<WorkflowMode>(...workflowModeExtension, id)}>
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                        <label className={styles.agentToggle}>
+                            <span>
+                                <strong>Agent B</strong>
+                                <small>开启后按轮次与 Agent A 对比</small>
+                            </span>
+                            <input
+                                type="checkbox"
+                                checked={secondaryEnabled}
+                                onChange={(event) => setSecondaryEnabled(event.target.checked)}
+                            />
+                        </label>
                     </div>
-                    <label className={styles.agentToggle}>
-                        <input
-                            type="checkbox"
-                            checked={secondaryEnabled}
-                            onChange={(event) => setSecondaryEnabled(event.target.checked)}
-                        />
-                    <span>Agent B {secondaryEnabled ? "开启" : "关闭"}</span>
-                </label>
-                </div>
-            </header>
-
-            <div className={styles.chatBody}>
-                <ChatTurnNavigationRail navigation={navigation} ariaLabel="对话轮次导航"
-                                        className={styles.navigationRail} markerClassName={styles.navigationMarker}
-                                        tooltipClassName={styles.navigationTooltip}/>
-                <div ref={viewportRef} className={styles.chatViewport}>
-                    <WorkflowModeContext.Provider value={workflowMode}>
-                    <ToolPresentationProvider>
-                        <ChatRuntimeView runtime={controller.runtime} renderer={demoRenderer} extensions={extensions}
+                )}
+            >
+                <div className={styles.chatBody}>
+                    <ChatTurnNavigationRail navigation={navigation} ariaLabel="对话轮次导航"
+                                            className={styles.navigationRail} markerClassName={styles.navigationMarker}
+                                            tooltipClassName={styles.navigationTooltip}/>
+                    <div ref={viewportRef} className={styles.chatViewport}>
+                        <ChatRuntimeView runtime={controller.runtime} renderer={demoRenderer} extensions={sessionExtensions}
                                          renderInput={renderDemoInput}
                                          classNames={{root: styles.runtime, branch: styles.branch}}
                                          empty={<p className={styles.chatEmpty}>从下方输入框开始对话。</p>}
                                          loadingIndicator={<p className={styles.loading}>正在生成回复…</p>}/>
-                    </ToolPresentationProvider>
-                    </WorkflowModeContext.Provider>
+                    </div>
                 </div>
-            </div>
 
-            <div className={styles.composerArea}>
-                <p className={styles.pocNote}>
-                    扩展配置和 / 调用目前仅在 UI 层生成 invocation；实际 Agent 指令、Skill、MCP、Plugin 尚未发送给 BE 执行。
-                </p>
-                {formError && <p className={styles.formError} role="alert">{formError}</p>}
-                <ExtensionComposer
-                    reference={reference}
-                    onClearReference={() => setReference(undefined)}
-                    onNavigateReference={(id) => extensions.navigateToMessage?.(id)}
-                    onSend={sendMessage}
-                />
-            </div>
+                <div className={styles.composerArea}>
+                    <p className={styles.pocNote}>
+                        扩展配置和 / 调用目前仅在 UI 层生成 invocation；实际 Agent 指令、Skill、MCP、Plugin 尚未发送给 BE 执行。
+                    </p>
+                    {formError && <p className={styles.formError} role="alert">{formError}</p>}
+                    <ExtensionComposer
+                        reference={reference}
+                        onClearReference={() => setReference(undefined)}
+                        onNavigateReference={(id) => sessionExtensions.navigateToMessage?.(id)}
+                        onSend={sendMessage}
+                    />
+                </div>
+            </ResponsiveSidePanel>
         </section>
     );
+}
+
+function getWorkflowMode(this: ChatExtensionStore): WorkflowMode {
+    return this.get<WorkflowMode>(...workflowModeExtension) ?? "icons";
 }
 
 function getNavigationPreview({inputMessage, selectedMessages}: {

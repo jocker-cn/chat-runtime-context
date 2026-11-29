@@ -18,11 +18,12 @@ import { ApiRequestAction } from "./ApiRequestAction";
 import { MessageContentEditor } from "./MessageContentEditor";
 import { MCP_APP_ACTIVITY_TYPE } from "./mcpAppActivity";
 import { McpAppCard } from "./extension-poc/McpAppCard";
-import { WorkflowStatusCard, WorkflowThinkingCard } from "./extension-poc/WorkflowStatusCard";
+import { WorkflowStatusCard, WorkflowThinkingCard, type WorkflowMode } from "./extension-poc/WorkflowStatusCard";
 import { isWorkflowActivity } from "./workflowActivity";
 import { ResponseTraceDialog, useResponseTrace, type ResponseTraceStore } from "../../features/ai-response-trace";
 
 export interface DemoChatExtensions extends ChatExtensionStore {
+  getWorkflowMode?(this: ChatExtensionStore): WorkflowMode;
   retryUserError?: (
     message: DemoMessage,
     context: MessageRenderContext,

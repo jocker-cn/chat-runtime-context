@@ -31,7 +31,6 @@
 }
 
 .sidebarHeader p,
-.chatHeader p,
 .referenceGroup p {
   color: var(--ui-text-muted);
   font-size: var(--ui-text-sm);
@@ -190,47 +189,66 @@
 }
 
 .chatHeader {
-  align-items: center;
-  border-bottom: 1px solid var(--ui-border);
-  display: flex;
-  gap: var(--ui-space-4);
-  justify-content: space-between;
-  padding: var(--ui-space-4) var(--ui-space-8);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .chatHeader h2 {
-  margin: var(--ui-space-1) 0 var(--ui-space-0-5);
+  margin: 0;
 }
 
-.chatHeaderControls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ui-space-2);
+.chatSettings {
+  display: grid;
+  gap: var(--ui-space-4);
+  font-size: var(--ui-text-sm);
 }
 
 .workflowModes {
-  display: flex;
-  background: var(--ui-surface);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-pill);
-  padding: 2px;
+  display: grid;
+  gap: var(--ui-space-1);
+}
+
+.workflowModes p {
+  color: var(--ui-text-muted);
+  margin: 0 0 var(--ui-space-1);
 }
 
 .workflowModes button {
-  background: none;
-  border: 0;
-  border-radius: inherit;
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-md);
   color: var(--ui-text-secondary);
   cursor: pointer;
+  display: flex;
   font: inherit;
-  font-size: var(--ui-text-sm);
-  padding: 5px 9px;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  text-align: start;
+}
+
+.workflowModes button::before {
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 50%;
+  box-sizing: border-box;
+  content: "";
+  flex: 0 0 10px;
+  height: 10px;
+}
+
+.workflowModes button:hover {
+  background: var(--ui-hover);
 }
 
 .workflowModes button[aria-pressed="true"] {
   background: var(--ui-selected);
+  border-color: var(--ui-border);
   color: var(--ui-text);
+}
+
+.workflowModes button[aria-pressed="true"]::before {
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
 }
 
 .workflowSingle,
@@ -322,17 +340,28 @@
 
 .agentToggle {
   align-items: center;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-pill);
-  background: var(--ui-selected);
+  border-top: 1px solid var(--ui-border);
   color: var(--ui-text-secondary);
   cursor: pointer;
   display: flex;
-  flex: 0 0 auto;
-  font-size: var(--ui-text-sm);
-  font-weight: var(--ui-weight-bold);
   gap: var(--ui-space-2);
-  padding: var(--ui-space-2) var(--ui-space-3);
+  justify-content: space-between;
+  padding-top: var(--ui-space-4);
+}
+
+.agentToggle span {
+  display: grid;
+  gap: var(--ui-space-1);
+}
+
+.agentToggle small {
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.agentToggle input {
+  flex: none;
+  margin: 0;
 }
 
 .chatBody {
@@ -854,10 +883,8 @@
     gap: var(--ui-space-2);
     padding: var(--ui-space-2);
   }
-  .chatHeader {
-    align-items: flex-start;
-    flex-direction: column;
-    padding: var(--ui-space-3) var(--ui-space-4);
+  .chatColumn {
+    --responsive-panel-gutter: var(--ui-space-3);
   }
   .chatViewport {
     padding: var(--ui-space-4);
@@ -873,6 +900,7 @@
   flex-wrap: wrap;
   gap: var(--ui-space-2);
   margin-bottom: var(--ui-space-2);
+  margin-top: var(--ui-space-2);
 }
 
 .mcpExamples button, .mcpOpenButton {
@@ -889,7 +917,52 @@
 
 .mcpExamples button:hover, .mcpOpenButton:hover { background: var(--ui-selected); }
 .mcpExamples button:disabled { opacity: .6; cursor: default; }
-.mcpExamplesLabel { color: var(--ui-text-muted); font-size: var(--ui-text-xs); margin: 0 0 var(--ui-space-1); }
+.mcpExamples small { color: var(--ui-text-muted); display: block; font-size: var(--ui-text-xs); }
+
+.mcpDialog {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-xl);
+  box-shadow: var(--ui-shadow-dialog);
+  box-sizing: border-box;
+  color: var(--ui-text);
+  inline-size: min(800px, calc(100% - 2 * var(--ui-space-6)));
+  max-block-size: calc(100dvh - 2 * var(--ui-space-6));
+  padding: 0;
+}
+
+.mcpDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.mcpDialog::backdrop { background: var(--ui-backdrop); }
+:global(body):has(.mcpDialog[open]) { overflow: hidden; }
+
+.mcpDialogHeader {
+  align-items: center;
+  border-bottom: 1px solid var(--ui-border);
+  display: flex;
+  justify-content: space-between;
+  padding: var(--ui-space-4) var(--ui-space-5);
+}
+
+.mcpDialogHeader h2 { font-size: var(--ui-text-title); margin: 0; }
+.mcpDialogHeader button {
+  background: transparent;
+  border: 0;
+  color: var(--ui-text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--ui-text-xl);
+}
+
+.mcpDialogContent {
+  min-height: 0;
+  overflow: auto;
+  padding: var(--ui-space-5);
+}
+
 .mcpCard { min-width: 0; width: 100%; }
 .mcpFrame { border: 0; border-radius: var(--ui-radius-md); display: block; height: min(72dvh, 720px); width: 100%; }
 .mcpFrame[hidden] { display: none; }

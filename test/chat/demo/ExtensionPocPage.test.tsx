@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Client } from "@modelcontextprotocol/client";
 import { ExtensionPocLayout } from "../../../src/chat/demo/extension-poc/ExtensionPocLayout";
 import {ExtensionPocPage} from "../../../src/chat/demo/extension-poc/ExtensionPocPage";
+import { McpAppCard } from "../../../src/chat/demo/extension-poc/McpAppCard";
+import { MCP_APP_ACTIVITY_TYPE } from "../../../src/chat/demo/mcpAppActivity";
 import { webcrypto } from "node:crypto";
 import { SkillWorkspace, createMemoryAiRepository } from "../../../src/features/ai-config";
 import { StrictMode } from "react";
@@ -45,6 +48,11 @@ async function renderPage(chatRepository?: ChatSessionRepository) {
   return skillRepository;
 }
 
+function openChatSettings() {
+  fireEvent.click(screen.getByRole("button", { name: "聊天设置" }));
+  return screen.getByRole("region", { name: "聊天设置" });
+}
+
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
@@ -54,11 +62,38 @@ afterEach(() => {
 });
 
 describe("ExtensionPocPage", () => {
+  it("lists model-visible MCP tools across pages and inserts the selected tool into the draft", async () => {
+    vi.spyOn(Client.prototype, "connect").mockResolvedValue(undefined);
+    vi.spyOn(Client.prototype, "close").mockResolvedValue(undefined);
+    const list = vi.spyOn(Client.prototype, "listTools")
+      .mockResolvedValueOnce({
+        tools: [
+          { name: "get_server_time", title: "Server Clock", inputSchema: { type: "object" } },
+          { name: "app_only", inputSchema: { type: "object" }, _meta: { ui: { visibility: ["app"] } } },
+        ],
+        nextCursor: "page-two",
+      })
+      .mockResolvedValueOnce({
+        tools: [{ name: "show_quote_calculator", title: "Quote Calculator", inputSchema: { type: "object" } }],
+      });
+    await renderPage();
+    expect(list).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "MCP 工具" }));
+    const quote = await screen.findByRole("button", { name: /Quote Calculator/ });
+    expect(screen.getByRole("button", { name: /Server Clock/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "app_only" })).toBeNull();
+    expect(list).toHaveBeenLastCalledWith({ cursor: "page-two" }, expect.anything());
+    fireEvent.click(quote);
+    expect(screen.getByLabelText(/消息输入/).textContent).toContain("请调用 show_quote_calculator");
+    expect(FakeSse.requests).toHaveLength(0);
+  });
+
   it("switches all three views over the same live workflow and folds Think when a tool arrives", async () => {
     vi.stubGlobal("fetch", FakeSse.fetch());
     const runtime = vi.spyOn(pocRuntime, "createExtensionPocRuntime");
     render(<ExtensionPocPage sessionId="extension-poc" />);
-    await screen.findByRole("group", { name: "Workflow display" });
+    await screen.findByRole("button", { name: "聊天设置" });
+    openChatSettings();
     const controller = runtime.mock.results.at(-1)!.value as pocRuntime.ExtensionPocRuntimeController;
     controller.setSecondaryAgentEnabled(false);
     act(() => { controller.queue.enqueue({ text: "Look for updates" }); });
@@ -72,7 +107,7 @@ describe("ExtensionPocPage", () => {
     await send("thinking_delta", { id: "think-1", content: "Checking the inbox" });
     const think = await screen.findByRole("button", { name: "Thought" });
     expect(think.getAttribute("aria-expanded")).toBe("true");
-    await send("mcp_started", { id: "mcp-1", name: "get_server_time", parentToolCallId: "tool-1" });
+    await send("mcp_started", { id: "mcp-1", name: "get_server_time", parentToolCallId: "tool-1", arguments: {} });
     const row = await screen.findByRole("list", { name: "Execution status" });
     const firstIcon = within(row).getByRole("listitem");
     expect(firstIcon.textContent).toContain("get_server_timeRunning");
@@ -85,23 +120,98 @@ describe("ExtensionPocPage", () => {
     expect(screen.queryByRole("button", { name: "Thought" })).toBeNull();
     expect(within(screen.getByLabelText("Current activity")).getByText("get_server_time")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Expandable list" }));
-    expect(screen.getByLabelText("Execution details").querySelectorAll("details")).toHaveLength(2);
+    const details = screen.getByLabelText("Execution details");
+    const call = details.querySelector("details")!;
+    expect(details.querySelectorAll("details")).toHaveLength(1);
+    call.open = true;
     await send("mcp_result", { id: "mcp-1", parentToolCallId: "tool-1", content: "UTC time", status: "completed" });
-    fireEvent.click(screen.getByRole("button", { name: "Status icons" }));
-    const statuses = () => within(screen.getByRole("list", { name: "Execution status" })).getAllByRole("listitem");
-    const currentIcon = statuses()[0];
-    expect(currentIcon.textContent).toContain("get_server_timeRunning");
+    await waitFor(() => expect(within(call).getByText("UTC time")).toBeTruthy());
+    expect(within(call).getByText("{}")).toBeTruthy();
     await send("tool_result", { id: "tool-1", content: "UTC time", status: "completed" });
     await send("mcp_app", { id: "tool-1", name: "get_server_time", arguments: {} });
     await waitFor(() => {
-      expect(statuses()).toEqual([currentIcon]);
-      expect(currentIcon.textContent).toContain("get_server_timeCompleted");
+      expect(call.querySelector("summary")?.textContent).toContain("get_server_timeCompleted");
+      expect(details.querySelectorAll("details")).toHaveLength(1);
+      expect(within(details).getAllByText("UTC time")).toHaveLength(1);
     });
+    expect(call.open).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Status icons" }));
+    const statuses = () => within(screen.getByRole("list", { name: "Execution status" })).getAllByRole("listitem");
+    const currentIcon = statuses()[0];
+    expect(statuses()).toEqual([currentIcon]);
+    expect(currentIcon.textContent).toContain("get_server_timeCompleted");
     await send("tool_started", { id: "tool-2", name: "get_server_time", source: "mcp" });
     await waitFor(() => expect(statuses().map((item) => item.textContent)).toEqual([
       expect.stringContaining("get_server_timeCompleted"), expect.stringContaining("get_server_timeRunning"),
     ]));
+    fireEvent.click(screen.getByRole("button", { name: "Expandable list" }));
+    expect(screen.getByLabelText("Execution details").querySelectorAll("details")).toHaveLength(2);
     await send("completed");
+  });
+
+  it("loads an MCP App resource for a tool outside the old two-app list", async () => {
+    vi.stubGlobal("fetch", FakeSse.fetch());
+    vi.spyOn(Client.prototype, "connect").mockResolvedValue(undefined);
+    vi.spyOn(Client.prototype, "close").mockResolvedValue(undefined);
+    const uri = "ui://quote-calculator/index.html";
+    const read = vi.spyOn(Client.prototype, "readResource").mockResolvedValue({ contents: [
+      { uri, mimeType: "text/html;profile=mcp-app", text: "<!doctype html><html><head></head><body>Quote</body></html>" },
+    ] });
+    const runtime = vi.spyOn(pocRuntime, "createExtensionPocRuntime");
+    render(<ExtensionPocPage sessionId="extension-poc" />);
+    await screen.findByRole("button", { name: "聊天设置" });
+    const controller = runtime.mock.results.at(-1)!.value as pocRuntime.ExtensionPocRuntimeController;
+    controller.setSecondaryAgentEnabled(false);
+    act(() => { controller.queue.enqueue({ text: "Open the quote calculator" }); });
+    await waitFor(() => expect(FakeSse.requests).toHaveLength(1));
+    const stream = FakeSse.requests[0]!;
+    await act(async () => {
+      stream.message({
+        event: "mcp_app",
+        runId: stream.input.runId,
+        message: {
+          id: "quote-1",
+          name: "show_quote_calculator",
+          arguments: { resourceUri: uri, toolInput: {}, result: { content: [{ type: "text", text: "Ready" }] } },
+        },
+      });
+      stream.message({ event: "completed", runId: stream.input.runId });
+    });
+    await waitFor(() => expect(read).toHaveBeenCalledWith({ uri }, expect.anything()));
+    expect(screen.getByTitle("quote-calculator")).toBeTruthy();
+  });
+
+  it("opens and unloads the analytics app from its message card", async () => {
+    vi.spyOn(Client.prototype, "connect").mockResolvedValue(undefined);
+    vi.spyOn(Client.prototype, "close").mockResolvedValue(undefined);
+    const uri = "ui://analytics-dashboard/index.html";
+    const read = vi.spyOn(Client.prototype, "readResource").mockResolvedValue({ contents: [
+      { uri, mimeType: "text/html;profile=mcp-app", text: "<!doctype html><html><head></head><body>Dashboard</body></html>" },
+    ] });
+    const { container } = render(<McpAppCard message={{
+      id: "analytics-1",
+      role: "activity",
+      activityType: MCP_APP_ACTIVITY_TYPE,
+      content: { resourceUri: uri, toolInput: {}, result: { content: [{ type: "text", text: "Ready" }] } },
+    }} />);
+
+    // jsdom exposes the dialog element without its native modal methods.
+    const dialog = container.querySelector("dialog")!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => {
+      dialog.open = false;
+      fireEvent(dialog, new Event("close"));
+    };
+
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "查看经营看板" }));
+    const modal = screen.getByRole("dialog", { name: "经营分析看板" });
+    expect(within(modal).getByTitle("经营分析看板")).toBeTruthy();
+    await waitFor(() => expect(read).toHaveBeenCalledWith({ uri }, expect.anything()));
+
+    fireEvent.click(within(modal).getByRole("button", { name: "关闭经营分析看板" }));
+    expect(screen.queryByRole("dialog", { name: "经营分析看板" })).toBeNull();
+    expect(screen.queryByTitle("经营分析看板")).toBeNull();
   });
 
   it("works with only a sessionId and does not copy old history into a new session on prop changes", async () => {
@@ -262,10 +372,18 @@ describe("ExtensionPocPage", () => {
     await renderPage();
 
     expect(screen.getByRole("heading", { name: "发布风险讨论" })).toBeTruthy();
-    const secondAgent = screen.getByRole("checkbox", { name: /Agent B/ });
+    const trigger = screen.getByRole("button", { name: "聊天设置" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    const settings = openChatSettings();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const secondAgent = within(settings).getByRole("checkbox", { name: /Agent B/ });
     expect((secondAgent as HTMLInputElement).checked).toBe(true);
     fireEvent.click(secondAgent);
     expect((secondAgent as HTMLInputElement).checked).toBe(false);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(trigger);
+    expect(screen.queryByRole("region", { name: "聊天设置" })).toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
 
     fireEvent.click(screen.getByRole("button", { name: "自定义 MCP" }));
     fireEvent.click(screen.getByRole("button", { name: "+ MCP" }));
@@ -351,8 +469,9 @@ describe("ExtensionPocPage", () => {
     const createRuntime = vi.spyOn(pocRuntime, "createExtensionPocRuntime");
     await renderPage();
     const runtimeCount = createRuntime.mock.calls.length;
-    const secondary = screen.getByRole("checkbox", { name: /Agent B/ });
+    const secondary = within(openChatSettings()).getByRole("checkbox", { name: /Agent B/ });
     fireEvent.click(secondary);
+    fireEvent.click(screen.getByRole("button", { name: "聊天设置" }));
     fireEvent.click(screen.getByRole("button", { name: "打开扩展命令菜单" }));
     fireEvent.click(screen.getByRole("option", { name: /^Skill/ }));
     fireEvent.click(screen.getByRole("option", { name: /发布风险检查/ }));
@@ -360,7 +479,7 @@ describe("ExtensionPocPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "自定义 Agent" }));
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
     expect(screen.getByText("skills:发布风险检…")).toBe(token);
-    expect((screen.getByRole("checkbox", { name: /Agent B/ }) as HTMLInputElement).checked).toBe(false);
+    expect((within(openChatSettings()).getByRole("checkbox", { name: /Agent B/ }) as HTMLInputElement).checked).toBe(false);
     expect(createRuntime).toHaveBeenCalledTimes(runtimeCount);
   });
 

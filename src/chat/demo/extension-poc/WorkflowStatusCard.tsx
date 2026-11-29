@@ -1,13 +1,14 @@
-import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
-import type { FrameCardProps, MessageReader, MessageRenderContext } from "../../../core";
+import { useCallback, useSyncExternalStore } from "react";
+import { useChatExtension, useChatExtensions, type FrameCardProps, type MessageReader, type MessageRenderContext } from "../../../core";
 import type { DemoMessage } from "../demoMessage";
+import type { DemoChatExtensions } from "../demoRenderer";
 import { isThinkingActivityMessage, type ThinkingActivityPhase } from "../thinkingActivity";
 import { ThinkContent, TypewriterText } from "../ThinkContent";
 import { isWorkflowActivity, type WorkflowContent, type WorkflowItem } from "../workflowActivity";
 import styles from "./ExtensionPocPage.module.css";
 
 export type WorkflowMode = "single" | "list" | "icons";
-export const WorkflowModeContext = createContext<WorkflowMode | null>(null);
+export const workflowModeExtension = [{ scope: "conversation", id: "chat" }, "workflowMode"] as const;
 
 const thinkingTitles: Record<ThinkingActivityPhase, string> = {
   processing: "Processing",
@@ -17,12 +18,12 @@ const thinkingTitles: Record<ThinkingActivityPhase, string> = {
 };
 
 export function WorkflowThinkingCard({ message, context }: FrameCardProps<DemoMessage>) {
-  const mode = useContext(WorkflowModeContext);
+  const workflowMode = useWorkflowMode();
   const live = useLiveActivity(context, message.id);
   const activity = live && isThinkingActivityMessage(live) ? live : message;
   if (!isThinkingActivityMessage(activity)) return null;
   const { phase, text, workflowStarted } = activity.content;
-  if (mode === "single" && workflowStarted !== undefined) return null;
+  if (workflowMode === "single" && workflowStarted !== undefined) return null;
   const typing = !workflowStarted && phase === "thought";
   return (
     <ThinkContent
@@ -37,17 +38,24 @@ export function WorkflowThinkingCard({ message, context }: FrameCardProps<DemoMe
 }
 
 export function WorkflowStatusCard({ message, context }: FrameCardProps<DemoMessage>) {
-  const mode = useContext(WorkflowModeContext);
+  const workflowMode = useWorkflowMode();
   const activity = useLiveActivity(context, message.id) ?? message;
-  if (!mode || !isWorkflowActivity(activity)) return null;
+  if (!workflowMode || !isWorkflowActivity(activity)) return null;
   const { content } = activity;
-  if (mode === "single") {
-    return <SingleLineWorkflow content={{ ...content, items: executionItems(content) }} context={context} />;
+  const items = executionItems(content);
+  if (workflowMode === "single") {
+    return <SingleLineWorkflow content={{ ...content, items }} context={context} />;
   }
-  if (content.items.length === 0) return null;
-  return mode === "list"
-    ? <WorkflowList items={content.items} />
-    : <WorkflowStatusRow items={executionItems(content)} />;
+  if (items.length === 0) return null;
+  return workflowMode === "list"
+    ? <WorkflowList items={items} />
+    : <WorkflowStatusRow items={items} />;
+}
+
+function useWorkflowMode() {
+  const extensions = useChatExtensions<DemoChatExtensions>();
+  const [mode] = useChatExtension<WorkflowMode>(...workflowModeExtension);
+  return mode ?? extensions.getWorkflowMode?.();
 }
 
 function executionItems({ items, phase }: WorkflowContent): WorkflowItem[] {
@@ -71,7 +79,15 @@ function executionItems({ items, phase }: WorkflowContent): WorkflowItem[] {
       : tool?.status === "completed" || plugin ? "completed"
       : runEnded ? tool?.status ?? item.status
       : mcp ? "running" : item.status;
-    return { ...item, id, kind: "tool", name: tool?.name ?? mcp?.name ?? plugin?.name, status };
+    return {
+      ...item,
+      id,
+      kind: "tool",
+      name: tool?.name ?? mcp?.name ?? plugin?.name,
+      status,
+      arguments: tool?.arguments ?? mcp?.arguments,
+      detail: tool?.detail ?? mcp?.detail,
+    };
   });
 }
 

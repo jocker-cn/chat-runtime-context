@@ -1545,6 +1545,7 @@ Agent 分为基本信息、行为指令和关联能力；MCP 与 Plugin 分别�
 - `AgentSettings`、`McpSettings`、`PluginSettings`、`SkillSettings` 各自维护对应页面内容和状态。共用目录/表单与 CRUD 机制保持为配置模块内部实现，不由布局传入草稿或控制器。
 - `ExtensionPocPage` 只接收 `sessionId`，内部加载历史并维护 controller、A/B 开关、引用、导航和生命周期；直接使用 core 的 `ChatRuntimeView` 与 `ChatTurnNavigationRail`。
 - Message Card 仍接收消息和既有渲染上下文；业务交互通过 RuntimeView 的 extensions/store 提供，不把 controller 或页面配置对象传给 Card。
+- 工作流展示模式通过聊天页的 `sessionExtensions` store 共享。设置面板和消息 Card 订阅同一个 `workflowMode` 值，`getWorkflowMode` 回调提供默认模式。经营分析看板的弹窗由 `McpAppCard` 内部管理，跟随所属消息的生命周期。
 - `ExtensionComposer` 自己维护 Tiptap、菜单、选中能力、内容预览和 invocation。只接收发送回调，以及聊天引用的展示/清除/定位等确有跨模块需要的能力。
 - `chatHistory.ts` 保留数据访问与 mock 数据，不缓存 React 组件或 Runtime；接 BE 时替换数据操作。配置页与输入框通过既有 workspace 模块共享配置数据，不经布局层层透传。
 
