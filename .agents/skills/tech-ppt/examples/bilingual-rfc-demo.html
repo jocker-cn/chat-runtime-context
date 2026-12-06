@@ -1,0 +1,1602 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OrderCore Architecture & Evolution — Bilingual HTML PPT</title>
+  <style>
+    body {
+      --ppt-scale: 1;
+      --ppt-radius-lg: 14px;
+      --ppt-radius-md: 10px;
+      --ppt-radius-sm: 6px;
+    }
+
+    body[data-scale="large"] { --ppt-scale: 1.12; }
+
+    body[data-lang="zh"] .lang-en { display: none !important; }
+    body[data-lang="en"] .lang-zh { display: none !important; }
+    body[data-bilingual="false"] #btnLang { display: none !important; }
+
+    body[data-theme="light"] {
+      --ppt-bg: #eef2f6;
+      --ppt-stage-bg: #ffffff;
+      --ppt-surface: #f8fafc;
+      --ppt-surface-alt: #f1f5f9;
+      --ppt-surface-hover: #e2e8f0;
+      --ppt-border: #e2e8f0;
+      --ppt-border-strong: #94a3b8;
+      --ppt-text: #0f172a;
+      --ppt-text-secondary: #334155;
+      --ppt-text-muted: #64748b;
+      --ppt-grid-line: rgba(15, 23, 42, 0.032);
+
+      --ppt-primary: #2563eb;
+      --ppt-primary-soft: rgba(37, 99, 235, 0.09);
+      --ppt-primary-border: rgba(37, 99, 235, 0.3);
+
+      --ppt-danger: #dc2626;
+      --ppt-danger-soft: rgba(220, 38, 38, 0.075);
+      --ppt-danger-border: rgba(220, 38, 38, 0.26);
+
+      --ppt-warning: #d97706;
+      --ppt-warning-soft: rgba(217, 119, 6, 0.085);
+      --ppt-warning-border: rgba(217, 119, 6, 0.28);
+
+      --ppt-success: #059669;
+      --ppt-success-soft: rgba(5, 150, 105, 0.085);
+      --ppt-success-border: rgba(5, 150, 105, 0.28);
+
+      --ppt-purple: #7c3aed;
+      --ppt-purple-soft: rgba(124, 58, 237, 0.085);
+      --ppt-purple-border: rgba(124, 58, 237, 0.3);
+
+      --ppt-code-bg: #0f172a;
+      --ppt-code-header: #1e293b;
+      --ppt-code-text: #e2e8f0;
+      --ppt-shadow: 0 18px 42px -12px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.04);
+    }
+
+    body[data-theme="dark"] {
+      --ppt-bg: #060913;
+      --ppt-stage-bg: #0d1322;
+      --ppt-surface: #141d32;
+      --ppt-surface-alt: #1a2540;
+      --ppt-surface-hover: #223052;
+      --ppt-border: #23314f;
+      --ppt-border-strong: #475d85;
+      --ppt-text: #f1f5f9;
+      --ppt-text-secondary: #cbd5e1;
+      --ppt-text-muted: #94a3b8;
+      --ppt-grid-line: rgba(148, 163, 184, 0.045);
+
+      --ppt-primary: #3b82f6;
+      --ppt-primary-soft: rgba(59, 130, 246, 0.15);
+      --ppt-primary-border: rgba(59, 130, 246, 0.42);
+
+      --ppt-danger: #f87171;
+      --ppt-danger-soft: rgba(248, 113, 113, 0.12);
+      --ppt-danger-border: rgba(248, 113, 113, 0.34);
+
+      --ppt-warning: #fbbf24;
+      --ppt-warning-soft: rgba(251, 191, 36, 0.12);
+      --ppt-warning-border: rgba(251, 191, 36, 0.34);
+
+      --ppt-success: #34d399;
+      --ppt-success-soft: rgba(52, 211, 153, 0.12);
+      --ppt-success-border: rgba(52, 211, 153, 0.34);
+
+      --ppt-purple: #a78bfa;
+      --ppt-purple-soft: rgba(167, 139, 250, 0.14);
+      --ppt-purple-border: rgba(167, 139, 250, 0.38);
+
+      --ppt-code-bg: #080c16;
+      --ppt-code-header: #111827;
+      --ppt-code-text: #e2e8f0;
+      --ppt-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--ppt-bg);
+      color: var(--ppt-text);
+      display: flex;
+      flex-direction: column;
+      transition: background 0.22s ease, color 0.22s ease;
+      -webkit-font-smoothing: antialiased;
+      overflow-wrap: break-word;
+    }
+
+    body.standalone-window[data-mode="slide"] { min-height: 100vh; }
+    :fullscreen body { height: 100vh; overflow: hidden; }
+    code, pre, .mono { font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace; }
+
+    .deck-topbar {
+      min-height: 46px; padding: 6px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      border-bottom: 1px solid var(--ppt-border); background: var(--ppt-stage-bg);
+      flex-shrink: 0; z-index: 25; flex-wrap: wrap;
+    }
+    .deck-brand { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; color: var(--ppt-text); white-space: nowrap; }
+    .deck-brand-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ppt-primary); box-shadow: 0 0 0 3px var(--ppt-primary-soft); }
+    .chapter-nav { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+    .chapter-pill {
+      border: none; background: transparent; color: var(--ppt-text-muted);
+      font-size: 12px; font-weight: 500; padding: 4px 9px;
+      border-radius: var(--ppt-radius-sm); cursor: pointer; transition: all 0.16s ease; white-space: nowrap;
+    }
+    .chapter-pill:hover { color: var(--ppt-text); background: var(--ppt-surface); }
+    .chapter-pill.active { color: var(--ppt-primary); background: var(--ppt-primary-soft); font-weight: 650; }
+    .deck-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .icon-btn {
+      border: 1px solid var(--ppt-border); background: var(--ppt-surface); color: var(--ppt-text-secondary);
+      font-size: 11.5px; padding: 4px 8px; border-radius: var(--ppt-radius-sm);
+      cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: all 0.15s ease; white-space: nowrap;
+    }
+    .icon-btn:hover { border-color: var(--ppt-border-strong); color: var(--ppt-text); background: var(--ppt-surface-hover); }
+    .icon-btn.active { border-color: var(--ppt-primary-border); color: var(--ppt-primary); background: var(--ppt-primary-soft); font-weight: 600; }
+    #btnLang { border-color: var(--ppt-purple-border); color: var(--ppt-purple); background: var(--ppt-purple-soft); font-weight: 650; }
+
+    .progress-track { height: 3px; background: var(--ppt-border); width: 100%; flex-shrink: 0; }
+    .progress-bar { height: 100%; background: linear-gradient(90deg, var(--ppt-primary), var(--ppt-purple)); width: 11%; transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+
+    .deck-viewport { flex: 1; display: flex; align-items: center; justify-content: center; padding: 14px 18px; position: relative; }
+    body[data-mode="scroll"] .deck-viewport { flex-direction: column; gap: 24px; padding: 24px 18px 44px; }
+
+    .slide {
+      display: none; width: 100%; max-width: 1260px; min-height: 505px;
+      background-color: var(--ppt-stage-bg);
+      background-image:
+        linear-gradient(to right, var(--ppt-grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--ppt-grid-line) 1px, transparent 1px);
+      background-size: 32px 32px;
+      border: 1px solid var(--ppt-border); border-radius: var(--ppt-radius-lg);
+      box-shadow: var(--ppt-shadow); padding: 26px 34px 20px;
+      flex-direction: column; justify-content: space-between; position: relative;
+      animation: slideEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.standalone-window[data-mode="slide"] .slide { min-height: min(74vh, 690px); }
+    .slide.active { display: flex; }
+    body[data-mode="scroll"] .slide { display: flex; min-height: 520px; }
+    @keyframes slideEnter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+    body[data-fragments="on"][data-mode="slide"] .frag { opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity 0.24s ease, transform 0.24s ease; }
+    body[data-fragments="on"][data-mode="slide"] .frag.visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
+
+    .slide-header { margin-bottom: 16px; flex-shrink: 0; }
+    .slide-eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: calc(11.5px * var(--ppt-scale)); font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ppt-primary); margin-bottom: 6px; }
+    .slide-title { font-size: calc(24px * var(--ppt-scale)); font-weight: 750; line-height: 1.28; letter-spacing: -0.02em; color: var(--ppt-text); }
+    .slide-subtitle { font-size: calc(13.5px * var(--ppt-scale)); color: var(--ppt-text-secondary); margin-top: 5px; line-height: 1.52; }
+    .slide-body { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; min-height: 0; }
+    .slide-footer { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--ppt-border); display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--ppt-text-muted); flex-shrink: 0; }
+
+    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: calc(11px * var(--ppt-scale)); font-weight: 650; border: 1px solid transparent; white-space: nowrap; }
+    .badge-p0 { background: var(--ppt-danger-soft); color: var(--ppt-danger); border-color: var(--ppt-danger-border); }
+    .badge-p1 { background: var(--ppt-warning-soft); color: var(--ppt-warning); border-color: var(--ppt-warning-border); }
+    .badge-ok { background: var(--ppt-success-soft); color: var(--ppt-success); border-color: var(--ppt-success-border); }
+    .badge-info { background: var(--ppt-primary-soft); color: var(--ppt-primary); border-color: var(--ppt-primary-border); }
+    .badge-new { background: var(--ppt-purple-soft); color: var(--ppt-purple); border-color: var(--ppt-purple-border); }
+    .badge-muted { background: var(--ppt-surface-alt); color: var(--ppt-text-muted); border-color: var(--ppt-border); }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+
+    .card { background: var(--ppt-surface); border: 1px solid var(--ppt-border); border-radius: var(--ppt-radius-md); padding: 15px 18px; display: flex; flex-direction: column; gap: 7px; }
+    .card-title { font-size: calc(14.5px * var(--ppt-scale)); font-weight: 650; color: var(--ppt-text); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .card-desc { font-size: calc(12.8px * var(--ppt-scale)); line-height: 1.58; color: var(--ppt-text-secondary); }
+
+    .metric-card { background: var(--ppt-surface); border: 1px solid var(--ppt-border); border-radius: var(--ppt-radius-md); padding: 14px 16px; }
+    .metric-label { font-size: calc(11.5px * var(--ppt-scale)); color: var(--ppt-text-muted); margin-bottom: 5px; }
+    .metric-value { font-size: calc(24px * var(--ppt-scale)); font-weight: 750; letter-spacing: -0.02em; color: var(--ppt-text); display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+    .metric-trend { font-size: calc(11.5px * var(--ppt-scale)); font-weight: 600; }
+
+    .bullet-list { list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: calc(12.8px * var(--ppt-scale)); line-height: 1.52; color: var(--ppt-text-secondary); }
+    .bullet-list li { display: flex; align-items: flex-start; gap: 8px; }
+    .bullet-dot { width: 6px; height: 6px; border-radius: 50%; margin-top: 7px; flex-shrink: 0; background: currentColor; }
+
+    .callout-bar { background: var(--ppt-primary-soft); border: 1px solid var(--ppt-primary-border); border-radius: var(--ppt-radius-md); padding: 10px 15px; font-size: calc(12.5px * var(--ppt-scale)); color: var(--ppt-text); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+    .issue-list { display: flex; flex-direction: column; gap: 9px; }
+    .issue-row {
+      display: grid; grid-template-columns: 170px 1.05fr 1.2fr 0.95fr; gap: 12px; align-items: center;
+      background: var(--ppt-surface); border: 1px solid var(--ppt-border); border-left: 4px solid var(--ppt-border-strong);
+      border-radius: var(--ppt-radius-md); padding: 11px 14px; font-size: calc(12.5px * var(--ppt-scale));
+    }
+    .issue-row.severity-high { border-left-color: var(--ppt-danger); }
+    .issue-row.severity-med { border-left-color: var(--ppt-warning); }
+    .issue-row.severity-low { border-left-color: var(--ppt-primary); }
+    .issue-col-label { font-size: 11px; color: var(--ppt-text-muted); margin-bottom: 2px; font-weight: 500; }
+
+    .seq-lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .seq-step { background: var(--ppt-surface); border: 1.5px solid var(--ppt-border); border-radius: var(--ppt-radius-md); padding: 14px; cursor: pointer; transition: all 0.18s ease; display: flex; flex-direction: column; gap: 8px; }
+    .seq-step:hover, .seq-step.active-step { border-color: var(--ppt-primary); box-shadow: 0 6px 20px -6px var(--ppt-primary-soft); transform: translateY(-2px); }
+    .seq-step.danger-step.active-step { border-color: var(--ppt-danger); background: var(--ppt-danger-soft); }
+    .seq-num { width: 24px; height: 24px; border-radius: 50%; background: var(--ppt-primary-soft); color: var(--ppt-primary); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+    .seq-actor { font-size: 11px; font-weight: 600; color: var(--ppt-text-muted); text-transform: uppercase; }
+
+    .matrix-wrap { border: 1px solid var(--ppt-border); border-radius: var(--ppt-radius-md); overflow: hidden; background: var(--ppt-surface); }
+    .matrix-table { width: 100%; border-collapse: collapse; font-size: calc(12.5px * var(--ppt-scale)); text-align: left; }
+    .matrix-table th, .matrix-table td { padding: 10px 14px; border-bottom: 1px solid var(--ppt-border); border-right: 1px solid var(--ppt-border); }
+    .matrix-table th:last-child, .matrix-table td:last-child { border-right: none; }
+    .matrix-table tr:last-child td { border-bottom: none; }
+    .matrix-table thead th { background: var(--ppt-surface-alt); font-weight: 700; color: var(--ppt-text); }
+    .matrix-table .col-rec { background: var(--ppt-primary-soft); }
+    .matrix-table thead th.col-rec { background: var(--ppt-primary-soft); color: var(--ppt-primary); border-bottom: 2px solid var(--ppt-primary); }
+
+    .compare-panel { border-radius: var(--ppt-radius-md); padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+    .compare-before { background: var(--ppt-danger-soft); border: 1px solid var(--ppt-danger-border); }
+    .compare-after { background: var(--ppt-success-soft); border: 1px solid var(--ppt-success-border); }
+
+    .arch-split { display: grid; grid-template-columns: 1.65fr 1fr; gap: 16px; align-items: stretch; }
+    .arch-diagram { background: var(--ppt-surface); border: 1px solid var(--ppt-border); border-radius: var(--ppt-radius-md); padding: 14px 16px; position: relative; display: flex; flex-direction: column; justify-content: space-between; min-height: 300px; }
+    .arch-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+    .arch-wire-path { fill: none; stroke: var(--ppt-border-strong); stroke-width: 1.75; transition: stroke 0.2s ease; }
+    .arch-wire-path.active-flow { stroke: var(--ppt-primary); stroke-width: 2.4; stroke-dasharray: 6 4; animation: wireFlow 0.85s linear infinite; }
+    @keyframes wireFlow { to { stroke-dashoffset: -20; } }
+    .arch-columns { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 34px; align-items: center; flex: 1; padding: 8px 4px; }
+    .arch-col { display: flex; flex-direction: column; gap: 18px; }
+    .arch-col-header { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ppt-text-muted); text-align: center; margin-bottom: -6px; }
+    .arch-box { background: var(--ppt-stage-bg); border: 1.5px solid var(--ppt-border-strong); border-radius: 9px; padding: 10px 12px; text-align: center; cursor: pointer; transition: all 0.16s ease; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04); }
+    .arch-box:hover { transform: translateY(-1px); border-color: var(--ppt-primary); }
+    .arch-box.is-new { background: var(--ppt-purple-soft); border-color: var(--ppt-purple); }
+    .arch-box.is-refactor { background: var(--ppt-primary-soft); border-color: var(--ppt-primary); }
+    .arch-box.selected { box-shadow: 0 0 0 3px var(--ppt-primary-soft), 0 6px 14px rgba(37, 99, 235, 0.16); border-width: 2px; }
+    .arch-box-tag { font-size: 10px; font-weight: 700; margin-bottom: 3px; }
+    .arch-box-name { font-size: calc(12.5px * var(--ppt-scale)); font-weight: 700; color: var(--ppt-text); }
+    .arch-inspector { background: var(--ppt-surface); border: 1px solid var(--ppt-border); border-radius: var(--ppt-radius-md); padding: 18px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+
+    .repo-tree { background: var(--ppt-code-bg); color: var(--ppt-code-text); border-radius: var(--ppt-radius-md); padding: 14px 16px; font-size: calc(12px * var(--ppt-scale)); line-height: 1.75; border: 1px solid rgba(255, 255, 255, 0.08); }
+    .tree-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 1px 6px; border-radius: 4px; }
+    .tree-row:hover { background: rgba(255, 255, 255, 0.06); }
+    .tree-tag-new { color: #34d399; font-size: 11px; font-weight: 600; }
+    .tree-tag-mod { color: #60a5fa; font-size: 11px; font-weight: 600; }
+    .tree-tag-del { color: #f87171; font-size: 11px; font-weight: 600; text-decoration: line-through; }
+
+    .code-panel { background: var(--ppt-code-bg); color: var(--ppt-code-text); border-radius: var(--ppt-radius-md); overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.08); display: flex; flex-direction: column; }
+    .code-topbar { background: var(--ppt-code-header); padding: 7px 12px; display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #94a3b8; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+    .copy-code-btn { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14); color: #e2e8f0; border-radius: 4px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
+    .copy-code-btn:hover { background: rgba(255, 255, 255, 0.16); }
+    .code-pre { padding: 12px 14px; font-size: calc(11.8px * var(--ppt-scale)); line-height: 1.58; overflow-x: auto; }
+    .diff-del { display: block; background: rgba(248, 113, 113, 0.16); color: #fca5a5; margin: 0 -14px; padding: 0 14px; border-left: 3px solid #ef4444; }
+    .diff-add { display: block; background: rgba(52, 211, 153, 0.15); color: #a7f3d0; margin: 0 -14px; padding: 0 14px; border-left: 3px solid #10b981; }
+    .code-comment { color: #64748b; }
+    .code-kw { color: #93c5fd; }
+    .code-str { color: #6ee7b7; }
+
+    .phase-card { background: var(--ppt-surface); border: 1px solid var(--ppt-border); border-top: 4px solid var(--ppt-primary); border-radius: var(--ppt-radius-md); padding: 16px 18px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+    .phase-card.phase-2 { border-top-color: var(--ppt-purple); }
+    .phase-card.phase-3 { border-top-color: var(--ppt-success); }
+
+    .deck-bottombar { min-height: 40px; padding: 6px 18px; border-top: 1px solid var(--ppt-border); background: var(--ppt-stage-bg); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 11.5px; color: var(--ppt-text-muted); flex-shrink: 0; flex-wrap: wrap; }
+    .nav-controls { display: flex; align-items: center; gap: 8px; }
+    .speaker-drawer { display: none; background: var(--ppt-surface); border-top: 1px solid var(--ppt-border); padding: 10px 20px; font-size: 12.5px; color: var(--ppt-text-secondary); line-height: 1.55; flex-shrink: 0; }
+    .speaker-drawer.open { display: block; }
+
+    .overview-modal { display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.74); backdrop-filter: blur(4px); z-index: 60; padding: 32px; overflow-y: auto; }
+    .overview-modal.open { display: block; }
+    .overview-grid { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .overview-item { background: var(--ppt-stage-bg); border: 2px solid var(--ppt-border); border-radius: var(--ppt-radius-md); padding: 15px; cursor: pointer; transition: all 0.15s ease; }
+    .overview-item:hover, .overview-item.current { border-color: var(--ppt-primary); transform: translateY(-2px); }
+
+    @page { size: 16in 9in; margin: 0.35in; }
+    @media print {
+      * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+      body { background: #ffffff !important; height: auto !important; overflow: visible !important; }
+      .deck-topbar, .progress-track, .deck-bottombar, .speaker-drawer, .overview-modal { display: none !important; }
+      .deck-viewport { display: block !important; padding: 0 !important; }
+      .slide { display: flex !important; min-height: 7.9in !important; max-width: none !important; page-break-after: always; break-after: page; box-shadow: none !important; margin-bottom: 0 !important; }
+      .frag { opacity: 1 !important; transform: none !important; }
+    }
+
+    @media (max-width: 960px) {
+      .grid-4, .grid-3, .seq-lanes, .overview-grid, .arch-columns { grid-template-columns: 1fr; }
+      .grid-2, .arch-split { grid-template-columns: 1fr; }
+      .issue-row { grid-template-columns: 1fr; gap: 6px; }
+      .chapter-nav { display: none; }
+    }
+  </style>
+</head>
+<body data-lang="zh" data-bilingual="true" data-theme="light" data-mode="slide" data-fragments="off" data-scale="normal">
+
+  <header class="deck-topbar">
+    <div class="deck-brand">
+      <span class="deck-brand-dot"></span>
+      <span data-zh="OrderCore 服务治理与 V2 演进方案" data-en="OrderCore Governance & V2 Architecture">OrderCore 服务治理与 V2 演进方案</span>
+      <span class="badge badge-info mono">RFC-2026</span>
+    </div>
+
+    <nav class="chapter-nav" id="chapterNav"></nav>
+
+    <div class="deck-actions">
+      <button class="icon-btn" id="btnLang" title="Switch Language / 切换中英文 (Shortcut: L)">🌐 EN</button>
+      <button class="icon-btn" id="btnFragments"></button>
+      <button class="icon-btn" id="btnScale"></button>
+      <button class="icon-btn" id="btnOverview"></button>
+      <button class="icon-btn" id="btnNotes"></button>
+      <button class="icon-btn" id="btnMode"></button>
+      <button class="icon-btn" id="btnTheme"></button>
+      <button class="icon-btn" id="btnFullscreen"></button>
+    </div>
+  </header>
+
+  <div class="progress-track">
+    <div class="progress-bar" id="progressBar"></div>
+  </div>
+
+  <main class="deck-viewport" id="deckViewport">
+
+    <!-- SLIDE 1: Cover & Executive KPIs -->
+    <section class="slide"
+      data-chapter-zh="总览" data-chapter-en="Overview"
+      data-title-zh="封面：服务治理与架构演进" data-title-en="Cover: Bottleneck Remediation & Plugin Engine"
+      data-notes-zh="开场先给核心结论：本次改造用 6 周分三阶段解决高峰期同步耦合雪崩问题，并将新渠道需求交付周期从 5 天压缩到 0.5 天。"
+      data-notes-en="Lead with outcomes: a 6-week, 3-phase evolution eliminating peak-hour DB pool exhaustion and cutting new channel onboarding from 5 days to 0.5 days.">
+      <div style="margin-top: 8px;">
+        <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 14px; flex-wrap: wrap;">
+          <span class="badge badge-info" data-zh="技术方案评审" data-en="Architecture Review">技术方案评审</span>
+          <span class="badge badge-new" data-zh="V2.0 插件化演进" data-en="V2.0 Plugin Evolution">V2.0 插件化演进</span>
+          <span style="font-size: 12px; color: var(--ppt-text-muted);" data-zh="汇报团队：核心交易研发组" data-en="Author: Core Commerce Engineering">汇报团队：核心交易研发组</span>
+        </div>
+
+        <h1 class="lang-zh" style="font-size: calc(34px * var(--ppt-scale)); font-weight: 800; letter-spacing: -0.025em; line-height: 1.22; max-width: 880px;">
+          核心交易链路瓶颈治理<br />与下一代插件化引擎演进方案
+        </h1>
+        <h1 class="lang-en" style="font-size: calc(33px * var(--ppt-scale)); font-weight: 800; letter-spacing: -0.025em; line-height: 1.2; max-width: 920px;">
+          OrderCore Bottleneck Remediation<br />&amp; Pluggable Rule Engine Evolution
+        </h1>
+
+        <p class="lang-zh" style="font-size: calc(15px * var(--ppt-scale)); color: var(--ppt-text-secondary); margin-top: 12px; max-width: 780px; line-height: 1.62;">
+          围绕当前项目<strong>高峰期长事务阻塞</strong>、<strong>定制逻辑污染核心域</strong>与<strong>排障链路断层</strong>三大痛点，给出根因剖析、选型权衡、新增架构设计及无感迁移路线图。
+        </p>
+        <p class="lang-en" style="font-size: calc(15px * var(--ppt-scale)); color: var(--ppt-text-secondary); margin-top: 12px; max-width: 820px; line-height: 1.62;">
+          Addressing <strong>synchronous long-transaction blocking</strong>, <strong>channel-specific code rot</strong>, and <strong>observability blind spots</strong> with a pragmatic, zero-downtime 6-week roadmap.
+        </p>
+      </div>
+
+      <div>
+        <div style="font-size: 11.5px; font-weight: 650; color: var(--ppt-text-muted); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.05em;"
+             data-zh="本次改造核心量化指标 (Target SLA & Efficiency)" data-en="Target SLA & Engineering Efficiency Outcomes">
+          本次改造核心量化指标 (Target SLA &amp; Efficiency)
+        </div>
+        <div class="grid-4">
+          <div class="metric-card frag">
+            <div class="metric-label" data-zh="P99 核心下单延迟" data-en="P99 Checkout Latency">P99 核心下单延迟</div>
+            <div class="metric-value mono">
+              95ms <span class="metric-trend" style="color: var(--ppt-success);" data-zh="↓ 78% (原 430ms)" data-en="↓ 78% (from 430ms)">↓ 78% (原 430ms)</span>
+            </div>
+          </div>
+          <div class="metric-card frag">
+            <div class="metric-label" data-zh="下游抖动级联故障率" data-en="Cascading Failure Rate">下游抖动级联故障率</div>
+            <div class="metric-value mono">
+              0% <span class="metric-trend" style="color: var(--ppt-success);" data-zh="Outbox 异步隔离" data-en="Outbox Isolation">Outbox 异步隔离</span>
+            </div>
+          </div>
+          <div class="metric-card frag">
+            <div class="metric-label" data-zh="新渠道规则接入周期" data-en="Channel Onboarding">新渠道规则接入周期</div>
+            <div class="metric-value mono">
+              <span data-zh="0.5 天" data-en="0.5d">0.5 天</span>
+              <span class="metric-trend" style="color: var(--ppt-primary);" data-zh="原需 4~5 人日" data-en="was 4–5 eng-days">原需 4~5 人日</span>
+            </div>
+          </div>
+          <div class="metric-card frag">
+            <div class="metric-label" data-zh="线上异常排障定位" data-en="Incident Triage MTTR">线上异常排障定位</div>
+            <div class="metric-value mono">
+              3 min <span class="metric-trend" style="color: var(--ppt-purple);" data-zh="决策快照回放" data-en="Decision Replay">决策快照回放</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 2: Problem Diagnosis Matrix -->
+    <section class="slide"
+      data-chapter-zh="现状诊断" data-chapter-en="Diagnosis"
+      data-title-zh="目前项目面临的四大核心问题" data-title-en="Current Bottlenecks & Code-Level Root Causes"
+      data-notes-zh="按严重度从 P0 讲到 P2：最致命的是同步长事务和 3400 行的上帝类 OrderProcessor.ts。"
+      data-notes-en="Prioritized P0 to P2: our top blockers are synchronous RPCs inside @Transactional and the 3,400-line OrderProcessor god class.">
+      <div class="slide-header">
+        <div class="slide-eyebrow">Problem Diagnosis</div>
+        <h2 class="slide-title" data-zh="目前项目核心痛点与代码级根因定位" data-en="Four Structural Pain Points & Root-Cause Analysis">目前项目核心痛点与代码级根因定位</h2>
+        <p class="slide-subtitle" data-zh="结合近 30 天生产告警复盘与代码静态扫描，定位出阻碍业务放量的四项结构性负债。" data-en="Derived from 30-day production postmortems and static dependency analysis across the checkout pipeline.">结合近 30 天生产告警复盘与代码静态扫描，定位出阻碍业务放量的四项结构性负债。</p>
+      </div>
+
+      <div class="slide-body">
+        <div class="issue-list">
+          <div class="issue-row severity-high frag">
+            <div>
+              <span class="badge badge-p0" data-zh="P0 · 性能雪崩" data-en="P0 · Latency Spike">P0 · 性能雪崩</span>
+              <div style="font-weight: 650; margin-top: 5px;" data-zh="峰值接口大面积超时" data-en="Peak-Hour Checkout Timeouts">峰值接口大面积超时</div>
+            </div>
+            <div>
+              <div class="issue-col-label">Symptom</div>
+              <div data-zh="QPS > 1,200 时数据库连接池打满，P99 劣化至 1.8s" data-en="DB pool saturates above 1,200 QPS; P99 spikes to 1.8s+">QPS &gt; 1,200 时数据库连接池打满，P99 劣化至 1.8s</div>
+            </div>
+            <div>
+              <div class="issue-col-label">Root Cause</div>
+              <div class="lang-zh"><code class="mono">@Transactional</code> 内同步串行调风控、积分、通知 3 个 RPC</div>
+              <div class="lang-en">3 serial sync RPCs (Risk, Points, Notify) inside <code class="mono">@Transactional</code></div>
+            </div>
+            <div>
+              <div class="issue-col-label">Remediation</div>
+              <div style="color: var(--ppt-primary); font-weight: 650;" data-zh="事务发件箱 + 异步事件削峰" data-en="Transactional Outbox + Async Bus">事务发件箱 + 异步事件削峰</div>
+            </div>
+          </div>
+
+          <div class="issue-row severity-high frag">
+            <div>
+              <span class="badge badge-p0" data-zh="P0 · 研发阻塞" data-en="P0 · Dev Velocity">P0 · 研发阻塞</span>
+              <div style="font-weight: 650; margin-top: 5px;" data-zh="定制需求牵一发动全身" data-en="Rigid Monolithic Branching">定制需求牵一发动全身</div>
+            </div>
+            <div>
+              <div class="issue-col-label">Symptom</div>
+              <div data-zh="每加一个渠道策略需改主干类，全量回归耗时 3 天" data-en="Every new channel edits core service; requires 3-day full QA">每加一个渠道策略需改主干类，全量回归耗时 3 天</div>
+            </div>
+            <div>
+              <div class="issue-col-label">Root Cause</div>
+              <div class="lang-zh"><code class="mono">OrderProcessor.ts</code> 达 3,400 行，含 27 处硬编码分支</div>
+              <div class="lang-en"><code class="mono">OrderProcessor.ts</code> grew to 3,400 LOC with 27 hardcoded <code class="mono">if-else</code> branches</div>
+            </div>
+            <div>
+              <div class="issue-col-label">Remediation</div>
+              <div style="color: var(--ppt-primary); font-weight: 650;" data-zh="SPI 插件隔离 + 规则热加载" data-en="SPI Plugin Isolation + Hot Rules">SPI 插件隔离 + 规则热加载</div>
+            </div>
+          </div>
+
+          <div class="issue-row severity-med frag">
+            <div>
+              <span class="badge badge-p1" data-zh="P1 · 一致性风险" data-en="P1 · Data Integrity">P1 · 一致性风险</span>
+              <div style="font-weight: 650; margin-top: 5px;" data-zh="并发重试引发重复履约" data-en="Duplicate Fulfillment on Retry">并发重试引发重复履约</div>
+            </div>
+            <div>
+              <div class="issue-col-label">Symptom</div>
+              <div data-zh="弱网重试与异步回调竞态下，偶发多发优惠券流水" data-en="Client retries & webhook races occasionally issue duplicate vouchers">弱网重试与异步回调竞态下，偶发多发优惠券流水</div>
+            </div>
+            <div>
+              <div class="issue-col-label">Root Cause</div>
+              <div class="lang-zh">缺少前置幂等锁，多处直接裸写 <code class="mono">UPDATE status</code></div>
+              <div class="lang-en">Missing idempotency barrier; scattered raw <code class="mono">UPDATE status</code> queries</div>
+            </div>
+            <div>
+              <div class="issue-col-label">Remediation</div>
+              <div style="color: var(--ppt-primary); font-weight: 650;" data-zh="统一幂等守卫 + 有限状态机" data-en="Idempotency Guard + Explicit FSM">统一幂等守卫 + 有限状态机</div>
+            </div>
+          </div>
+
+          <div class="issue-row severity-low frag">
+            <div>
+              <span class="badge badge-info" data-zh="P2 · 可观测盲区" data-en="P2 · Observability">P2 · 可观测盲区</span>
+              <div style="font-weight: 650; margin-top: 5px;" data-zh="异常订单排障耗时长" data-en="Slow Ticket Triage (40m MTTR)">异常订单排障耗时长</div>
+            </div>
+            <div>
+              <div class="issue-col-label">Symptom</div>
+              <div data-zh="定位一笔拒单原因需跨 4 个服务手拼日志，耗时 40 分钟" data-en="Debugging a rejected order requires correlating 4 log stores manually">定位一笔拒单原因需跨 4 个服务手拼日志，耗时 40 分钟</div>
+            </div>
+            <div>
+              <div class="issue-col-label">Root Cause</div>
+              <div class="lang-zh">线程池切换丢失 <code class="mono">TraceID</code>，规则评估中间态未留痕</div>
+              <div class="lang-en">Async thread hops drop <code class="mono">TraceID</code>; rule evaluations aren't persisted</div>
+            </div>
+            <div>
+              <div class="issue-col-label">Remediation</div>
+              <div style="color: var(--ppt-primary); font-weight: 650;" data-zh="上下文透传 + 决策快照落盘" data-en="Context Propagation + Decision Trace">上下文透传 + 决策快照落盘</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 3: Incident Sequence Walkthrough -->
+    <section class="slide"
+      data-chapter-zh="现状诊断" data-chapter-en="Diagnosis"
+      data-title-zh="故障复现：为什么下游抖动会拖垮主库？" data-title-en="Incident Replay: How Downstream Jitter Exhausts DB Pool"
+      data-notes-zh="点击下面 4 个步骤卡片可以逐帧演示线上雪崩的传导链条，直观解释为什么要拆长事务。"
+      data-notes-en="Click steps 1–4 to walk through how a 3s SMS gateway stall starves the primary HikariCP database pool.">
+      <div class="slide-header">
+        <div class="slide-eyebrow">Incident Walkthrough · Sequence Flow</div>
+        <h2 class="slide-title" data-zh="线上瓶颈复现：一次下游通知抖动引发的数据库连接池雪崩" data-en="Cascade Mechanics: Holding DB Connections Across Network I/O">线上瓶颈复现：一次下游通知抖动引发的数据库连接池雪崩</h2>
+        <p class="slide-subtitle" data-zh="点击下方步骤卡片查看雪崩传导链路 —— 核心症结在于“带着未提交的 DB 事务去等外部网络 I/O”。" data-en="Click each stage below to inspect the failure propagation timeline.">点击下方步骤卡片查看雪崩传导链路 —— 核心症结在于“带着未提交的 DB 事务去等外部网络 I/O”。</p>
+      </div>
+
+      <div class="slide-body">
+        <div class="seq-lanes">
+          <div class="seq-step active-step"
+               data-seq-detail-zh="阶段 1（T+0ms）：客户端发起创建订单请求，OrderService 开启数据库事务并从连接池借出 1 个活跃连接（上限 50）。"
+               data-seq-detail-en="Stage 1 (T+0ms): Checkout starts @Transactional and borrows 1 active connection from HikariCP (max pool = 50).">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span class="seq-num mono">1</span>
+              <span class="seq-actor">DB Pool</span>
+            </div>
+            <div style="font-weight: 700; font-size: 14px;" data-zh="开启主库事务占连接" data-en="Acquire DB Tx Connection">开启主库事务占连接</div>
+            <div class="card-desc" data-zh="执行订单主表 INSERT 仅耗时 8ms，但事务未提交，连接持续锁定。" data-en="Order INSERT takes 8ms, but the DB connection remains locked open.">执行订单主表 INSERT 仅耗时 8ms，但事务未提交，连接持续锁定。</div>
+          </div>
+
+          <div class="seq-step"
+               data-seq-detail-zh="阶段 2（T+15ms）：在同一事务内同步调用风控与积分 RPC，正常耗时 120ms，期间数据库连接全程空转陪跑。"
+               data-seq-detail-en="Stage 2 (T+15ms): Risk & Points RPCs execute serially (~120ms) while the DB connection sits completely idle.">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span class="seq-num mono">2</span>
+              <span class="seq-actor">Sync RPC ×2</span>
+            </div>
+            <div style="font-weight: 700; font-size: 14px;" data-zh="事务内串行调外部接口" data-en="Serial In-Tx Network Calls">事务内串行调外部接口</div>
+            <div class="card-desc" data-zh="风控校验 + 积分预扣串行等待网络返回，吞吐量受制于外部延迟。" data-en="DB transaction waits on external HTTP/RPC round-trips.">风控校验 + 积分预扣串行等待网络返回，吞吐量受制于外部延迟。</div>
+          </div>
+
+          <div class="seq-step danger-step"
+               data-seq-detail-zh="阶段 3（T+140ms ~ 3140ms）：第三方通知网关偶发抖动，因缺少短超时熔断，单次调用卡死 3 秒，连接归还速度骤降 20 倍！"
+               data-seq-detail-en="Stage 3 (T+140ms–3140ms): Notification gateway stalls for 3s without circuit breaking — connection hold time jumps 20x!">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span class="seq-num mono" style="background: var(--ppt-danger-soft); color: var(--ppt-danger);">3</span>
+              <span class="badge badge-p0" data-zh="雪崩触发点" data-en="Trigger">雪崩触发点</span>
+            </div>
+            <div style="font-weight: 700; font-size: 14px; color: var(--ppt-danger);" data-zh="通知服务响应抖动 3s" data-en="Notify RPC Stalls 3,000ms">通知服务响应抖动 3s</div>
+            <div class="card-desc" data-zh="非核心通知接口延迟飙升，单线程持有 DB 连接时长暴涨至 3.15s。" data-en="Non-critical notification lag pins each DB connection for 3.15s.">非核心通知接口延迟飙升，单线程持有 DB 连接时长暴涨至 3.15s。</div>
+          </div>
+
+          <div class="seq-step danger-step"
+               data-seq-detail-zh="阶段 4（T+4s）：仅需 20 QPS 持续 3 秒即彻底耗尽 50 个数据库连接，所有读写接口全部报 ConnectionTimeout 500。"
+               data-seq-detail-en="Stage 4 (T+4s): Just 20 QPS for 3s exhausts all 50 DB connections — cascading HTTP 500s across read & write APIs.">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span class="seq-num mono" style="background: var(--ppt-danger-soft); color: var(--ppt-danger);">4</span>
+              <span class="badge badge-p0" data-zh="全站级联故障" data-en="Outage">全站级联故障</span>
+            </div>
+            <div style="font-weight: 700; font-size: 14px; color: var(--ppt-danger);" data-zh="连接池耗尽全线报错" data-en="Pool Exhaustion & Outage">连接池耗尽全线报错</div>
+            <div class="card-desc" data-zh="连接池 100% 占满，连普通查询请求也被阻塞，触发级联雪崩。" data-en="100% pool saturation blocks even read queries across the service.">连接池 100% 占满，连普通查询请求也被阻塞，触发级联雪崩。</div>
+          </div>
+        </div>
+
+        <div class="callout-bar">
+          <span><strong data-zh="🔍 当前步骤剖析：" data-en="🔍 Stage Breakdown: ">🔍 当前步骤剖析：</strong><span id="seqDetailText"></span></span>
+          <span class="badge badge-info" data-zh="点击卡片切换" data-en="Click Step Cards">点击卡片切换</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 4: Trade-off Matrix -->
+    <section class="slide"
+      data-chapter-zh="治理与选型" data-chapter-en="Trade-offs"
+      data-title-zh="技术选型：三种演进路径权衡对比" data-title-en="Architecture Trade-offs: Evaluating 3 Evolution Options"
+      data-notes-zh="评审常问：为什么不直接拆微服务或者干脆加机器连接池？用这张对比表把成本、风险和长期收益一次讲透。"
+      data-notes-en="Addresses the classic review question: why not just bump pool sizes (Option A) or split into 6 microservices (Option C)?">
+      <div class="slide-header">
+        <div class="slide-eyebrow">Option Trade-off Analysis</div>
+        <h2 class="slide-title" data-zh="方案选型权衡：为什么选择“进程内插件化 + Outbox 异步解耦”？" data-en="Why Option B (Outbox + In-Process SPI Plugins) Wins">方案选型权衡：为什么选择“进程内插件化 + Outbox 异步解耦”？</h2>
+        <p class="slide-subtitle" data-zh="综合评估交付周期、线上稳定性风险与未来一年的业务扩展诉求，拒绝过度设计与治标不治本。" data-en="Balancing latency remediation, channel extensibility, operational overhead, and rollback safety.">综合评估交付周期、线上稳定性风险与未来一年的业务扩展诉求，拒绝过度设计与治标不治本。</p>
+      </div>
+
+      <div class="slide-body">
+        <div class="matrix-wrap">
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th style="width: 17%;" data-zh="评估维度" data-en="Dimension">评估维度</th>
+                <th style="width: 26%;" data-zh="方案 A：仅调大连接池 + 缓存修补" data-en="Option A: Larger Pool + Ad-hoc Cache">方案 A：仅调大连接池 + 缓存修补</th>
+                <th class="col-rec" style="width: 31%;" data-zh="★ 方案 B：Outbox 解耦 + 进程内 SPI 插件（推荐）" data-en="★ Option B: Outbox + In-Process SPI (Recommended)">★ 方案 B：Outbox 解耦 + 进程内 SPI 插件（推荐）</th>
+                <th style="width: 26%;" data-zh="方案 C：全面拆分为 6 个独立微服务" data-en="Option C: Split into 6 Microservices">方案 C：全面拆分为 6 个独立微服务</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong data-zh="性能瓶颈根治" data-en="Peak Latency Fix">性能瓶颈根治</strong></td>
+                <td><span class="badge badge-p1" data-zh="治标不治本" data-en="Band-aid">治标不治本</span> <span data-zh="下游抖动仍会打满主库" data-en="Still vulnerable to RPC stalls">下游抖动仍会打满主库</span></td>
+                <td class="col-rec"><span class="badge badge-ok" data-zh="彻底解决" data-en="Solved">彻底解决</span> <span data-zh="主事务收敛至 <30ms 纯本地写" data-en="Tx <30ms pure local DB write">主事务收敛至 &lt;30ms 纯本地写</span></td>
+                <td><span class="badge badge-ok" data-zh="彻底解决" data-en="Solved">彻底解决</span> <span data-zh="独立资源池隔离" data-en="Isolated service pools">独立资源池隔离</span></td>
+              </tr>
+              <tr>
+                <td><strong data-zh="新渠道扩展效率" data-en="Extensibility">新渠道扩展效率</strong></td>
+                <td><span class="badge badge-p0" data-zh="无改善" data-en="None">无改善</span> <span data-zh="继续堆砌分支" data-en="More if-else debt">继续堆砌分支</span></td>
+                <td class="col-rec"><span class="badge badge-ok" data-zh="极高 (0.5天)" data-en="High (0.5d)">极高 (0.5天)</span> <span data-zh="独立插件 + 规则热更新" data-en="Isolated plugins + hot rules">独立插件 + 规则热更新</span></td>
+                <td><span class="badge badge-info" data-zh="中等 (2~3天)" data-en="Medium (2–3d)">中等 (2~3天)</span> <span data-zh="跨服务联调链路变长" data-en="Cross-repo coordination">跨服务联调链路变长</span></td>
+              </tr>
+              <tr>
+                <td><strong data-zh="架构与运维复杂度" data-en="Ops Complexity">架构与运维复杂度</strong></td>
+                <td data-zh="低（无新增组件）" data-en="Low (no new infra)">低（无新增组件）</td>
+                <td class="col-rec"><strong data-zh="低 ~ 中（复用现有 DB/Redis）" data-en="Low–Med (reuses existing DB/Redis)">低 ~ 中（复用现有 DB/Redis）</strong></td>
+                <td><span class="badge badge-p0" data-zh="高" data-en="High">高</span> <span data-zh="引入分布式事务与多库运维" data-en="Distributed tx & multi-DB ops">引入分布式事务与多库运维</span></td>
+              </tr>
+              <tr>
+                <td><strong data-zh="研发工期" data-en="Delivery Effort">研发工期</strong></td>
+                <td data-zh="1 周" data-en="1 week">1 周</td>
+                <td class="col-rec"><strong data-zh="6 周（每双周独立交付价值）" data-en="6 weeks (bi-weekly milestones)">6 周（每双周独立交付价值）</strong></td>
+                <td data-zh="3 ~ 4 个月（需冻结部分需求）" data-en="3–4 months (feature freeze)">3 ~ 4 个月（需冻结部分需求）</td>
+              </tr>
+              <tr>
+                <td><strong data-zh="灰度与回滚难度" data-en="Rollback Safety">灰度与回滚难度</strong></td>
+                <td data-zh="易回滚" data-en="Easy">易回滚</td>
+                <td class="col-rec"><span class="badge badge-ok" data-zh="10 秒级切换" data-en="10s Toggle">10 秒级切换</span> <span data-zh="进程内特性开关双跑" data-en="In-process feature flag shadow">进程内特性开关双跑</span></td>
+                <td><span class="badge badge-p1" data-zh="复杂" data-en="Hard">复杂</span> <span data-zh="跨库数据迁移难回退" data-en="Schema & traffic split risk">跨库数据迁移难回退</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 5: Before / After Split -->
+    <section class="slide"
+      data-chapter-zh="治理与选型" data-chapter-en="Trade-offs"
+      data-title-zh="核心链路改造前后对比" data-title-en="Before vs. After Pipeline Remediation"
+      data-notes-zh="左红右绿直观展示改造收益，底部给出双跑比对和 10 秒回滚兜底承诺。"
+      data-notes-en="Side-by-side pipeline contrast plus canary rollout and instant 10-second feature-flag rollback.">
+      <div class="slide-header">
+        <div class="slide-eyebrow">Before vs. After Remediation</div>
+        <h2 class="slide-title" data-zh="主干链路重构对照：剥离非核心同步依赖，收敛事务边界" data-en="Transaction Boundary Redesign: Minimal Core + Reliable Outbox">主干链路重构对照：剥离非核心同步依赖，收敛事务边界</h2>
+        <p class="slide-subtitle" data-zh="将下单主事务严格压缩至“前置幂等拦截 → 规则插件评估 → 核心表与本地事件原子写入”。" data-en="Shrinking the critical path to: Idempotency Guard → Plugin Chain → Atomic Order + Outbox Write.">将下单主事务严格压缩至“前置幂等拦截 → 规则插件评估 → 核心表与本地事件原子写入”。</p>
+      </div>
+
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="compare-panel compare-before frag">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <strong style="font-size: 15px; color: var(--ppt-danger);" data-zh="✕ 改造前 (Before)：同步巨石长事务" data-en="✕ Before: Monolithic Sync Transaction">✕ 改造前 (Before)：同步巨石长事务</strong>
+              <span class="badge badge-p0 mono">P99: 430ms ~ 1.8s</span>
+            </div>
+            <ul class="bullet-list lang-zh">
+              <li><span class="bullet-dot" style="color: var(--ppt-danger);"></span><span><strong>长连接锁死：</strong>持有 DB 事务等待 3 个外部 HTTP 响应，连接利用率极低。</span></li>
+              <li><span class="bullet-dot" style="color: var(--ppt-danger);"></span><span><strong>强耦合易雪崩：</strong>非核心通知服务超时直接导致用户下单失败报错。</span></li>
+              <li><span class="bullet-dot" style="color: var(--ppt-danger);"></span><span><strong>核心类腐化：</strong>27 套渠道特殊逻辑混杂在主流程，单测难以覆盖。</span></li>
+              <li><span class="bullet-dot" style="color: var(--ppt-danger);"></span><span><strong>散落裸改状态：</strong>缺乏状态前置校验，并发回调偶发覆盖终态数据。</span></li>
+            </ul>
+            <ul class="bullet-list lang-en">
+              <li><span class="bullet-dot" style="color: var(--ppt-danger);"></span><span><strong>Long DB Locks:</strong> Holds primary DB connections across 3 external HTTP calls.</span></li>
+              <li><span class="bullet-dot" style="color: var(--ppt-danger);"></span><span><strong>Tight Coupling:</strong> Non-critical SMS/Points hiccups abort user checkout with 500s.</span></li>
+              <li><span class="bullet-dot" style="color: var(--ppt-danger);"></span><span><strong>Code Entanglement:</strong> 27 channel branches mixed inside core service; low testability.</span></li>
+              <li><span class="bullet-dot" style="color: var(--ppt-danger);"></span><span><strong>Unchecked Mutations:</strong> Raw SQL status updates allow race-condition overwrites.</span></li>
+            </ul>
+          </div>
+
+          <div class="compare-panel compare-after frag">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <strong style="font-size: 15px; color: var(--ppt-success);" data-zh="✓ 改造后 (After)：最小内核 + 异步编排" data-en="✓ After: Minimal Core + Async Outbox">✓ 改造后 (After)：最小内核 + 异步编排</strong>
+              <span class="badge badge-ok mono">P99: &lt; 95ms</span>
+            </div>
+            <ul class="bullet-list lang-zh">
+              <li><span class="bullet-dot" style="color: var(--ppt-success);"></span><span><strong>Transactional Outbox：</strong>订单与本地事件同库原子提交，异步可靠投递下游。</span></li>
+              <li><span class="bullet-dot" style="color: var(--ppt-success);"></span><span><strong>超时熔断兜底：</strong>唯一强依赖风控设 120ms 硬超时与降级策略，绝不拖垮主单。</span></li>
+              <li><span class="bullet-dot" style="color: var(--ppt-success);"></span><span><strong>SPI 插件沙箱：</strong>渠道定制逻辑完全外置，主干代码精简 65%。</span></li>
+              <li><span class="bullet-dot" style="color: var(--ppt-success);"></span><span><strong>显式状态守卫：</strong>统一 <code class="mono">StateGuard</code> 收口幂等锁与合法状态跃迁矩阵。</span></li>
+            </ul>
+            <ul class="bullet-list lang-en">
+              <li><span class="bullet-dot" style="color: var(--ppt-success);"></span><span><strong>Transactional Outbox:</strong> Atomic local event commit + async relay decouples downstream.</span></li>
+              <li><span class="bullet-dot" style="color: var(--ppt-success);"></span><span><strong>Bounded Risk Call:</strong> Strict 120ms circuit-breaker &amp; fallback on synchronous risk check.</span></li>
+              <li><span class="bullet-dot" style="color: var(--ppt-success);"></span><span><strong>SPI Plugin Sandbox:</strong> Channel rules isolated into standalone modules (-65% core LOC).</span></li>
+              <li><span class="bullet-dot" style="color: var(--ppt-success);"></span><span><strong>Explicit StateGuard:</strong> Centralized idempotency token &amp; declarative FSM transition table.</span></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="callout-bar">
+          <div class="lang-zh">
+            <strong>🛡️ 灰度验证与秒级回滚预案：</strong>
+            按租户 <code class="mono">1% → 10% → 50% → 100%</code> 渐进放量；新旧逻辑旁路比对 7 天，异常可 <strong>10 秒内一键切回旧链路</strong>。
+          </div>
+          <div class="lang-en">
+            <strong>🛡️ Canary Rollout &amp; Instant Rollback:</strong>
+            Progressive ramp (<code class="mono">1% → 10% → 50% → 100%</code>) with 7-day shadow diffing and <strong>&lt;10s dynamic flag rollback</strong>.
+          </div>
+          <span class="badge badge-ok" data-zh="零停机切换" data-en="Zero Downtime">零停机切换</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 6: Auto-Wired Interactive Architecture -->
+    <section class="slide"
+      data-chapter-zh="新增功能架构" data-chapter-en="New Architecture"
+      data-title-zh="新增三大功能模块与交互架构" data-title-en="Target Topology & 3 New Core Capabilities"
+      data-notes-zh="点击任意模块卡片可动态追踪上下游数据流，切换右上角语言按钮时连线还会根据英文框宽自动重算路由！"
+      data-notes-en="Click any component box to trace live upstream/downstream flows and inspect module specs & effort estimates.">
+      <div class="slide-header">
+        <div class="slide-eyebrow">Target Architecture · Auto-Layout Topology</div>
+        <h2 class="slide-title" data-zh="拟新增三大核心模块与上下游拓扑（点击节点动态追踪链路）" data-en="Target Architecture & New Modules (Click Nodes to Trace Flows)">拟新增三大核心模块与上下游拓扑（点击节点动态追踪链路）</h2>
+        <p class="slide-subtitle" data-zh="紫色节点为本期新增能力，蓝色为瘦身重构模块；连线根据中英文真实盒模型自动正交路由。" data-en="Purple boxes denote net-new capabilities; orthogonal SVG connectors auto-route across language & viewport changes.">紫色节点为本期新增能力，蓝色为瘦身重构模块；连线根据中英文真实盒模型自动正交路由。</p>
+      </div>
+
+      <div class="slide-body">
+        <div class="arch-split">
+          <div class="arch-diagram">
+            <svg class="arch-wires"></svg>
+
+            <div style="display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ppt-text-muted); position: relative; z-index: 2;">
+              <span data-zh="点击任意组件查看职责与预估人日" data-en="Click any component to inspect flows & effort">点击任意组件查看职责与预估人日</span>
+              <div style="display: flex; gap: 10px;">
+                <span><strong style="color: var(--ppt-purple);">■</strong> <span data-zh="新增模块" data-en="New">新增模块</span></span>
+                <span><strong style="color: var(--ppt-primary);">■</strong> <span data-zh="重构模块" data-en="Refactored">重构模块</span></span>
+              </div>
+            </div>
+
+            <div class="arch-columns">
+              <div class="arch-col">
+                <div class="arch-col-header" data-zh="接入与防护层" data-en="Ingress & Guard">接入与防护层</div>
+                <div class="arch-box" data-node="gateway">
+                  <div class="arch-box-tag" style="color: var(--ppt-text-muted);" data-zh="存量复用" data-en="Unchanged">存量复用</div>
+                  <div class="arch-box-name" data-zh="API 统一网关" data-en="API Gateway">API 统一网关</div>
+                </div>
+                <div class="arch-box is-new selected" data-node="guard">
+                  <div class="arch-box-tag" style="color: var(--ppt-purple);">★ NEW</div>
+                  <div class="arch-box-name" data-zh="幂等与状态守卫" data-en="State & Idem Guard">幂等与状态守卫</div>
+                </div>
+              </div>
+
+              <div class="arch-col">
+                <div class="arch-col-header" data-zh="规则与核心域" data-en="Rules & Core Domain">规则与核心域</div>
+                <div class="arch-box is-new" data-node="rule">
+                  <div class="arch-box-tag" style="color: var(--ppt-purple);">★ NEW</div>
+                  <div class="arch-box-name" data-zh="热加载规则引擎" data-en="Hot Rule Engine">热加载规则引擎</div>
+                </div>
+                <div class="arch-box is-refactor" data-node="core">
+                  <div class="arch-box-tag" style="color: var(--ppt-primary);" data-zh="瘦身 -65%" data-en="Slimmed -65%">瘦身 -65%</div>
+                  <div class="arch-box-name" data-zh="轻量化交易内核" data-en="Lean OrderCore">轻量化交易内核</div>
+                </div>
+              </div>
+
+              <div class="arch-col">
+                <div class="arch-col-header" data-zh="异步与可观测层" data-en="Async & Telemetry">异步与可观测层</div>
+                <div class="arch-box" data-node="outbox">
+                  <div class="arch-box-tag" style="color: var(--ppt-success);" data-zh="可靠投递" data-en="Reliable Bus">可靠投递</div>
+                  <div class="arch-box-name" data-zh="Outbox 事件总线" data-en="Outbox Event Bus">Outbox 事件总线</div>
+                </div>
+                <div class="arch-box is-new" data-node="trace">
+                  <div class="arch-box-tag" style="color: var(--ppt-purple);">★ NEW</div>
+                  <div class="arch-box-name" data-zh="决策快照诊断台" data-en="Decision Trace Hub">决策快照诊断台</div>
+                </div>
+              </div>
+            </div>
+
+            <script type="application/json" class="arch-config">
+              {
+                "edges": [
+                  { "from": "gateway", "to": "guard" },
+                  { "from": "guard", "to": "rule" },
+                  { "from": "guard", "to": "core" },
+                  { "from": "rule", "to": "core" },
+                  { "from": "rule", "to": "trace" },
+                  { "from": "core", "to": "outbox" },
+                  { "from": "core", "to": "trace" }
+                ],
+                "nodes": {
+                  "gateway": {
+                    "badge": { "zh": "存量入口层", "en": "Existing Ingress" },
+                    "badgeClass": "badge-muted",
+                    "effort": { "zh": "0 人日（零改动）", "en": "0 Eng-Days" },
+                    "title": { "zh": "API 统一网关 (Gateway)", "en": "API Gateway" },
+                    "desc": {
+                      "zh": "外部契约 100% 保持不变，负责鉴权、限流与注入根 TraceID，按租户灰度权重将流量导入新守卫层。",
+                      "en": "Preserves 100% backward-compatible REST/gRPC contracts, injects root TraceID, and routes canary traffic by tenant."
+                    },
+                    "points": {
+                      "zh": ["对外接口协议完全向下兼容", "支持按 Header 定向灰度路由", "自动注入全局幂等指纹"],
+                      "en": ["Zero client-side breaking changes", "Header-based canary routing", "Injects request idempotency fingerprint"]
+                    }
+                  },
+                  "guard": {
+                    "badge": { "zh": "★ 本期新增模块", "en": "★ Net-New Module" },
+                    "badgeClass": "badge-new",
+                    "effort": { "zh": "预估：4 人日", "en": "Est: 4 Eng-Days" },
+                    "title": { "zh": "幂等与状态守卫 (StateGuard)", "en": "State & Idempotency Guard" },
+                    "desc": {
+                      "zh": "统一拦截重复提交与并发乱序回调，基于声明式有限状态机校验每一次状态变更的前置合法性。",
+                      "en": "Centralizes duplicate-submission locks and enforces legal order lifecycle transitions via a declarative FSM."
+                    },
+                    "points": {
+                      "zh": ["Redis 短锁 + DB 唯一键双保险", "声明式订单全生命周期跃迁矩阵", "非法流转实时拦截告警"],
+                      "en": ["Redis short-lock + DB unique key barrier", "Declarative FSM transition table", "Blocks & alerts on illegal state jumps"]
+                    }
+                  },
+                  "rule": {
+                    "badge": { "zh": "★ 本期新增模块", "en": "★ Net-New Module" },
+                    "badgeClass": "badge-new",
+                    "effort": { "zh": "预估：6 人日", "en": "Est: 6 Eng-Days" },
+                    "title": { "zh": "热加载规则引擎 (RuleEngine)", "en": "Pluggable Hot Rule Engine" },
+                    "desc": {
+                      "zh": "将 27 处硬编码渠道逻辑拆解为独立 SPI 插件与 JSON 准入规则，支持配置秒级生效与旁路流量试跑。",
+                      "en": "Replaces 27 hardcoded channel branches with isolated SPI plugins and hot-reloadable JSON policy trees."
+                    },
+                    "points": {
+                      "zh": ["单插件 120ms 超时沙箱与降级兜底", "支持线上真实流量 Dry-run 试跑", "评估明细自动异步上报快照台"],
+                      "en": ["Per-plugin 120ms timeout & fallback policy", "Production shadow dry-run mode", "Streams rule hits to Decision Trace Hub"]
+                    }
+                  },
+                  "core": {
+                    "badge": { "zh": "核心瘦身重构", "en": "Core Refactor" },
+                    "badgeClass": "badge-info",
+                    "effort": { "zh": "预估：5 人日", "en": "Est: 5 Eng-Days" },
+                    "title": { "zh": "轻量化交易内核 (OrderCore)", "en": "Lean OrderCore Domain" },
+                    "desc": {
+                      "zh": "剥离外部同步 RPC 与渠道分支后，仅保留纯粹的领域聚合计算、主表落盘与本地事件同事务写入。",
+                      "en": "Stripped of external RPCs and channel branches; focuses purely on domain invariants and atomic Outbox persistence."
+                    },
+                    "points": {
+                      "zh": ["核心代码从 3,400 行精简至 1,150 行", "主库事务锁定时长 < 25ms", "纯领域逻辑单测覆盖率 ≥ 90%"],
+                      "en": ["Core LOC reduced from 3,400 to 1,150", "DB transaction lock held < 25ms", "≥ 90% unit test coverage"]
+                    }
+                  },
+                  "outbox": {
+                    "badge": { "zh": "异步解耦底座", "en": "Async Backbone" },
+                    "badgeClass": "badge-ok",
+                    "effort": { "zh": "预估：3 人日", "en": "Est: 3 Eng-Days" },
+                    "title": { "zh": "Outbox 事件总线", "en": "Transactional Outbox Bus" },
+                    "desc": {
+                      "zh": "通过本地消息表可靠投递订单事件，异步驱动积分、通知与账单下游，彻底切断下游抖动传导。",
+                      "en": "Reliably relays committed domain events to Points, Notification, and Billing consumers with zero main-tx blocking."
+                    },
+                    "points": {
+                      "zh": ["保障本地写库与消息发送最终一致", "内置指数退避重试与死信队列", "高峰流量自动削峰填谷"],
+                      "en": ["Guaranteed at-least-once delivery", "Exponential backoff + DLQ replay", "Absorbs traffic spikes gracefully"]
+                    }
+                  },
+                  "trace": {
+                    "badge": { "zh": "★ 本期新增模块", "en": "★ Net-New Module" },
+                    "badgeClass": "badge-new",
+                    "effort": { "zh": "预估：5 人日", "en": "Est: 5 Eng-Days" },
+                    "title": { "zh": "决策快照诊断台 (DecisionTrace)", "en": "Decision Trace Hub" },
+                    "desc": {
+                      "zh": "汇聚单笔请求的幂等校验、插件耗时与规则命中路径，输入订单号即可秒级可视化回放排障。",
+                      "en": "Captures per-order plugin execution trees, timings, and rejection reasons for instant 1-click support replay."
+                    },
+                    "points": {
+                      "zh": ["排障耗时从 40 分钟压缩至 3 分钟", "异步批量归档，零主链路损耗", "统计高频拦截规则反哺业务漏斗"],
+                      "en": ["Cuts triage MTTR from 40m to 3m", "Async buffered writes; zero latency tax", "Surfaces top rejection rules for PMs"]
+                    }
+                  }
+                }
+              }
+            </script>
+          </div>
+
+          <div class="arch-inspector">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span class="badge badge-new arch-inspector-badge" id="archBadge"></span>
+                <span class="mono arch-inspector-effort" style="font-size: 11.5px; color: var(--ppt-text-muted);" id="archEffort"></span>
+              </div>
+              <h3 class="arch-inspector-title" style="font-size: calc(17px * var(--ppt-scale)); font-weight: 750; margin-bottom: 8px;" id="archTitle"></h3>
+              <p class="card-desc arch-inspector-desc" id="archDesc"></p>
+            </div>
+
+            <div style="border-top: 1px solid var(--ppt-border); padding-top: 12px;">
+              <div style="font-size: 11.5px; font-weight: 650; color: var(--ppt-text-muted); margin-bottom: 8px;" data-zh="关键实现机制" data-en="Key Engineering Mechanisms">关键实现机制</div>
+              <ul class="bullet-list arch-inspector-points" id="archPoints"></ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 7: Repo Impact Tree -->
+    <section class="slide"
+      data-chapter-zh="新增功能架构" data-chapter-en="New Architecture"
+      data-title-zh="代码库目录改动范围与边界划分" data-title-en="Repository Impact Tree & Module Boundaries"
+      data-notes-zh="把抽象架构映射到真实工程目录，让大家一眼看清哪些目录是纯新增、哪些是瘦身、哪些完全不动。"
+      data-notes-en="Maps our architecture onto concrete directory changes enforced by CI dependency lint rules.">
+      <div class="slide-header">
+        <div class="slide-eyebrow">Repository Impact &amp; Module Boundaries</div>
+        <h2 class="slide-title" data-zh="工程目录结构变更视图：高内聚新增扩展包，零侵入存量接口" data-en="Codebase Impact Map: Additive Plugin Packages, Zero API Churn">工程目录结构变更视图：高内聚新增扩展包，零侵入存量接口</h2>
+        <p class="slide-subtitle" data-zh="严格遵循单向依赖原则：plugins/* 仅依赖 spi/ 契约，核心域绝不反向依赖具体渠道。" data-en="Strict unidirectional dependency rule: plugins/* depend only on spi/; domain/ never imports channel code.">严格遵循单向依赖原则：plugins/* 仅依赖 spi/ 契约，核心域绝不反向依赖具体渠道。</p>
+      </div>
+
+      <div class="slide-body">
+        <div class="grid-2" style="align-items: stretch;">
+          <div class="repo-tree mono">
+            <div class="tree-row"><span>📁 src/order-service/</span><span style="color:#64748b;">Workspace Root</span></div>
+            <div class="tree-row"><span>├── 📁 api/controllers/</span><span style="color:#94a3b8; font-size:11px;" data-zh="[KEEP 协议不变]" data-en="[KEEP Unchanged]">[KEEP 协议不变]</span></div>
+            <div class="tree-row"><span>├── 📁 guard/ <span style="color:#94a3b8;">(fsm, idempotency)</span></span><span class="tree-tag-new" data-zh="+ NEW 新增模块" data-en="+ NEW Module">+ NEW 新增模块</span></div>
+            <div class="tree-row"><span>├── 📁 spi/ <span style="color:#94a3b8;">(OrderPlugin, RuleEngine)</span></span><span class="tree-tag-new" data-zh="+ NEW 核心契约" data-en="+ NEW Contracts">+ NEW 核心契约</span></div>
+            <div class="tree-row"><span>├── 📁 plugins/ <span style="color:#94a3b8;">(enterprise, vip, global)</span></span><span class="tree-tag-new" data-zh="+ NEW 渠道插件包" data-en="+ NEW Plugins">+ NEW 渠道插件包</span></div>
+            <div class="tree-row"><span>├── 📁 domain/OrderCoreService.ts</span><span class="tree-tag-mod" data-zh="~ MOD 瘦身 -2,250行" data-en="~ MOD -2,250 LOC">~ MOD 瘦身 -2,250行</span></div>
+            <div class="tree-row"><span>├── 📁 outbox/ <span style="color:#94a3b8;">(publisher, relay)</span></span><span class="tree-tag-new" data-zh="+ NEW 异步发件箱" data-en="+ NEW Outbox">+ NEW 异步发件箱</span></div>
+            <div class="tree-row"><span>├── 📁 trace/DecisionSnapshotStore.ts</span><span class="tree-tag-new" data-zh="+ NEW 决策快照" data-en="+ NEW Telemetry">+ NEW 决策快照</span></div>
+            <div class="tree-row"><span>└── 📁 legacy/ChannelSwitchHelper.ts</span><span class="tree-tag-del" data-zh="- DEL 灰度后下线" data-en="- DEL Deprecated">- DEL 灰度后下线</span></div>
+          </div>
+
+          <div style="display: flex; flex-direction: column; justify-content: space-between; gap: 12px;">
+            <div class="card">
+              <div class="card-title">
+                <span data-zh="依赖防腐约束（CI 架构守护）" data-en="CI Architecture Fitness Checks">依赖防腐约束（CI 架构守护）</span>
+                <span class="badge badge-info">ESLint / ArchUnit</span>
+              </div>
+              <p class="card-desc" data-zh="在 CI 流水线新增目录依赖静态检查：禁止 domain/ 导入任何 plugins/ 或外部 SDK，从机制上杜绝主干再次腐化。" data-en="Automated CI lint rules forbid domain/ from importing plugins/* or external RPC clients, preventing regression.">
+                在 CI 流水线新增目录依赖静态检查：禁止 domain/ 导入任何 plugins/ 或外部 SDK，从机制上杜绝主干再次腐化。
+              </p>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span data-zh="多团队并行研发零冲突" data-en="Conflict-Free Parallel Delivery">多团队并行研发零冲突</span>
+                <span class="badge badge-ok" data-zh="零合并冲突" data-en="Zero Merge Contention">零合并冲突</span>
+              </div>
+              <p class="card-desc" data-zh="各业务线在各自独立的 plugins/<channel>/ 目录内开发与自测，彻底告别多人争抢修改核心大类的合并冲突。" data-en="Vertical squads ship channel logic in isolated plugin folders with independent unit test suites.">
+                各业务线在各自独立的 plugins/&lt;channel&gt;/ 目录内开发与自测，彻底告别多人争抢修改核心大类的合并冲突。
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 8: Code Diff & Plugin Contract -->
+    <section class="slide"
+      data-chapter-zh="新增功能架构" data-chapter-en="New Architecture"
+      data-title-zh="代码级改造体验：硬编码分支 vs 插件化契约" data-title-en="Code Evolution: Hardcoded Branches vs. Declarative Plugin"
+      data-notes-zh="左栏展示主干清理 Diff，右栏展示新渠道 15 行标准插件模板，支持一键复制。"
+      data-notes-en="Left shows core cleanup diff; right shows the self-contained 15-line SPI plugin contract.">
+      <div class="slide-header">
+        <div class="slide-eyebrow">Code-Level Evolution · Diff View</div>
+        <h2 class="slide-title" data-zh="研发体感演进：告别主流程硬编码，15 行声明式代码接入新渠道" data-en="Developer Experience: Onboarding a Channel in 15 Declarative Lines">研发体感演进：告别主流程硬编码，15 行声明式代码接入新渠道</h2>
+        <p class="slide-subtitle" data-zh="内置独立超时预算与降级策略声明，彻底隔离外围依赖风险。" data-en="Built-in timeout budgets and explicit degradation semantics per plugin.">内置独立超时预算与降级策略声明，彻底隔离外围依赖风险。</p>
+      </div>
+
+      <div class="slide-body">
+        <div class="grid-2" style="align-items: stretch;">
+          <div class="code-panel">
+            <div class="code-topbar">
+              <span class="mono">domain/OrderCoreService.ts (Diff)</span>
+              <span class="badge badge-p0" style="font-size: 10px;" data-zh="移除耦合" data-en="Decoupled">移除耦合</span>
+            </div>
+            <pre class="code-pre"><code><span class="code-kw">async</span> createOrder(cmd: CreateOrderCmd) {
+<span class="diff-del">-  if (cmd.channel === 'ENTERPRISE') {</span>
+<span class="diff-del">-    await this.creditRpc.checkQuota(cmd.orgId);</span>
+<span class="diff-del">-  } else if (cmd.channel === 'OVERSEAS_VIP') {</span>
+<span class="diff-del">-    await this.customsRpc.verify(cmd.userId);</span>
+<span class="diff-del">-  }</span>
+<span class="diff-add">+  const decision = await this.pluginChain.execute(cmd);</span>
+<span class="diff-add">+  decision.throwIfRejected();</span>
+
+   <span class="code-kw">return</span> <span class="code-kw">this</span>.txRepo.saveOrderWithOutbox(cmd, decision.tags);
+}</code></pre>
+          </div>
+
+          <div class="code-panel">
+            <div class="code-topbar">
+              <span class="mono">plugins/enterprise-quota.plugin.ts</span>
+              <button class="copy-code-btn" data-copy-target="pluginSampleCode">复制代码</button>
+            </div>
+            <pre class="code-pre" id="pluginSampleCode"><code><span class="code-kw">export const</span> EnterpriseQuotaPlugin: OrderPlugin = {
+  id: <span class="code-str">'channel.enterprise.quota'</span>,
+  when: (ctx) =&gt; ctx.channel === <span class="code-str">'ENTERPRISE'</span>,
+  timeoutMs: 120,
+  onTimeout: <span class="code-str">'DEGRADE_PASS_WITH_AUDIT_TAG'</span>,
+
+  <span class="code-kw">async</span> evaluate(ctx) {
+    <span class="code-kw">const</span> res = <span class="code-kw">await</span> CreditClient.check(ctx.orgId);
+    <span class="code-kw">return</span> res.ok
+      ? Decision.allow({ tier: res.tier })
+      : Decision.deny(<span class="code-str">'ERR_ENTERPRISE_QUOTA_LIMIT'</span>);
+  }
+};</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 9: 3-Phase Roadmap -->
+    <section class="slide"
+      data-chapter-zh="演进路线" data-chapter-en="Roadmap"
+      data-title-zh="三阶段演进路线图与里程碑" data-title-en="6-Week Phased Rollout & Acceptance Criteria"
+      data-notes-zh="总结三步走节奏：W1-W2 止血解耦，W3-W4 插件引擎切换，W5-W6 完善可视化诊断平台。"
+      data-notes-en="Wrap up with bi-weekly milestones and measurable Definition of Done (DoD) targets.">
+      <div class="slide-header">
+        <div class="slide-eyebrow">Evolution Roadmap &amp; Milestones</div>
+        <h2 class="slide-title" data-zh="分阶段演进路线图（6 周渐进式交付，每双周闭环验收）" data-en="3-Phase Evolution Plan (6 Weeks, Bi-Weekly Measurable DoD)">分阶段演进路线图（6 周渐进式交付，每双周闭环验收）</h2>
+        <p class="slide-subtitle" data-zh="坚持“先稳线上、再提效能、后建平台”的演进节奏，不冻结正常业务迭代。" data-en="Stabilize peak load first, unlock plugin velocity second, and operationalize replay observability third.">坚持“先稳线上、再提效能、后建平台”的演进节奏，不冻结正常业务迭代。</p>
+      </div>
+
+      <div class="slide-body">
+        <div class="grid-3">
+          <div class="phase-card frag">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span class="badge badge-info mono">Phase 1 · W1–W2</span>
+                <span style="font-size: 11.5px; color: var(--ppt-text-muted);" data-zh="止血稳态期" data-en="Stabilization">止血稳态期</span>
+              </div>
+              <h3 style="font-size: calc(16px * var(--ppt-scale)); font-weight: 750; margin-bottom: 10px;" data-zh="异步解耦与状态守卫" data-en="Async Outbox & StateGuard">异步解耦与状态守卫</h3>
+              <ul class="bullet-list lang-zh">
+                <li><span class="bullet-dot" style="color: var(--ppt-primary);"></span><span>上线 Outbox 发件箱，剥离积分与通知同步 RPC</span></li>
+                <li><span class="bullet-dot" style="color: var(--ppt-primary);"></span><span>接入 <code class="mono">StateGuard</code> 统一幂等锁与状态机校验</span></li>
+                <li><span class="bullet-dot" style="color: var(--ppt-primary);"></span><span>存量外部调用补齐 150ms 超时与熔断配置</span></li>
+              </ul>
+              <ul class="bullet-list lang-en">
+                <li><span class="bullet-dot" style="color: var(--ppt-primary);"></span><span>Deploy Outbox; decouple Points &amp; Notify sync RPCs</span></li>
+                <li><span class="bullet-dot" style="color: var(--ppt-primary);"></span><span>Enable <code class="mono">StateGuard</code> idempotency &amp; FSM checks</span></li>
+                <li><span class="bullet-dot" style="color: var(--ppt-primary);"></span><span>Enforce 150ms circuit breakers on remaining RPCs</span></li>
+              </ul>
+            </div>
+            <div style="padding-top: 10px; border-top: 1px dashed var(--ppt-border); font-size: 12px;">
+              <strong data-zh="🎯 验收标准 (DoD)：" data-en="🎯 Exit Criteria (DoD):">🎯 验收标准 (DoD)：</strong>
+              <div style="color: var(--ppt-text-secondary); margin-top: 3px;" data-zh="压测 3,000 QPS 零连接池告警，P99 < 110ms" data-en="3,000 QPS load test with zero pool alerts; P99 < 110ms">压测 3,000 QPS 零连接池告警，P99 &lt; 110ms</div>
+            </div>
+          </div>
+
+          <div class="phase-card phase-2 frag">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span class="badge badge-new mono">Phase 2 · W3–W4</span>
+                <span style="font-size: 11.5px; color: var(--ppt-text-muted);" data-zh="插件重构期" data-en="Extensibility">插件重构期</span>
+              </div>
+              <h3 style="font-size: calc(16px * var(--ppt-scale)); font-weight: 750; margin-bottom: 10px;" data-zh="SPI 引擎与主干瘦身" data-en="SPI Engine & Core Slimming">SPI 引擎与主干瘦身</h3>
+              <ul class="bullet-list lang-zh">
+                <li><span class="bullet-dot" style="color: var(--ppt-purple);"></span><span>发布插件化规则引擎，完成旁路双跑比对器</span></li>
+                <li><span class="bullet-dot" style="color: var(--ppt-purple);"></span><span>迁移高频 Top 8 渠道逻辑至独立插件包</span></li>
+                <li><span class="bullet-dot" style="color: var(--ppt-purple);"></span><span>全量切流后下线遗留分支，主干瘦身 65%</span></li>
+              </ul>
+              <ul class="bullet-list lang-en">
+                <li><span class="bullet-dot" style="color: var(--ppt-purple);"></span><span>Ship SPI Rule Engine + shadow traffic comparator</span></li>
+                <li><span class="bullet-dot" style="color: var(--ppt-purple);"></span><span>Migrate Top 8 channels into isolated plugin modules</span></li>
+                <li><span class="bullet-dot" style="color: var(--ppt-purple);"></span><span>Retire legacy branches after 100% ramp (-65% core LOC)</span></li>
+              </ul>
+            </div>
+            <div style="padding-top: 10px; border-top: 1px dashed var(--ppt-border); font-size: 12px;">
+              <strong data-zh="🎯 验收标准 (DoD)：" data-en="🎯 Exit Criteria (DoD):">🎯 验收标准 (DoD)：</strong>
+              <div style="color: var(--ppt-text-secondary); margin-top: 3px;" data-zh="新业务渠道需求 0.5 人日独立插件交付上线" data-en="New enterprise channel shipped in 0.5d via plugin">新业务渠道需求 0.5 人日独立插件交付上线</div>
+            </div>
+          </div>
+
+          <div class="phase-card phase-3 frag">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span class="badge badge-ok mono">Phase 3 · W5–W6</span>
+                <span style="font-size: 11.5px; color: var(--ppt-text-muted);" data-zh="可观测平台期" data-en="Observability">可观测平台期</span>
+              </div>
+              <h3 style="font-size: calc(16px * var(--ppt-scale)); font-weight: 750; margin-bottom: 10px;" data-zh="全息决策快照与自助诊断" data-en="Decision Replay & Self-Service">全息决策快照与自助诊断</h3>
+              <ul class="bullet-list lang-zh">
+                <li><span class="bullet-dot" style="color: var(--ppt-success);"></span><span>打通异步线程与 MQ 消费端全链路 Trace 透传</span></li>
+                <li><span class="bullet-dot" style="color: var(--ppt-success);"></span><span>上线订单决策快照查询台，可视化回放规则树</span></li>
+                <li><span class="bullet-dot" style="color: var(--ppt-success);"></span><span>输出跨项目复用的业务规则插件标准脚手架</span></li>
+              </ul>
+              <ul class="bullet-list lang-en">
+                <li><span class="bullet-dot" style="color: var(--ppt-success);"></span><span>End-to-end TraceID propagation across async workers</span></li>
+                <li><span class="bullet-dot" style="color: var(--ppt-success);"></span><span>Launch Decision Trace UI for 1-click rule tree replay</span></li>
+                <li><span class="bullet-dot" style="color: var(--ppt-success);"></span><span>Publish reusable plugin scaffold template org-wide</span></li>
+              </ul>
+            </div>
+            <div style="padding-top: 10px; border-top: 1px dashed var(--ppt-border); font-size: 12px;">
+              <strong data-zh="🎯 验收标准 (DoD)：" data-en="🎯 Exit Criteria (DoD):">🎯 验收标准 (DoD)：</strong>
+              <div style="color: var(--ppt-text-secondary); margin-top: 3px;" data-zh="线上疑难客诉单平均定位时间由 40min 降至 3min" data-en="Support ticket triage MTTR reduced from 40m to 3m">线上疑难客诉单平均定位时间由 40min 降至 3min</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <aside class="speaker-drawer" id="speakerDrawer">
+    <strong id="speakerLabel"></strong>
+    <span id="speakerNotesText"></span>
+  </aside>
+
+  <footer class="deck-bottombar">
+    <div id="shortcutsHint"></div>
+    <div class="nav-controls">
+      <span id="fragIndicator" class="mono" style="font-size: 11px; color: var(--ppt-purple); display: none;"></span>
+      <button class="icon-btn" id="btnPrev"></button>
+      <span class="mono" id="pageIndicator" style="min-width: 52px; text-align: center;">1 / 9</span>
+      <button class="icon-btn" id="btnNext"></button>
+    </div>
+  </footer>
+
+  <div class="overview-modal" id="overviewModal">
+    <div style="max-width: 1120px; margin: 0 auto 18px; display: flex; justify-content: space-between; align-items: center; color: #fff;">
+      <h3 style="font-size: 17px;" id="overviewTitle"></h3>
+      <button class="icon-btn" id="btnCloseOverview"></button>
+    </div>
+    <div class="overview-grid" id="overviewGrid"></div>
+  </div>
+
+  <script>
+    (function () {
+      if (window.self === window.top) {
+        document.body.classList.add('standalone-window');
+      }
+
+      const UI_I18N = {
+        zh: {
+          langToggle: '🌐 EN',
+          stepOn: '✨ 分步: 开',
+          stepOff: '✨ 分步: 关',
+          scaleLabel: '🔠 投屏大字',
+          overviewBtn: '☷ 总览',
+          notesBtn: '📝 备注',
+          modeScroll: '📜 长文',
+          modeSlide: '🎞️ 幻灯',
+          themeDark: '🌙 深色',
+          themeLight: '☀️ 浅色',
+          fullscreenBtn: '⛶ 全屏',
+          prevBtn: '← 上一页',
+          nextBtn: '下一页 →',
+          stepProgress: (a, b) => `步骤 ${a}/${b}`,
+          speakerLabel: '🎤 演讲者备注：',
+          emptyNotes: '本页暂无演讲备注',
+          overviewTitle: '幻灯片总览跳转 (Slide Overview)',
+          closeBtn: '✕ 关闭 (Esc)',
+          copyBtn: '复制代码',
+          copiedBtn: '✓ 已复制',
+          shortcuts: '快捷键：<code class="mono">←</code> <code class="mono">→</code> 翻页 · <code class="mono">L</code> 中/EN · <code class="mono">G</code> 总览 · <code class="mono">N</code> 备注 · <code class="mono">F</code> 全屏 · <code class="mono">Ctrl+P</code> 导出 PDF'
+        },
+        en: {
+          langToggle: '🌐 中文',
+          stepOn: '✨ Step: On',
+          stepOff: '✨ Step: Off',
+          scaleLabel: '🔠 Large Text',
+          overviewBtn: '☷ Overview',
+          notesBtn: '📝 Notes',
+          modeScroll: '📜 Scroll',
+          modeSlide: '🎞️ Slides',
+          themeDark: '🌙 Dark',
+          themeLight: '☀️ Light',
+          fullscreenBtn: '⛶ Fullscreen',
+          prevBtn: '← Prev',
+          nextBtn: 'Next →',
+          stepProgress: (a, b) => `Step ${a}/${b}`,
+          speakerLabel: '🎤 Speaker Notes: ',
+          emptyNotes: 'No speaker notes for this slide.',
+          overviewTitle: 'Slide Overview & Quick Jump',
+          closeBtn: '✕ Close (Esc)',
+          copyBtn: 'Copy',
+          copiedBtn: '✓ Copied',
+          shortcuts: 'Keys: <code class="mono">←</code> <code class="mono">→</code> Navigate · <code class="mono">L</code> 中文/EN · <code class="mono">G</code> Overview · <code class="mono">N</code> Notes · <code class="mono">F</code> Fullscreen · <code class="mono">Ctrl+P</code> PDF'
+        }
+      };
+
+      function getLang() {
+        return document.body.dataset.lang === 'en' ? 'en' : 'zh';
+      }
+
+      function pickI18nValue(val, lang) {
+        if (val && typeof val === 'object' && !Array.isArray(val)) {
+          return val[lang] ?? val.zh ?? val.en ?? '';
+        }
+        return val ?? '';
+      }
+
+      function getSlideAttr(slide, baseName, lang) {
+        return slide.dataset[`${baseName}${lang === 'en' ? 'En' : 'Zh'}`] || slide.dataset[baseName] || '';
+      }
+
+      const slides = Array.from(document.querySelectorAll('.slide'));
+      const chapterNav = document.getElementById('chapterNav');
+      const progressBar = document.getElementById('progressBar');
+      const pageIndicator = document.getElementById('pageIndicator');
+      const fragIndicator = document.getElementById('fragIndicator');
+      const speakerDrawer = document.getElementById('speakerDrawer');
+      const speakerNotesText = document.getElementById('speakerNotesText');
+      const overviewModal = document.getElementById('overviewModal');
+      const overviewGrid = document.getElementById('overviewGrid');
+
+      let current = 0;
+      let chapters = [];
+
+      function buildChaptersAndFooters() {
+        const lang = getLang();
+        chapters = [];
+        slides.forEach((slide, idx) => {
+          const numStr = String(idx + 1).padStart(2, '0') + ' / ' + String(slides.length).padStart(2, '0');
+          const chapterName = getSlideAttr(slide, 'chapter', lang) || ('P' + (idx + 1));
+          const slideTitle = getSlideAttr(slide, 'title', lang);
+
+          if (!chapters.length || chapters[chapters.length - 1].name !== chapterName) {
+            chapters.push({ name: chapterName, startSlide: idx, slideIndices: [idx] });
+          } else {
+            chapters[chapters.length - 1].slideIndices.push(idx);
+          }
+
+          let footer = slide.querySelector('.slide-footer');
+          if (!footer) {
+            footer = document.createElement('div');
+            footer.className = 'slide-footer';
+            slide.appendChild(footer);
+          }
+          footer.innerHTML = `<span>${chapterName}${slideTitle ? ' · ' + slideTitle : ''}</span><span class="mono">${numStr}</span>`;
+        });
+
+        chapterNav.innerHTML = chapters.map((ch, i) =>
+          `<button class="chapter-pill ${ch.slideIndices.includes(current) ? 'active' : ''}" data-start="${ch.startSlide}">${String(i + 1).padStart(2, '0')} ${ch.name}</button>`
+        ).join('');
+
+        chapterNav.querySelectorAll('.chapter-pill').forEach((pill) => {
+          pill.addEventListener('click', () => goToSlide(Number(pill.dataset.start), true));
+        });
+      }
+
+      function syncUiText() {
+        const lang = getLang();
+        const t = UI_I18N[lang];
+        document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+
+        document.querySelectorAll('[data-zh][data-en]').forEach((el) => {
+          el.textContent = lang === 'en' ? el.dataset.en : el.dataset.zh;
+        });
+
+        document.getElementById('btnLang').textContent = t.langToggle;
+        document.getElementById('btnFragments').textContent = document.body.dataset.fragments === 'on' ? t.stepOn : t.stepOff;
+        document.getElementById('btnScale').textContent = t.scaleLabel;
+        document.getElementById('btnOverview').textContent = t.overviewBtn;
+        document.getElementById('btnNotes').textContent = t.notesBtn;
+        document.getElementById('btnMode').textContent = document.body.dataset.mode === 'slide' ? t.modeScroll : t.modeSlide;
+        document.getElementById('btnTheme').textContent = document.body.dataset.theme === 'light' ? t.themeDark : t.themeLight;
+        document.getElementById('btnFullscreen').textContent = t.fullscreenBtn;
+        document.getElementById('btnPrev').textContent = t.prevBtn;
+        document.getElementById('btnNext').textContent = t.nextBtn;
+        document.getElementById('speakerLabel').textContent = t.speakerLabel;
+        document.getElementById('overviewTitle').textContent = t.overviewTitle;
+        document.getElementById('btnCloseOverview').textContent = t.closeBtn;
+        document.getElementById('shortcutsHint').innerHTML = t.shortcuts;
+
+        document.querySelectorAll('.copy-code-btn').forEach((btn) => {
+          btn.textContent = t.copyBtn;
+        });
+
+        const activeSeq = document.querySelector('.seq-step.active-step');
+        const seqDetailText = document.getElementById('seqDetailText');
+        if (activeSeq && seqDetailText) {
+          seqDetailText.textContent = getSlideAttr(activeSeq, 'seqDetail', lang);
+        }
+
+        buildChaptersAndFooters();
+        speakerNotesText.textContent = getSlideAttr(slides[current], 'notes', lang) || t.emptyNotes;
+        updateFragIndicator();
+        refreshAllArchInspectors();
+        renderOverview();
+        requestAnimationFrame(drawAllArchDiagrams);
+      }
+
+      function getSlideFragments(slideEl) {
+        return Array.from(slideEl.querySelectorAll('.frag'));
+      }
+
+      function updateFragIndicator() {
+        const t = UI_I18N[getLang()];
+        if (document.body.dataset.fragments !== 'on' || document.body.dataset.mode !== 'slide') {
+          fragIndicator.style.display = 'none';
+          return;
+        }
+        const frags = getSlideFragments(slides[current]);
+        if (!frags.length) {
+          fragIndicator.style.display = 'none';
+          return;
+        }
+        const shown = frags.filter((f) => f.classList.contains('visible')).length;
+        fragIndicator.style.display = 'inline';
+        fragIndicator.textContent = t.stepProgress(shown, frags.length);
+      }
+
+      function goToSlide(index, revealAllFrags = false) {
+        const lang = getLang();
+        const t = UI_I18N[lang];
+        current = Math.max(0, Math.min(slides.length - 1, index));
+        slides.forEach((s, i) => s.classList.toggle('active', i === current));
+
+        const pills = Array.from(chapterNav.querySelectorAll('.chapter-pill'));
+        chapters.forEach((ch, cIdx) => {
+          pills[cIdx]?.classList.toggle('active', ch.slideIndices.includes(current));
+        });
+
+        const frags = getSlideFragments(slides[current]);
+        if (document.body.dataset.fragments === 'on' && !revealAllFrags) {
+          frags.forEach((f) => f.classList.remove('visible'));
+        } else {
+          frags.forEach((f) => f.classList.add('visible'));
+        }
+        updateFragIndicator();
+
+        progressBar.style.width = (((current + 1) / slides.length) * 100).toFixed(1) + '%';
+        pageIndicator.textContent = (current + 1) + ' / ' + slides.length;
+        speakerNotesText.textContent = getSlideAttr(slides[current], 'notes', lang) || t.emptyNotes;
+
+        const targetHash = '#slide-' + (current + 1);
+        if (window.location.hash !== targetHash) {
+          try { history.replaceState(null, '', targetHash); } catch (_) {}
+        }
+
+        if (document.body.dataset.mode === 'scroll') {
+          slides[current].scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        requestAnimationFrame(drawAllArchDiagrams);
+        renderOverview();
+      }
+
+      function stepNext() {
+        if (document.body.dataset.fragments === 'on' && document.body.dataset.mode === 'slide') {
+          const nextFrag = getSlideFragments(slides[current]).find((f) => !f.classList.contains('visible'));
+          if (nextFrag) {
+            nextFrag.classList.add('visible');
+            updateFragIndicator();
+            return;
+          }
+        }
+        goToSlide(current + 1, false);
+      }
+
+      function stepPrev() {
+        if (document.body.dataset.fragments === 'on' && document.body.dataset.mode === 'slide') {
+          const shownFrags = getSlideFragments(slides[current]).filter((f) => f.classList.contains('visible'));
+          if (shownFrags.length > 0) {
+            shownFrags[shownFrags.length - 1].classList.remove('visible');
+            updateFragIndicator();
+            return;
+          }
+        }
+        goToSlide(current - 1, true);
+      }
+
+      document.getElementById('btnPrev').addEventListener('click', stepPrev);
+      document.getElementById('btnNext').addEventListener('click', stepNext);
+
+      document.getElementById('btnLang').addEventListener('click', () => {
+        document.body.dataset.lang = getLang() === 'zh' ? 'en' : 'zh';
+        syncUiText();
+      });
+
+      const btnFragments = document.getElementById('btnFragments');
+      btnFragments.addEventListener('click', () => {
+        const next = document.body.dataset.fragments === 'off' ? 'on' : 'off';
+        document.body.dataset.fragments = next;
+        btnFragments.classList.toggle('active', next === 'on');
+        if (next === 'on') {
+          getSlideFragments(slides[current]).forEach((f) => f.classList.remove('visible'));
+        }
+        syncUiText();
+      });
+
+      const btnScale = document.getElementById('btnScale');
+      btnScale.addEventListener('click', () => {
+        const next = document.body.dataset.scale === 'normal' ? 'large' : 'normal';
+        document.body.dataset.scale = next;
+        btnScale.classList.toggle('active', next === 'large');
+        requestAnimationFrame(drawAllArchDiagrams);
+      });
+
+      document.getElementById('btnTheme').addEventListener('click', () => {
+        document.body.dataset.theme = document.body.dataset.theme === 'light' ? 'dark' : 'light';
+        syncUiText();
+      });
+
+      const btnMode = document.getElementById('btnMode');
+      btnMode.addEventListener('click', () => {
+        const next = document.body.dataset.mode === 'slide' ? 'scroll' : 'slide';
+        document.body.dataset.mode = next;
+        btnMode.classList.toggle('active', next === 'scroll');
+        syncUiText();
+      });
+
+      const btnNotes = document.getElementById('btnNotes');
+      btnNotes.addEventListener('click', () => {
+        speakerDrawer.classList.toggle('open');
+        btnNotes.classList.toggle('active', speakerDrawer.classList.contains('open'));
+        requestAnimationFrame(drawAllArchDiagrams);
+      });
+
+      document.getElementById('btnFullscreen').addEventListener('click', () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.();
+        } else {
+          document.exitFullscreen?.();
+        }
+      });
+
+      function renderOverview() {
+        const lang = getLang();
+        overviewGrid.innerHTML = slides.map((s, idx) => {
+          const ch = getSlideAttr(s, 'chapter', lang);
+          const title = getSlideAttr(s, 'title', lang);
+          const notes = getSlideAttr(s, 'notes', lang);
+          return `
+            <div class="overview-item ${idx === current ? 'current' : ''}" data-idx="${idx}">
+              <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+                <span class="mono" style="font-size:11px; color:var(--ppt-primary); font-weight:700;">SLIDE ${String(idx + 1).padStart(2, '0')}</span>
+                <span class="badge badge-muted">${ch}</span>
+              </div>
+              <div style="font-size:14px; font-weight:700; color:var(--ppt-text); margin-bottom:6px;">${title}</div>
+              <div style="font-size:12px; color:var(--ppt-text-muted); line-height:1.45;">${notes.slice(0, 60)}${notes.length > 60 ? '...' : ''}</div>
+            </div>
+          `;
+        }).join('');
+
+        overviewGrid.querySelectorAll('.overview-item').forEach((el) => {
+          el.addEventListener('click', () => {
+            goToSlide(Number(el.dataset.idx), true);
+            overviewModal.classList.remove('open');
+          });
+        });
+      }
+
+      document.getElementById('btnOverview').addEventListener('click', () => {
+        renderOverview();
+        overviewModal.classList.toggle('open');
+      });
+      document.getElementById('btnCloseOverview').addEventListener('click', () => {
+        overviewModal.classList.remove('open');
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          overviewModal.classList.remove('open');
+          return;
+        }
+        if (overviewModal.classList.contains('open')) return;
+        if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+          if (document.body.dataset.mode === 'slide') {
+            e.preventDefault();
+            stepNext();
+          }
+        } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+          if (document.body.dataset.mode === 'slide') {
+            e.preventDefault();
+            stepPrev();
+          }
+        } else if (e.key === 'g' || e.key === 'G') {
+          renderOverview();
+          overviewModal.classList.toggle('open');
+        } else if (e.key === 'n' || e.key === 'N') {
+          btnNotes.click();
+        } else if (e.key === 'f' || e.key === 'F') {
+          document.getElementById('btnFullscreen').click();
+        } else if ((e.key === 'l' || e.key === 'L') && document.body.dataset.bilingual === 'true') {
+          document.getElementById('btnLang').click();
+        }
+      });
+
+      const seqSteps = Array.from(document.querySelectorAll('.seq-step'));
+      const seqDetailText = document.getElementById('seqDetailText');
+      seqSteps.forEach((stepEl) => {
+        stepEl.addEventListener('click', () => {
+          seqSteps.forEach((s) => s.classList.toggle('active-step', s === stepEl));
+          if (seqDetailText) {
+            seqDetailText.textContent = getSlideAttr(stepEl, 'seqDetail', getLang());
+          }
+        });
+      });
+
+      document.querySelectorAll('.copy-code-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = document.getElementById(btn.dataset.copyTarget);
+          if (!target) return;
+          const t = UI_I18N[getLang()];
+          navigator.clipboard?.writeText(target.innerText).then(() => {
+            btn.textContent = t.copiedBtn;
+            setTimeout(() => { btn.textContent = t.copyBtn; }, 1400);
+          });
+        });
+      });
+
+      const archDiagrams = Array.from(document.querySelectorAll('.arch-diagram'));
+      const archStateMap = new WeakMap();
+
+      function buildOrthogonalPath(b1, b2) {
+        if (b2.left > b1.right + 10) {
+          const x1 = b1.right;
+          const y1 = b1.cy;
+          const x2 = b2.left - 5;
+          const y2 = b2.cy;
+          if (Math.abs(y2 - y1) < 4) return `M ${x1} ${y1} L ${x2} ${y2}`;
+          const mx = (x1 + x2) / 2;
+          const r = Math.min(8, Math.abs(y2 - y1) / 2, Math.abs(mx - x1) / 2);
+          const dirY = y2 > y1 ? 1 : -1;
+          return `M ${x1} ${y1} L ${mx - r} ${y1} Q ${mx} ${y1} ${mx} ${y1 + dirY * r} L ${mx} ${y2 - dirY * r} Q ${mx} ${y2} ${mx + r} ${y2} L ${x2} ${y2}`;
+        }
+        if (Math.abs(b1.cx - b2.cx) < 40) {
+          return b2.top >= b1.bottom
+            ? `M ${b1.cx} ${b1.bottom} L ${b2.cx} ${b2.top - 5}`
+            : `M ${b1.cx} ${b1.top} L ${b2.cx} ${b2.bottom + 5}`;
+        }
+        const yMid = Math.max(b1.bottom, b2.bottom) + 14;
+        return `M ${b1.cx} ${b1.bottom} L ${b1.cx} ${yMid} L ${b2.cx} ${yMid} L ${b2.cx} ${b2.bottom + 5}`;
+      }
+
+      function drawArchDiagram(diagramEl) {
+        const svg = diagramEl.querySelector('.arch-wires');
+        const state = archStateMap.get(diagramEl);
+        if (!svg || !state) return;
+        const wrap = diagramEl.getBoundingClientRect();
+        if (wrap.width < 20 || wrap.height < 20) return;
+
+        svg.setAttribute('viewBox', `0 0 ${wrap.width} ${wrap.height}`);
+        const defs = `
+          <defs>
+            <marker id="arrow-muted" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+              <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--ppt-border-strong)" />
+            </marker>
+            <marker id="arrow-active" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+              <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--ppt-primary)" />
+            </marker>
+          </defs>
+        `;
+
+        const boxOf = (nodeId) => {
+          const el = diagramEl.querySelector(`[data-node="${nodeId}"]`);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return {
+            left: r.left - wrap.left, right: r.right - wrap.left,
+            top: r.top - wrap.top, bottom: r.bottom - wrap.top,
+            cx: (r.left + r.right) / 2 - wrap.left, cy: (r.top + r.bottom) / 2 - wrap.top
+          };
+        };
+
+        const pathsHtml = state.config.edges.map((edge) => {
+          const b1 = boxOf(edge.from);
+          const b2 = boxOf(edge.to);
+          if (!b1 || !b2) return '';
+          const isActive = edge.from === state.selected || edge.to === state.selected;
+          return `<path class="${isActive ? 'arch-wire-path active-flow' : 'arch-wire-path'}" d="${buildOrthogonalPath(b1, b2)}" marker-end="${isActive ? 'url(#arrow-active)' : 'url(#arrow-muted)'}" />`;
+        }).join('');
+
+        svg.innerHTML = defs + pathsHtml;
+      }
+
+      function drawAllArchDiagrams() {
+        archDiagrams.forEach(drawArchDiagram);
+      }
+
+      function selectArchNode(diagramEl, nodeKey) {
+        const state = archStateMap.get(diagramEl);
+        if (!state || !state.config.nodes[nodeKey]) return;
+        const lang = getLang();
+        state.selected = nodeKey;
+        const info = state.config.nodes[nodeKey];
+
+        diagramEl.querySelectorAll('[data-node]').forEach((el) => {
+          el.classList.toggle('selected', el.dataset.node === nodeKey);
+        });
+
+        const slideEl = diagramEl.closest('.slide') || document;
+        const badgeEl = slideEl.querySelector('.arch-inspector-badge') || document.getElementById('archBadge');
+        if (badgeEl) {
+          badgeEl.className = 'badge arch-inspector-badge ' + (info.badgeClass || 'badge-info');
+          badgeEl.textContent = pickI18nValue(info.badge, lang);
+        }
+        const effortEl = slideEl.querySelector('.arch-inspector-effort') || document.getElementById('archEffort');
+        if (effortEl) effortEl.textContent = pickI18nValue(info.effort, lang);
+        const titleEl = slideEl.querySelector('.arch-inspector-title') || document.getElementById('archTitle');
+        if (titleEl) titleEl.textContent = pickI18nValue(info.title, lang);
+        const descEl = slideEl.querySelector('.arch-inspector-desc') || document.getElementById('archDesc');
+        if (descEl) descEl.textContent = pickI18nValue(info.desc, lang);
+        const pointsEl = slideEl.querySelector('.arch-inspector-points') || document.getElementById('archPoints');
+        const rawPoints = pickI18nValue(info.points, lang);
+        if (pointsEl && Array.isArray(rawPoints)) {
+          pointsEl.innerHTML = rawPoints.map(
+            (pt) => `<li><span class="bullet-dot" style="color: var(--ppt-primary);"></span><span>${pt}</span></li>`
+          ).join('');
+        }
+
+        drawArchDiagram(diagramEl);
+      }
+
+      function refreshAllArchInspectors() {
+        archDiagrams.forEach((diagramEl) => {
+          const state = archStateMap.get(diagramEl);
+          if (state && state.selected) selectArchNode(diagramEl, state.selected);
+        });
+      }
+
+      archDiagrams.forEach((diagramEl) => {
+        const cfgScript = diagramEl.querySelector('.arch-config');
+        if (!cfgScript) return;
+        try {
+          const config = JSON.parse(cfgScript.textContent);
+          const initialSelected = diagramEl.querySelector('.arch-box.selected')?.dataset.node || Object.keys(config.nodes)[0];
+          archStateMap.set(diagramEl, { config, selected: initialSelected });
+          diagramEl.querySelectorAll('[data-node]').forEach((nodeEl) => {
+            nodeEl.addEventListener('click', () => selectArchNode(diagramEl, nodeEl.dataset.node));
+          });
+          if (window.ResizeObserver) {
+            new ResizeObserver(() => drawArchDiagram(diagramEl)).observe(diagramEl);
+          }
+        } catch (err) {
+          console.error('Invalid arch-config JSON:', err);
+        }
+      });
+
+      window.addEventListener('resize', drawAllArchDiagrams);
+      window.addEventListener('beforeprint', () => setTimeout(drawAllArchDiagrams, 20));
+
+      const hashMatch = window.location.hash.match(/^#slide-(\d+)$/);
+      const initialSlide = hashMatch ? Math.max(0, Number(hashMatch[1]) - 1) : 0;
+      syncUiText();
+      goToSlide(initialSlide, true);
+    })();
+  </script>
+</body>
+</html>

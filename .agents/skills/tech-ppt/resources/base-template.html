@@ -1,0 +1,1257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title><!-- DECK_DOCUMENT_TITLE -->Technical Architecture & Evolution Deck</title>
+  <style>
+    /* =========================================================================
+       1. Design Tokens, Font Scaling & Bilingual Visibility Rules
+       ========================================================================= */
+    body {
+      --ppt-scale: 1;
+      --ppt-radius-lg: 14px;
+      --ppt-radius-md: 10px;
+      --ppt-radius-sm: 6px;
+    }
+
+    body[data-scale="large"] {
+      --ppt-scale: 1.12;
+    }
+
+    /* Bilingual CSS visibility helpers: use .lang-zh / .lang-en on inline or block elements */
+    body[data-lang="zh"] .lang-en { display: none !important; }
+    body[data-lang="en"] .lang-zh { display: none !important; }
+    body[data-bilingual="false"] #btnLang { display: none !important; }
+
+    body[data-theme="light"] {
+      --ppt-bg: #eef2f6;
+      --ppt-stage-bg: #ffffff;
+      --ppt-surface: #f8fafc;
+      --ppt-surface-alt: #f1f5f9;
+      --ppt-surface-hover: #e2e8f0;
+      --ppt-border: #e2e8f0;
+      --ppt-border-strong: #94a3b8;
+      --ppt-text: #0f172a;
+      --ppt-text-secondary: #334155;
+      --ppt-text-muted: #64748b;
+      --ppt-grid-line: rgba(15, 23, 42, 0.032);
+
+      --ppt-primary: #2563eb;
+      --ppt-primary-soft: rgba(37, 99, 235, 0.09);
+      --ppt-primary-border: rgba(37, 99, 235, 0.3);
+
+      --ppt-danger: #dc2626;
+      --ppt-danger-soft: rgba(220, 38, 38, 0.075);
+      --ppt-danger-border: rgba(220, 38, 38, 0.26);
+
+      --ppt-warning: #d97706;
+      --ppt-warning-soft: rgba(217, 119, 6, 0.085);
+      --ppt-warning-border: rgba(217, 119, 6, 0.28);
+
+      --ppt-success: #059669;
+      --ppt-success-soft: rgba(5, 150, 105, 0.085);
+      --ppt-success-border: rgba(5, 150, 105, 0.28);
+
+      --ppt-purple: #7c3aed;
+      --ppt-purple-soft: rgba(124, 58, 237, 0.085);
+      --ppt-purple-border: rgba(124, 58, 237, 0.3);
+
+      --ppt-code-bg: #0f172a;
+      --ppt-code-header: #1e293b;
+      --ppt-code-text: #e2e8f0;
+      --ppt-shadow: 0 18px 42px -12px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.04);
+    }
+
+    body[data-theme="dark"] {
+      --ppt-bg: #060913;
+      --ppt-stage-bg: #0d1322;
+      --ppt-surface: #141d32;
+      --ppt-surface-alt: #1a2540;
+      --ppt-surface-hover: #223052;
+      --ppt-border: #23314f;
+      --ppt-border-strong: #475d85;
+      --ppt-text: #f1f5f9;
+      --ppt-text-secondary: #cbd5e1;
+      --ppt-text-muted: #94a3b8;
+      --ppt-grid-line: rgba(148, 163, 184, 0.045);
+
+      --ppt-primary: #3b82f6;
+      --ppt-primary-soft: rgba(59, 130, 246, 0.15);
+      --ppt-primary-border: rgba(59, 130, 246, 0.42);
+
+      --ppt-danger: #f87171;
+      --ppt-danger-soft: rgba(248, 113, 113, 0.12);
+      --ppt-danger-border: rgba(248, 113, 113, 0.34);
+
+      --ppt-warning: #fbbf24;
+      --ppt-warning-soft: rgba(251, 191, 36, 0.12);
+      --ppt-warning-border: rgba(251, 191, 36, 0.34);
+
+      --ppt-success: #34d399;
+      --ppt-success-soft: rgba(52, 211, 153, 0.12);
+      --ppt-success-border: rgba(52, 211, 153, 0.34);
+
+      --ppt-purple: #a78bfa;
+      --ppt-purple-soft: rgba(167, 139, 250, 0.14);
+      --ppt-purple-border: rgba(167, 139, 250, 0.38);
+
+      --ppt-code-bg: #080c16;
+      --ppt-code-header: #111827;
+      --ppt-code-text: #e2e8f0;
+      --ppt-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--ppt-bg);
+      color: var(--ppt-text);
+      display: flex;
+      flex-direction: column;
+      transition: background 0.22s ease, color 0.22s ease;
+      -webkit-font-smoothing: antialiased;
+      overflow-wrap: break-word;
+    }
+
+    body.standalone-window[data-mode="slide"] {
+      min-height: 100vh;
+    }
+
+    :fullscreen body {
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    code, pre, .mono {
+      font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+    }
+
+    /* =========================================================================
+       2. Topbar & Chapter Navigation
+       ========================================================================= */
+    .deck-topbar {
+      min-height: 46px;
+      padding: 6px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px solid var(--ppt-border);
+      background: var(--ppt-stage-bg);
+      flex-shrink: 0;
+      z-index: 25;
+      flex-wrap: wrap;
+    }
+
+    .deck-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--ppt-text);
+      white-space: nowrap;
+    }
+
+    .deck-brand-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--ppt-primary);
+      box-shadow: 0 0 0 3px var(--ppt-primary-soft);
+    }
+
+    .chapter-nav {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      flex-wrap: wrap;
+    }
+
+    .chapter-pill {
+      border: none;
+      background: transparent;
+      color: var(--ppt-text-muted);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 9px;
+      border-radius: var(--ppt-radius-sm);
+      cursor: pointer;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+    }
+
+    .chapter-pill:hover {
+      color: var(--ppt-text);
+      background: var(--ppt-surface);
+    }
+
+    .chapter-pill.active {
+      color: var(--ppt-primary);
+      background: var(--ppt-primary-soft);
+      font-weight: 650;
+    }
+
+    .deck-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .icon-btn {
+      border: 1px solid var(--ppt-border);
+      background: var(--ppt-surface);
+      color: var(--ppt-text-secondary);
+      font-size: 11.5px;
+      padding: 4px 8px;
+      border-radius: var(--ppt-radius-sm);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .icon-btn:hover {
+      border-color: var(--ppt-border-strong);
+      color: var(--ppt-text);
+      background: var(--ppt-surface-hover);
+    }
+
+    .icon-btn.active {
+      border-color: var(--ppt-primary-border);
+      color: var(--ppt-primary);
+      background: var(--ppt-primary-soft);
+      font-weight: 600;
+    }
+
+    .progress-track {
+      height: 3px;
+      background: var(--ppt-border);
+      width: 100%;
+      flex-shrink: 0;
+    }
+
+    .progress-bar {
+      height: 100%;
+      background: linear-gradient(90deg, var(--ppt-primary), var(--ppt-purple));
+      width: 10%;
+      transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* =========================================================================
+       3. Slide Stage & Fragment Step Animation
+       ========================================================================= */
+    .deck-viewport {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px 18px;
+      position: relative;
+    }
+
+    body[data-mode="scroll"] .deck-viewport {
+      flex-direction: column;
+      gap: 24px;
+      padding: 24px 18px 44px;
+    }
+
+    .slide {
+      display: none;
+      width: 100%;
+      max-width: 1260px;
+      min-height: 505px;
+      background-color: var(--ppt-stage-bg);
+      background-image:
+        linear-gradient(to right, var(--ppt-grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--ppt-grid-line) 1px, transparent 1px);
+      background-size: 32px 32px;
+      border: 1px solid var(--ppt-border);
+      border-radius: var(--ppt-radius-lg);
+      box-shadow: var(--ppt-shadow);
+      padding: 26px 34px 20px;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      animation: slideEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    body.standalone-window[data-mode="slide"] .slide {
+      min-height: min(74vh, 690px);
+    }
+
+    .slide.active {
+      display: flex;
+    }
+
+    body[data-mode="scroll"] .slide {
+      display: flex;
+      min-height: 520px;
+    }
+
+    @keyframes slideEnter {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    body[data-fragments="on"][data-mode="slide"] .frag {
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 0.24s ease, transform 0.24s ease;
+    }
+
+    body[data-fragments="on"][data-mode="slide"] .frag.visible {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    /* =========================================================================
+       4. Reusable Slide Building Blocks
+       ========================================================================= */
+    .slide-header { margin-bottom: 16px; flex-shrink: 0; }
+    .slide-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: calc(11.5px * var(--ppt-scale));
+      font-weight: 650;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--ppt-primary);
+      margin-bottom: 6px;
+    }
+    .slide-title {
+      font-size: calc(24px * var(--ppt-scale));
+      font-weight: 750;
+      line-height: 1.28;
+      letter-spacing: -0.02em;
+      color: var(--ppt-text);
+    }
+    .slide-subtitle {
+      font-size: calc(13.5px * var(--ppt-scale));
+      color: var(--ppt-text-secondary);
+      margin-top: 5px;
+      line-height: 1.52;
+    }
+    .slide-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 14px;
+      min-height: 0;
+    }
+    .slide-footer {
+      margin-top: 16px;
+      padding-top: 10px;
+      border-top: 1px solid var(--ppt-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--ppt-text-muted);
+      flex-shrink: 0;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: calc(11px * var(--ppt-scale));
+      font-weight: 650;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .badge-p0 { background: var(--ppt-danger-soft); color: var(--ppt-danger); border-color: var(--ppt-danger-border); }
+    .badge-p1 { background: var(--ppt-warning-soft); color: var(--ppt-warning); border-color: var(--ppt-warning-border); }
+    .badge-ok { background: var(--ppt-success-soft); color: var(--ppt-success); border-color: var(--ppt-success-border); }
+    .badge-info { background: var(--ppt-primary-soft); color: var(--ppt-primary); border-color: var(--ppt-primary-border); }
+    .badge-new { background: var(--ppt-purple-soft); color: var(--ppt-purple); border-color: var(--ppt-purple-border); }
+    .badge-muted { background: var(--ppt-surface-alt); color: var(--ppt-text-muted); border-color: var(--ppt-border); }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+
+    .card {
+      background: var(--ppt-surface);
+      border: 1px solid var(--ppt-border);
+      border-radius: var(--ppt-radius-md);
+      padding: 15px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .card-title {
+      font-size: calc(14.5px * var(--ppt-scale));
+      font-weight: 650;
+      color: var(--ppt-text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .card-desc {
+      font-size: calc(12.8px * var(--ppt-scale));
+      line-height: 1.58;
+      color: var(--ppt-text-secondary);
+    }
+
+    .metric-card {
+      background: var(--ppt-surface);
+      border: 1px solid var(--ppt-border);
+      border-radius: var(--ppt-radius-md);
+      padding: 14px 16px;
+    }
+    .metric-label { font-size: calc(11.5px * var(--ppt-scale)); color: var(--ppt-text-muted); margin-bottom: 5px; }
+    .metric-value {
+      font-size: calc(24px * var(--ppt-scale));
+      font-weight: 750;
+      letter-spacing: -0.02em;
+      color: var(--ppt-text);
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .metric-trend { font-size: calc(11.5px * var(--ppt-scale)); font-weight: 600; }
+
+    .bullet-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: calc(12.8px * var(--ppt-scale));
+      line-height: 1.52;
+      color: var(--ppt-text-secondary);
+    }
+    .bullet-list li { display: flex; align-items: flex-start; gap: 8px; }
+    .bullet-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      margin-top: 7px;
+      flex-shrink: 0;
+      background: currentColor;
+    }
+
+    .callout-bar {
+      background: var(--ppt-primary-soft);
+      border: 1px solid var(--ppt-primary-border);
+      border-radius: var(--ppt-radius-md);
+      padding: 10px 15px;
+      font-size: calc(12.5px * var(--ppt-scale));
+      color: var(--ppt-text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .issue-list { display: flex; flex-direction: column; gap: 9px; }
+    .issue-row {
+      display: grid;
+      grid-template-columns: 165px 1.05fr 1.2fr 0.95fr;
+      gap: 12px;
+      align-items: center;
+      background: var(--ppt-surface);
+      border: 1px solid var(--ppt-border);
+      border-left: 4px solid var(--ppt-border-strong);
+      border-radius: var(--ppt-radius-md);
+      padding: 11px 14px;
+      font-size: calc(12.5px * var(--ppt-scale));
+    }
+    .issue-row.severity-high { border-left-color: var(--ppt-danger); }
+    .issue-row.severity-med { border-left-color: var(--ppt-warning); }
+    .issue-row.severity-low { border-left-color: var(--ppt-primary); }
+    .issue-col-label { font-size: 11px; color: var(--ppt-text-muted); margin-bottom: 2px; font-weight: 500; }
+
+    .seq-lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .seq-step {
+      background: var(--ppt-surface);
+      border: 1.5px solid var(--ppt-border);
+      border-radius: var(--ppt-radius-md);
+      padding: 14px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .seq-step:hover, .seq-step.active-step {
+      border-color: var(--ppt-primary);
+      box-shadow: 0 6px 20px -6px var(--ppt-primary-soft);
+      transform: translateY(-2px);
+    }
+    .seq-step.danger-step.active-step { border-color: var(--ppt-danger); background: var(--ppt-danger-soft); }
+    .seq-num {
+      width: 24px; height: 24px; border-radius: 50%;
+      background: var(--ppt-primary-soft); color: var(--ppt-primary);
+      font-size: 12px; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .seq-actor { font-size: 11px; font-weight: 600; color: var(--ppt-text-muted); text-transform: uppercase; }
+
+    .matrix-wrap { border: 1px solid var(--ppt-border); border-radius: var(--ppt-radius-md); overflow: hidden; background: var(--ppt-surface); }
+    .matrix-table { width: 100%; border-collapse: collapse; font-size: calc(12.5px * var(--ppt-scale)); text-align: left; }
+    .matrix-table th, .matrix-table td { padding: 10px 14px; border-bottom: 1px solid var(--ppt-border); border-right: 1px solid var(--ppt-border); }
+    .matrix-table th:last-child, .matrix-table td:last-child { border-right: none; }
+    .matrix-table tr:last-child td { border-bottom: none; }
+    .matrix-table thead th { background: var(--ppt-surface-alt); font-weight: 700; color: var(--ppt-text); }
+    .matrix-table .col-rec { background: var(--ppt-primary-soft); }
+    .matrix-table thead th.col-rec { background: var(--ppt-primary-soft); color: var(--ppt-primary); border-bottom: 2px solid var(--ppt-primary); }
+
+    .compare-panel { border-radius: var(--ppt-radius-md); padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+    .compare-before { background: var(--ppt-danger-soft); border: 1px solid var(--ppt-danger-border); }
+    .compare-after { background: var(--ppt-success-soft); border: 1px solid var(--ppt-success-border); }
+
+    .arch-split { display: grid; grid-template-columns: 1.65fr 1fr; gap: 16px; align-items: stretch; }
+    .arch-diagram {
+      background: var(--ppt-surface);
+      border: 1px solid var(--ppt-border);
+      border-radius: var(--ppt-radius-md);
+      padding: 14px 16px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 300px;
+    }
+    .arch-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+    .arch-wire-path { fill: none; stroke: var(--ppt-border-strong); stroke-width: 1.75; transition: stroke 0.2s ease; }
+    .arch-wire-path.active-flow {
+      stroke: var(--ppt-primary);
+      stroke-width: 2.4;
+      stroke-dasharray: 6 4;
+      animation: wireFlow 0.85s linear infinite;
+    }
+    @keyframes wireFlow { to { stroke-dashoffset: -20; } }
+    .arch-columns {
+      position: relative; z-index: 2;
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 34px; align-items: center; flex: 1; padding: 8px 4px;
+    }
+    .arch-col { display: flex; flex-direction: column; gap: 18px; }
+    .arch-col-header {
+      font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.05em; color: var(--ppt-text-muted); text-align: center; margin-bottom: -6px;
+    }
+    .arch-box {
+      background: var(--ppt-stage-bg);
+      border: 1.5px solid var(--ppt-border-strong);
+      border-radius: 9px;
+      padding: 10px 12px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+    }
+    .arch-box:hover { transform: translateY(-1px); border-color: var(--ppt-primary); }
+    .arch-box.is-new { background: var(--ppt-purple-soft); border-color: var(--ppt-purple); }
+    .arch-box.is-refactor { background: var(--ppt-primary-soft); border-color: var(--ppt-primary); }
+    .arch-box.selected { box-shadow: 0 0 0 3px var(--ppt-primary-soft), 0 6px 14px rgba(37, 99, 235, 0.16); border-width: 2px; }
+    .arch-box-tag { font-size: 10px; font-weight: 700; margin-bottom: 3px; }
+    .arch-box-name { font-size: calc(12.5px * var(--ppt-scale)); font-weight: 700; color: var(--ppt-text); }
+    .arch-inspector {
+      background: var(--ppt-surface); border: 1px solid var(--ppt-border);
+      border-radius: var(--ppt-radius-md); padding: 18px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
+    }
+
+    .repo-tree {
+      background: var(--ppt-code-bg); color: var(--ppt-code-text);
+      border-radius: var(--ppt-radius-md); padding: 14px 16px;
+      font-size: calc(12px * var(--ppt-scale)); line-height: 1.75;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .tree-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 1px 6px; border-radius: 4px; }
+    .tree-row:hover { background: rgba(255, 255, 255, 0.06); }
+    .tree-tag-new { color: #34d399; font-size: 11px; font-weight: 600; }
+    .tree-tag-mod { color: #60a5fa; font-size: 11px; font-weight: 600; }
+    .tree-tag-del { color: #f87171; font-size: 11px; font-weight: 600; text-decoration: line-through; }
+
+    .code-panel {
+      background: var(--ppt-code-bg); color: var(--ppt-code-text);
+      border-radius: var(--ppt-radius-md); overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.08); display: flex; flex-direction: column;
+    }
+    .code-topbar {
+      background: var(--ppt-code-header); padding: 7px 12px;
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 11.5px; color: #94a3b8; border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .copy-code-btn {
+      background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #e2e8f0; border-radius: 4px; padding: 2px 8px; font-size: 11px; cursor: pointer;
+    }
+    .copy-code-btn:hover { background: rgba(255, 255, 255, 0.16); }
+    .code-pre { padding: 12px 14px; font-size: calc(11.8px * var(--ppt-scale)); line-height: 1.58; overflow-x: auto; }
+    .diff-del { display: block; background: rgba(248, 113, 113, 0.16); color: #fca5a5; margin: 0 -14px; padding: 0 14px; border-left: 3px solid #ef4444; }
+    .diff-add { display: block; background: rgba(52, 211, 153, 0.15); color: #a7f3d0; margin: 0 -14px; padding: 0 14px; border-left: 3px solid #10b981; }
+    .code-comment { color: #64748b; }
+    .code-kw { color: #93c5fd; }
+    .code-str { color: #6ee7b7; }
+
+    .phase-card {
+      background: var(--ppt-surface); border: 1px solid var(--ppt-border);
+      border-top: 4px solid var(--ppt-primary); border-radius: var(--ppt-radius-md);
+      padding: 16px 18px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
+    }
+    .phase-card.phase-2 { border-top-color: var(--ppt-purple); }
+    .phase-card.phase-3 { border-top-color: var(--ppt-success); }
+
+    /* =========================================================================
+       5. Bottom Bar, Speaker Notes & Overview Grid
+       ========================================================================= */
+    .deck-bottombar {
+      min-height: 40px; padding: 6px 18px;
+      border-top: 1px solid var(--ppt-border); background: var(--ppt-stage-bg);
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; font-size: 11.5px; color: var(--ppt-text-muted); flex-shrink: 0; flex-wrap: wrap;
+    }
+    .nav-controls { display: flex; align-items: center; gap: 8px; }
+
+    .speaker-drawer {
+      display: none; background: var(--ppt-surface); border-top: 1px solid var(--ppt-border);
+      padding: 10px 20px; font-size: 12.5px; color: var(--ppt-text-secondary); line-height: 1.55; flex-shrink: 0;
+    }
+    .speaker-drawer.open { display: block; }
+
+    .overview-modal {
+      display: none; position: fixed; inset: 0;
+      background: rgba(15, 23, 42, 0.74); backdrop-filter: blur(4px);
+      z-index: 60; padding: 32px; overflow-y: auto;
+    }
+    .overview-modal.open { display: block; }
+    .overview-grid { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .overview-item {
+      background: var(--ppt-stage-bg); border: 2px solid var(--ppt-border);
+      border-radius: var(--ppt-radius-md); padding: 15px; cursor: pointer; transition: all 0.15s ease;
+    }
+    .overview-item:hover, .overview-item.current { border-color: var(--ppt-primary); transform: translateY(-2px); }
+
+    @page { size: 16in 9in; margin: 0.35in; }
+    @media print {
+      * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+      body { background: #ffffff !important; height: auto !important; overflow: visible !important; }
+      .deck-topbar, .progress-track, .deck-bottombar, .speaker-drawer, .overview-modal { display: none !important; }
+      .deck-viewport { display: block !important; padding: 0 !important; }
+      .slide {
+        display: flex !important; min-height: 7.9in !important; max-width: none !important;
+        page-break-after: always; break-after: page; box-shadow: none !important; margin-bottom: 0 !important;
+      }
+      .frag { opacity: 1 !important; transform: none !important; }
+    }
+
+    @media (max-width: 960px) {
+      .grid-4, .grid-3, .seq-lanes, .overview-grid, .arch-columns { grid-template-columns: 1fr; }
+      .grid-2, .arch-split { grid-template-columns: 1fr; }
+      .issue-row { grid-template-columns: 1fr; gap: 6px; }
+      .chapter-nav { display: none; }
+    }
+  </style>
+</head>
+<!--
+  CONFIGURE LANGUAGE & MODE ON <body>:
+  - data-lang="zh" | "en"        : Initial active language (controls all UI buttons, shortcuts, and bilingual content)
+  - data-bilingual="true"|"false": Set "true" when providing both ZH and EN content so the 🌐 toggle button appears
+  - data-theme="light" | "dark"  : Default theme ("light" recommended for meeting rooms, "dark" for screen share)
+-->
+<body data-lang="zh" data-bilingual="false" data-theme="light" data-mode="slide" data-fragments="off" data-scale="normal">
+
+  <header class="deck-topbar">
+    <div class="deck-brand">
+      <span class="deck-brand-dot"></span>
+      <span id="deckTitleText"><!-- DECK_BRAND_TITLE -->Project Technical Proposal</span>
+      <span class="badge badge-info mono"><!-- DECK_TAG -->RFC</span>
+    </div>
+
+    <nav class="chapter-nav" id="chapterNav"></nav>
+
+    <div class="deck-actions">
+      <button class="icon-btn" id="btnLang" title="Switch Language / 切换中英文">🌐 EN</button>
+      <button class="icon-btn" id="btnFragments"></button>
+      <button class="icon-btn" id="btnScale"></button>
+      <button class="icon-btn" id="btnOverview"></button>
+      <button class="icon-btn" id="btnNotes"></button>
+      <button class="icon-btn" id="btnMode"></button>
+      <button class="icon-btn" id="btnTheme"></button>
+      <button class="icon-btn" id="btnFullscreen"></button>
+    </div>
+  </header>
+
+  <div class="progress-track">
+    <div class="progress-bar" id="progressBar"></div>
+  </div>
+
+  <main class="deck-viewport" id="deckViewport">
+    <!-- ==================== SLIDES_START ==================== -->
+    <section class="slide" data-chapter="Overview" data-title="Cover Slide" data-notes="Replace with actual slides.">
+      <div>
+        <span class="badge badge-info">RFC</span>
+        <h1 style="font-size: 34px; margin-top: 12px;">Slide Title Placeholder</h1>
+      </div>
+    </section>
+    <!-- ==================== SLIDES_END ==================== -->
+  </main>
+
+  <aside class="speaker-drawer" id="speakerDrawer">
+    <strong id="speakerLabel"></strong>
+    <span id="speakerNotesText"></span>
+  </aside>
+
+  <footer class="deck-bottombar">
+    <div id="shortcutsHint"></div>
+    <div class="nav-controls">
+      <span id="fragIndicator" class="mono" style="font-size: 11px; color: var(--ppt-purple); display: none;"></span>
+      <button class="icon-btn" id="btnPrev"></button>
+      <span class="mono" id="pageIndicator" style="min-width: 52px; text-align: center;">1 / 1</span>
+      <button class="icon-btn" id="btnNext"></button>
+    </div>
+  </footer>
+
+  <div class="overview-modal" id="overviewModal">
+    <div style="max-width: 1120px; margin: 0 auto 18px; display: flex; justify-content: space-between; align-items: center; color: #fff;">
+      <h3 style="font-size: 17px;" id="overviewTitle"></h3>
+      <button class="icon-btn" id="btnCloseOverview"></button>
+    </div>
+    <div class="overview-grid" id="overviewGrid"></div>
+  </div>
+
+  <!-- =========================================================================
+       6. Built-in i18n + Deck Navigation + Auto-Orthogonal-Connector Runtime
+       ========================================================================= -->
+  <script>
+    (function () {
+      if (window.self === window.top) {
+        document.body.classList.add('standalone-window');
+      }
+
+      const UI_I18N = {
+        zh: {
+          langToggle: '🌐 EN',
+          stepOn: '✨ 分步: 开',
+          stepOff: '✨ 分步: 关',
+          scaleLabel: '🔠 投屏大字',
+          overviewBtn: '☷ 总览',
+          notesBtn: '📝 备注',
+          modeScroll: '📜 长文',
+          modeSlide: '🎞️ 幻灯',
+          themeDark: '🌙 深色',
+          themeLight: '☀️ 浅色',
+          fullscreenBtn: '⛶ 全屏',
+          prevBtn: '← 上一页',
+          nextBtn: '下一页 →',
+          stepProgress: (a, b) => `步骤 ${a}/${b}`,
+          speakerLabel: '🎤 演讲者备注：',
+          emptyNotes: '本页暂无演讲备注',
+          overviewTitle: '幻灯片总览跳转 (Slide Overview)',
+          closeBtn: '✕ 关闭 (Esc)',
+          copyBtn: '复制代码',
+          copiedBtn: '✓ 已复制',
+          shortcuts: '快捷键：<code class="mono">←</code> <code class="mono">→</code> 翻页 · <code class="mono">G</code> 总览 · <code class="mono">N</code> 备注 · <code class="mono">F</code> 全屏 · <code class="mono">Ctrl+P</code> 16:9 导出 PDF'
+        },
+        en: {
+          langToggle: '🌐 中文',
+          stepOn: '✨ Step: On',
+          stepOff: '✨ Step: Off',
+          scaleLabel: '🔠 Large Text',
+          overviewBtn: '☷ Overview',
+          notesBtn: '📝 Notes',
+          modeScroll: '📜 Scroll',
+          modeSlide: '🎞️ Slides',
+          themeDark: '🌙 Dark',
+          themeLight: '☀️ Light',
+          fullscreenBtn: '⛶ Fullscreen',
+          prevBtn: '← Prev',
+          nextBtn: 'Next →',
+          stepProgress: (a, b) => `Step ${a}/${b}`,
+          speakerLabel: '🎤 Speaker Notes: ',
+          emptyNotes: 'No speaker notes for this slide.',
+          overviewTitle: 'Slide Overview & Quick Jump',
+          closeBtn: '✕ Close (Esc)',
+          copyBtn: 'Copy',
+          copiedBtn: '✓ Copied',
+          shortcuts: 'Keys: <code class="mono">←</code> <code class="mono">→</code> Navigate · <code class="mono">G</code> Overview · <code class="mono">N</code> Notes · <code class="mono">F</code> Fullscreen · <code class="mono">Ctrl+P</code> Export 16:9 PDF'
+        }
+      };
+
+      function getLang() {
+        return document.body.dataset.lang === 'en' ? 'en' : 'zh';
+      }
+
+      function pickI18nValue(val, lang) {
+        if (val && typeof val === 'object' && !Array.isArray(val)) {
+          return val[lang] ?? val.zh ?? val.en ?? '';
+        }
+        return val ?? '';
+      }
+
+      function getSlideAttr(slide, baseName, lang) {
+        return slide.dataset[`${baseName}${lang === 'en' ? 'En' : 'Zh'}`] || slide.dataset[baseName] || '';
+      }
+
+      const slides = Array.from(document.querySelectorAll('.slide'));
+      const chapterNav = document.getElementById('chapterNav');
+      const progressBar = document.getElementById('progressBar');
+      const pageIndicator = document.getElementById('pageIndicator');
+      const fragIndicator = document.getElementById('fragIndicator');
+      const speakerDrawer = document.getElementById('speakerDrawer');
+      const speakerNotesText = document.getElementById('speakerNotesText');
+      const overviewModal = document.getElementById('overviewModal');
+      const overviewGrid = document.getElementById('overviewGrid');
+
+      let current = 0;
+      let chapters = [];
+
+      function buildChaptersAndFooters() {
+        const lang = getLang();
+        chapters = [];
+        slides.forEach((slide, idx) => {
+          const numStr = String(idx + 1).padStart(2, '0') + ' / ' + String(slides.length).padStart(2, '0');
+          const chapterName = getSlideAttr(slide, 'chapter', lang) || ('P' + (idx + 1));
+          const slideTitle = getSlideAttr(slide, 'title', lang);
+
+          if (!chapters.length || chapters[chapters.length - 1].name !== chapterName) {
+            chapters.push({ name: chapterName, startSlide: idx, slideIndices: [idx] });
+          } else {
+            chapters[chapters.length - 1].slideIndices.push(idx);
+          }
+
+          let footer = slide.querySelector('.slide-footer');
+          if (!footer) {
+            footer = document.createElement('div');
+            footer.className = 'slide-footer';
+            slide.appendChild(footer);
+          }
+          footer.innerHTML = `<span>${chapterName}${slideTitle ? ' · ' + slideTitle : ''}</span><span class="mono">${numStr}</span>`;
+        });
+
+        chapterNav.innerHTML = chapters.map((ch, i) =>
+          `<button class="chapter-pill ${ch.slideIndices.includes(current) ? 'active' : ''}" data-start="${ch.startSlide}">${String(i + 1).padStart(2, '0')} ${ch.name}</button>`
+        ).join('');
+
+        chapterNav.querySelectorAll('.chapter-pill').forEach((pill) => {
+          pill.addEventListener('click', () => goToSlide(Number(pill.dataset.start), true));
+        });
+      }
+
+      function syncUiText() {
+        const lang = getLang();
+        const t = UI_I18N[lang];
+        document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+
+        // Update attribute-driven bilingual nodes: [data-zh][data-en]
+        document.querySelectorAll('[data-zh][data-en]').forEach((el) => {
+          el.textContent = lang === 'en' ? el.dataset.en : el.dataset.zh;
+        });
+
+        document.getElementById('btnLang').textContent = t.langToggle;
+        document.getElementById('btnFragments').textContent = document.body.dataset.fragments === 'on' ? t.stepOn : t.stepOff;
+        document.getElementById('btnScale').textContent = t.scaleLabel;
+        document.getElementById('btnOverview').textContent = t.overviewBtn;
+        document.getElementById('btnNotes').textContent = t.notesBtn;
+        document.getElementById('btnMode').textContent = document.body.dataset.mode === 'slide' ? t.modeScroll : t.modeSlide;
+        document.getElementById('btnTheme').textContent = document.body.dataset.theme === 'light' ? t.themeDark : t.themeLight;
+        document.getElementById('btnFullscreen').textContent = t.fullscreenBtn;
+        document.getElementById('btnPrev').textContent = t.prevBtn;
+        document.getElementById('btnNext').textContent = t.nextBtn;
+        document.getElementById('speakerLabel').textContent = t.speakerLabel;
+        document.getElementById('overviewTitle').textContent = t.overviewTitle;
+        document.getElementById('btnCloseOverview').textContent = t.closeBtn;
+        document.getElementById('shortcutsHint').innerHTML = t.shortcuts;
+
+        document.querySelectorAll('.copy-code-btn').forEach((btn) => {
+          btn.textContent = t.copyBtn;
+        });
+
+        // Refresh active sequence walkthrough detail if present
+        const activeSeq = document.querySelector('.seq-step.active-step');
+        const seqDetailText = document.getElementById('seqDetailText');
+        if (activeSeq && seqDetailText) {
+          seqDetailText.textContent = getSlideAttr(activeSeq, 'seqDetail', lang);
+        }
+
+        buildChaptersAndFooters();
+        speakerNotesText.textContent = getSlideAttr(slides[current], 'notes', lang) || t.emptyNotes;
+        updateFragIndicator();
+        refreshAllArchInspectors();
+        renderOverview();
+        requestAnimationFrame(drawAllArchDiagrams);
+      }
+
+      function getSlideFragments(slideEl) {
+        return Array.from(slideEl.querySelectorAll('.frag'));
+      }
+
+      function updateFragIndicator() {
+        const t = UI_I18N[getLang()];
+        if (document.body.dataset.fragments !== 'on' || document.body.dataset.mode !== 'slide') {
+          fragIndicator.style.display = 'none';
+          return;
+        }
+        const frags = getSlideFragments(slides[current]);
+        if (!frags.length) {
+          fragIndicator.style.display = 'none';
+          return;
+        }
+        const shown = frags.filter((f) => f.classList.contains('visible')).length;
+        fragIndicator.style.display = 'inline';
+        fragIndicator.textContent = t.stepProgress(shown, frags.length);
+      }
+
+      function goToSlide(index, revealAllFrags = false) {
+        const lang = getLang();
+        const t = UI_I18N[lang];
+        current = Math.max(0, Math.min(slides.length - 1, index));
+        slides.forEach((s, i) => s.classList.toggle('active', i === current));
+
+        const pills = Array.from(chapterNav.querySelectorAll('.chapter-pill'));
+        chapters.forEach((ch, cIdx) => {
+          pills[cIdx]?.classList.toggle('active', ch.slideIndices.includes(current));
+        });
+
+        const frags = getSlideFragments(slides[current]);
+        if (document.body.dataset.fragments === 'on' && !revealAllFrags) {
+          frags.forEach((f) => f.classList.remove('visible'));
+        } else {
+          frags.forEach((f) => f.classList.add('visible'));
+        }
+        updateFragIndicator();
+
+        progressBar.style.width = (((current + 1) / slides.length) * 100).toFixed(1) + '%';
+        pageIndicator.textContent = (current + 1) + ' / ' + slides.length;
+        speakerNotesText.textContent = getSlideAttr(slides[current], 'notes', lang) || t.emptyNotes;
+
+        const targetHash = '#slide-' + (current + 1);
+        if (window.location.hash !== targetHash) {
+          try { history.replaceState(null, '', targetHash); } catch (_) {}
+        }
+
+        if (document.body.dataset.mode === 'scroll') {
+          slides[current].scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        requestAnimationFrame(drawAllArchDiagrams);
+        renderOverview();
+      }
+
+      function stepNext() {
+        if (document.body.dataset.fragments === 'on' && document.body.dataset.mode === 'slide') {
+          const nextFrag = getSlideFragments(slides[current]).find((f) => !f.classList.contains('visible'));
+          if (nextFrag) {
+            nextFrag.classList.add('visible');
+            updateFragIndicator();
+            return;
+          }
+        }
+        goToSlide(current + 1, false);
+      }
+
+      function stepPrev() {
+        if (document.body.dataset.fragments === 'on' && document.body.dataset.mode === 'slide') {
+          const shownFrags = getSlideFragments(slides[current]).filter((f) => f.classList.contains('visible'));
+          if (shownFrags.length > 0) {
+            shownFrags[shownFrags.length - 1].classList.remove('visible');
+            updateFragIndicator();
+            return;
+          }
+        }
+        goToSlide(current - 1, true);
+      }
+
+      document.getElementById('btnPrev').addEventListener('click', stepPrev);
+      document.getElementById('btnNext').addEventListener('click', stepNext);
+
+      document.getElementById('btnLang').addEventListener('click', () => {
+        document.body.dataset.lang = getLang() === 'zh' ? 'en' : 'zh';
+        syncUiText();
+      });
+
+      const btnFragments = document.getElementById('btnFragments');
+      btnFragments.addEventListener('click', () => {
+        const next = document.body.dataset.fragments === 'off' ? 'on' : 'off';
+        document.body.dataset.fragments = next;
+        btnFragments.classList.toggle('active', next === 'on');
+        if (next === 'on') {
+          getSlideFragments(slides[current]).forEach((f) => f.classList.remove('visible'));
+        }
+        syncUiText();
+      });
+
+      const btnScale = document.getElementById('btnScale');
+      btnScale.addEventListener('click', () => {
+        const next = document.body.dataset.scale === 'normal' ? 'large' : 'normal';
+        document.body.dataset.scale = next;
+        btnScale.classList.toggle('active', next === 'large');
+        requestAnimationFrame(drawAllArchDiagrams);
+      });
+
+      document.getElementById('btnTheme').addEventListener('click', () => {
+        document.body.dataset.theme = document.body.dataset.theme === 'light' ? 'dark' : 'light';
+        syncUiText();
+      });
+
+      const btnMode = document.getElementById('btnMode');
+      btnMode.addEventListener('click', () => {
+        const next = document.body.dataset.mode === 'slide' ? 'scroll' : 'slide';
+        document.body.dataset.mode = next;
+        btnMode.classList.toggle('active', next === 'scroll');
+        syncUiText();
+      });
+
+      const btnNotes = document.getElementById('btnNotes');
+      btnNotes.addEventListener('click', () => {
+        speakerDrawer.classList.toggle('open');
+        btnNotes.classList.toggle('active', speakerDrawer.classList.contains('open'));
+        requestAnimationFrame(drawAllArchDiagrams);
+      });
+
+      document.getElementById('btnFullscreen').addEventListener('click', () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.();
+        } else {
+          document.exitFullscreen?.();
+        }
+      });
+
+      function renderOverview() {
+        const lang = getLang();
+        overviewGrid.innerHTML = slides.map((s, idx) => {
+          const ch = getSlideAttr(s, 'chapter', lang);
+          const title = getSlideAttr(s, 'title', lang);
+          const notes = getSlideAttr(s, 'notes', lang);
+          return `
+            <div class="overview-item ${idx === current ? 'current' : ''}" data-idx="${idx}">
+              <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+                <span class="mono" style="font-size:11px; color:var(--ppt-primary); font-weight:700;">SLIDE ${String(idx + 1).padStart(2, '0')}</span>
+                <span class="badge badge-muted">${ch}</span>
+              </div>
+              <div style="font-size:14px; font-weight:700; color:var(--ppt-text); margin-bottom:6px;">${title}</div>
+              <div style="font-size:12px; color:var(--ppt-text-muted); line-height:1.45;">${notes.slice(0, 60)}${notes.length > 60 ? '...' : ''}</div>
+            </div>
+          `;
+        }).join('');
+
+        overviewGrid.querySelectorAll('.overview-item').forEach((el) => {
+          el.addEventListener('click', () => {
+            goToSlide(Number(el.dataset.idx), true);
+            overviewModal.classList.remove('open');
+          });
+        });
+      }
+
+      document.getElementById('btnOverview').addEventListener('click', () => {
+        renderOverview();
+        overviewModal.classList.toggle('open');
+      });
+      document.getElementById('btnCloseOverview').addEventListener('click', () => {
+        overviewModal.classList.remove('open');
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          overviewModal.classList.remove('open');
+          return;
+        }
+        if (overviewModal.classList.contains('open')) return;
+        if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+          if (document.body.dataset.mode === 'slide') {
+            e.preventDefault();
+            stepNext();
+          }
+        } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+          if (document.body.dataset.mode === 'slide') {
+            e.preventDefault();
+            stepPrev();
+          }
+        } else if (e.key === 'g' || e.key === 'G') {
+          renderOverview();
+          overviewModal.classList.toggle('open');
+        } else if (e.key === 'n' || e.key === 'N') {
+          btnNotes.click();
+        } else if (e.key === 'f' || e.key === 'F') {
+          document.getElementById('btnFullscreen').click();
+        } else if ((e.key === 'l' || e.key === 'L') && document.body.dataset.bilingual === 'true') {
+          document.getElementById('btnLang').click();
+        }
+      });
+
+      // Sequence Flow step cards
+      const seqSteps = Array.from(document.querySelectorAll('.seq-step'));
+      const seqDetailText = document.getElementById('seqDetailText');
+      seqSteps.forEach((stepEl) => {
+        stepEl.addEventListener('click', () => {
+          seqSteps.forEach((s) => s.classList.toggle('active-step', s === stepEl));
+          if (seqDetailText) {
+            seqDetailText.textContent = getSlideAttr(stepEl, 'seqDetail', getLang());
+          }
+        });
+      });
+
+      // Code copy buttons
+      document.querySelectorAll('.copy-code-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = document.getElementById(btn.dataset.copyTarget);
+          if (!target) return;
+          const t = UI_I18N[getLang()];
+          navigator.clipboard?.writeText(target.innerText).then(() => {
+            btn.textContent = t.copiedBtn;
+            setTimeout(() => { btn.textContent = t.copyBtn; }, 1400);
+          });
+        });
+      });
+
+      // Auto-Wired Orthogonal Connector Engine (Supports Bilingual Node JSON)
+      const archDiagrams = Array.from(document.querySelectorAll('.arch-diagram'));
+      const archStateMap = new WeakMap();
+
+      function buildOrthogonalPath(b1, b2) {
+        if (b2.left > b1.right + 10) {
+          const x1 = b1.right;
+          const y1 = b1.cy;
+          const x2 = b2.left - 5;
+          const y2 = b2.cy;
+          if (Math.abs(y2 - y1) < 4) return `M ${x1} ${y1} L ${x2} ${y2}`;
+          const mx = (x1 + x2) / 2;
+          const r = Math.min(8, Math.abs(y2 - y1) / 2, Math.abs(mx - x1) / 2);
+          const dirY = y2 > y1 ? 1 : -1;
+          return `M ${x1} ${y1} L ${mx - r} ${y1} Q ${mx} ${y1} ${mx} ${y1 + dirY * r} L ${mx} ${y2 - dirY * r} Q ${mx} ${y2} ${mx + r} ${y2} L ${x2} ${y2}`;
+        }
+        if (Math.abs(b1.cx - b2.cx) < 40) {
+          return b2.top >= b1.bottom
+            ? `M ${b1.cx} ${b1.bottom} L ${b2.cx} ${b2.top - 5}`
+            : `M ${b1.cx} ${b1.top} L ${b2.cx} ${b2.bottom + 5}`;
+        }
+        const yMid = Math.max(b1.bottom, b2.bottom) + 14;
+        return `M ${b1.cx} ${b1.bottom} L ${b1.cx} ${yMid} L ${b2.cx} ${yMid} L ${b2.cx} ${b2.bottom + 5}`;
+      }
+
+      function drawArchDiagram(diagramEl) {
+        const svg = diagramEl.querySelector('.arch-wires');
+        const state = archStateMap.get(diagramEl);
+        if (!svg || !state) return;
+        const wrap = diagramEl.getBoundingClientRect();
+        if (wrap.width < 20 || wrap.height < 20) return;
+
+        svg.setAttribute('viewBox', `0 0 ${wrap.width} ${wrap.height}`);
+        const defs = `
+          <defs>
+            <marker id="arrow-muted" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+              <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--ppt-border-strong)" />
+            </marker>
+            <marker id="arrow-active" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+              <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--ppt-primary)" />
+            </marker>
+          </defs>
+        `;
+
+        const boxOf = (nodeId) => {
+          const el = diagramEl.querySelector(`[data-node="${nodeId}"]`);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return {
+            left: r.left - wrap.left, right: r.right - wrap.left,
+            top: r.top - wrap.top, bottom: r.bottom - wrap.top,
+            cx: (r.left + r.right) / 2 - wrap.left, cy: (r.top + r.bottom) / 2 - wrap.top
+          };
+        };
+
+        const pathsHtml = state.config.edges.map((edge) => {
+          const b1 = boxOf(edge.from);
+          const b2 = boxOf(edge.to);
+          if (!b1 || !b2) return '';
+          const isActive = edge.from === state.selected || edge.to === state.selected;
+          return `<path class="${isActive ? 'arch-wire-path active-flow' : 'arch-wire-path'}" d="${buildOrthogonalPath(b1, b2)}" marker-end="${isActive ? 'url(#arrow-active)' : 'url(#arrow-muted)'}" />`;
+        }).join('');
+
+        svg.innerHTML = defs + pathsHtml;
+      }
+
+      function drawAllArchDiagrams() {
+        archDiagrams.forEach(drawArchDiagram);
+      }
+
+      function selectArchNode(diagramEl, nodeKey) {
+        const state = archStateMap.get(diagramEl);
+        if (!state || !state.config.nodes[nodeKey]) return;
+        const lang = getLang();
+        state.selected = nodeKey;
+        const info = state.config.nodes[nodeKey];
+
+        diagramEl.querySelectorAll('[data-node]').forEach((el) => {
+          el.classList.toggle('selected', el.dataset.node === nodeKey);
+        });
+
+        const slideEl = diagramEl.closest('.slide') || document;
+        const badgeEl = slideEl.querySelector('.arch-inspector-badge') || document.getElementById('archBadge');
+        if (badgeEl) {
+          badgeEl.className = 'badge arch-inspector-badge ' + (info.badgeClass || 'badge-info');
+          badgeEl.textContent = pickI18nValue(info.badge, lang);
+        }
+        const effortEl = slideEl.querySelector('.arch-inspector-effort') || document.getElementById('archEffort');
+        if (effortEl) effortEl.textContent = pickI18nValue(info.effort, lang);
+        const titleEl = slideEl.querySelector('.arch-inspector-title') || document.getElementById('archTitle');
+        if (titleEl) titleEl.textContent = pickI18nValue(info.title, lang);
+        const descEl = slideEl.querySelector('.arch-inspector-desc') || document.getElementById('archDesc');
+        if (descEl) descEl.textContent = pickI18nValue(info.desc, lang);
+        const pointsEl = slideEl.querySelector('.arch-inspector-points') || document.getElementById('archPoints');
+        const rawPoints = pickI18nValue(info.points, lang);
+        if (pointsEl && Array.isArray(rawPoints)) {
+          pointsEl.innerHTML = rawPoints.map(
+            (pt) => `<li><span class="bullet-dot" style="color: var(--ppt-primary);"></span><span>${pt}</span></li>`
+          ).join('');
+        }
+
+        drawArchDiagram(diagramEl);
+      }
+
+      function refreshAllArchInspectors() {
+        archDiagrams.forEach((diagramEl) => {
+          const state = archStateMap.get(diagramEl);
+          if (state && state.selected) selectArchNode(diagramEl, state.selected);
+        });
+      }
+
+      archDiagrams.forEach((diagramEl) => {
+        const cfgScript = diagramEl.querySelector('.arch-config');
+        if (!cfgScript) return;
+        try {
+          const config = JSON.parse(cfgScript.textContent);
+          const initialSelected = diagramEl.querySelector('.arch-box.selected')?.dataset.node || Object.keys(config.nodes)[0];
+          archStateMap.set(diagramEl, { config, selected: initialSelected });
+          diagramEl.querySelectorAll('[data-node]').forEach((nodeEl) => {
+            nodeEl.addEventListener('click', () => selectArchNode(diagramEl, nodeEl.dataset.node));
+          });
+          if (window.ResizeObserver) {
+            new ResizeObserver(() => drawArchDiagram(diagramEl)).observe(diagramEl);
+          }
+        } catch (err) {
+          console.error('Invalid arch-config JSON:', err);
+        }
+      });
+
+      window.addEventListener('resize', drawAllArchDiagrams);
+      window.addEventListener('beforeprint', () => setTimeout(drawAllArchDiagrams, 20));
+
+      const hashMatch = window.location.hash.match(/^#slide-(\d+)$/);
+      const initialSlide = hashMatch ? Math.max(0, Number(hashMatch[1]) - 1) : 0;
+      syncUiText();
+      goToSlide(initialSlide, true);
+    })();
+  </script>
+</body>
+</html>
