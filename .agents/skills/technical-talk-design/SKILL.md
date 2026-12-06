@@ -1,5 +1,5 @@
 ---
-name: tech-ppt
+name: technical-talk-design
 description: >-
   Designs the argument and storyboard for engineering talks, restructures existing drafts, and generates self-contained, interactive HTML slide decks (PPTs) for technical presentations,
   architecture reviews (RFCs), project bottleneck diagnosis, new feature proposals, and
@@ -8,7 +8,7 @@ description: >-
   evolution walkthrough, or project issue & remediation report.
 ---
 
-# Technical HTML Slide Deck Skill (`tech-ppt`)
+# Technical Talk Design (`technical-talk-design`)
 
 Produces zero-dependency, single-file `.html` technical slide decks tailored for engineering reviews: diagnosing current codebase pain points, comparing trade-offs, showcasing planned features via auto-wired interactive architecture topologies, and presenting phased roadmaps.
 
@@ -55,7 +55,7 @@ Read [references/slide-components.md](./references/slide-components.md) for impl
 Run the validation script via `run_command`:
 
 ```powershell
-node .agents/skills/tech-ppt/scripts/validate-deck.mjs <path-to-generated-deck.html>
+node .agents/skills/technical-talk-design/scripts/validate-deck.mjs <path-to-generated-deck.html>
 ```
 
 - Fix all `[FAIL]` errors (broken `.arch-config` JSON, mismatched `data-node` IDs, missing bilingual attributes) and address `[WARN]` overflow advisories before delivering.

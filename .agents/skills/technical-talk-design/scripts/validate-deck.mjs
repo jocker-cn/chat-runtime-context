@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Static Validation Gate for Tech-PPT HTML Decks
- * Usage: node .agents/skills/tech-ppt/scripts/validate-deck.mjs <path-to-deck.html>
+ * Static Validation Gate for Technical Talk HTML Decks
+ * Usage: node .agents/skills/technical-talk-design/scripts/validate-deck.mjs <path-to-deck.html>
  *
  * Checks:
  * 1. Required deck shell & body attributes (data-lang, data-bilingual, #deckViewport)
