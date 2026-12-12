@@ -1,0 +1,34 @@
+.picker { display: grid; gap: var(--ui-space-3); }
+.picker input[type="search"] {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
+  width: 100%;
+  padding: var(--ui-space-2) var(--ui-space-3);
+}
+.picker input[type="checkbox"] { accent-color: var(--ui-primary); width: 16px; height: 16px; margin: 0; }
+.picker > div { display: grid; gap: var(--ui-space-1); max-height: 45dvh; overflow: auto; }
+.picker label, .picker > div button, .picker footer {
+  display: flex;
+  gap: var(--ui-space-3);
+  align-items: center;
+}
+.picker label, .picker > div button {
+  cursor: pointer;
+  text-align: left;
+  padding: var(--ui-space-3);
+  border-radius: var(--ui-radius-md);
+  border: 1px solid var(--ui-border);
+  overflow-wrap: anywhere;
+}
+.picker label:hover, .picker button:hover { background: var(--ui-hover); }
+.picker label:has(:checked) { background: var(--ui-reference); border-color: var(--ui-reference-border); }
+.picker > div small { margin-left: auto; }
+.picker footer {
+  justify-content: flex-end;
+  border-top: 1px solid var(--ui-border);
+  padding-top: var(--ui-space-4);
+}
+.picker footer small { margin-right: auto; }
+.picker footer button { padding: var(--ui-space-2) var(--ui-space-3); }
+.picker footer button + button { background: var(--ui-primary); color: var(--ui-on-primary); }

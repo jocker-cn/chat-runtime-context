@@ -3,7 +3,7 @@ import { McpUiToolResultNotificationSchema } from "@modelcontextprotocol/ext-app
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import type { DemoMessage } from "../demoMessage";
-import { withMcpAppsClient } from "./mcpAppsClient";
+import { withMcpAppsClient } from "../../../features/plugin-command/plugins/mcpAppsClient";
 import {
   readMcpAppPayload,
   type McpAppPayload,

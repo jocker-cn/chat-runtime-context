@@ -11,8 +11,7 @@ import { SkillWorkspace, createMemoryAiRepository } from "../../../src/features/
 import { StrictMode } from "react";
 import * as pocRuntime from "../../../src/chat/demo/extension-poc/extensionPocRuntime";
 import { chatData, createMockChatData as createMemoryChatSessionRepository } from "../../../src/chat/demo/extension-poc/chatHistory";
-import * as config from "../../../src/chat/demo/extension-poc/extensionWorkspace";
-import {createBrowserExtensionRepository} from "../../../src/chat/demo/extension-poc/extensionRepository";
+import * as config from "../../../src/features/plugin-command/settings/pluginWorkspace";
 type ChatSessionRepository = ReturnType<typeof createMemoryChatSessionRepository>;
 let skillRepository: ReturnType<typeof createMemoryAiRepository>;
 function useChatData(data: ChatSessionRepository) {
@@ -28,9 +27,7 @@ beforeEach(() => {
   useChatData(createMemoryChatSessionRepository());
   skillRepository = createMemoryAiRepository();
   const skills = new SkillWorkspace(skillRepository);
-  vi.spyOn(config, "getExtensionWorkspace").mockReturnValue({
-    skills, workspace: new config.ExtensionWorkspace(createBrowserExtensionRepository(), () => skills.getSnapshot().published),
-  });
+  vi.spyOn(config, "getPluginWorkspace").mockReturnValue(new config.PluginWorkspace(skills, window.localStorage));
   // jsdom has no layout measurements; Tiptap asynchronously scrolls selections.
   const createRange = document.createRange.bind(document);
   vi.spyOn(document, "createRange").mockImplementation(() => {
@@ -43,7 +40,7 @@ beforeEach(() => {
 async function renderPage(chatRepository?: ChatSessionRepository) {
   if (chatRepository) useChatData(chatRepository);
   render(<ExtensionPocLayout />);
-  await config.getExtensionWorkspace().skills.start();
+  await config.getPluginWorkspace().skills.start();
   await screen.findByRole("heading", { name: "发布风险讨论" });
   return skillRepository;
 }
@@ -78,7 +75,9 @@ describe("ExtensionPocPage", () => {
       });
     await renderPage();
     expect(list).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "MCP 工具" }));
+    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
+    expect(list).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("option", { name: /^选择服务工具/ }));
     const quote = await screen.findByRole("button", { name: /Quote Calculator/ });
     expect(screen.getByRole("button", { name: /Server Clock/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "app_only" })).toBeNull();
@@ -288,89 +287,103 @@ describe("ExtensionPocPage", () => {
     expect(await screen.findByRole("navigation", { name: "对话轮次导航" })).toBeTruthy();
   });
 
-  it("searches the management directory without replacing the open editor and confirms saves", async () => {
+  it("carries a versioned skill and fund intent through both queued SSE runs, then restores the exact draft", async () => {
+    vi.stubGlobal("fetch", FakeSse.fetch((stream) => {
+      stream.message({ event: "completed" });
+      stream.end();
+    }));
     await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "自定义 MCP" }));
-    for (const name of ["发布工具", "查询工具"]) {
-      fireEvent.click(screen.getByRole("button", { name: "+ MCP" }));
-      fireEvent.change(screen.getByPlaceholderText("例如：我的MCP"), { target: { value: name } });
-      fireEvent.click(screen.getByRole("button", { name: "保存配置" }));
-      expect(screen.getByRole("status").textContent).toBe("配置已保存。");
+    const editor = screen.getByLabelText(/消息输入框/);
+    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
+    fireEvent.click(screen.getByRole("option", { name: /^风险检查/ }));
+    const token = editor.querySelector("[data-command-ref]")!;
+    const question = document.createTextNode(" 对比 ");
+    token.after(question);
+    window.getSelection()?.collapse(question, question.length);
+    fireEvent.input(editor);
+    await waitFor(() => expect(editor.textContent).toContain("对比"));
+    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
+    fireEvent.click(screen.getByRole("option", { name: /^基金筛选/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /基金 A/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /基金 B/ }));
+    fireEvent.click(screen.getByRole("button", { name: "加入输入框" }));
+    expect(FakeSse.requests).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "发送 ↑" }));
+    await waitFor(() => expect(FakeSse.requests).toHaveLength(2));
+    for (const { input } of FakeSse.requests) {
+      expect(input).toMatchObject({
+        submissionId: expect.any(String),
+        parts: [
+          { kind: "reference", pluginId: "research", revision: 7, commandId: "check", refId: expect.any(String) },
+          { kind: "text", text: " 对比 " },
+          { kind: "intent", pluginId: "research", revision: 7, commandId: "screen", refId: expect.any(String),
+            args: { fundIds: ["F01", "F02"] } },
+        ],
+      });
+      expect(JSON.stringify(input)).not.toMatch(/"value"|"commandDraft"|risk-check|fund-catalog|prepareSubmit/);
     }
-    const directory = screen.getByRole("complementary", { name: "MCP 目录" });
-    fireEvent.change(screen.getByRole("searchbox", { name: "搜索 MCP" }), { target: { value: "发布" } });
-    expect(within(directory).getByRole("button", { name: "发布工具" })).toBeTruthy();
-    expect(within(directory).queryByRole("button", { name: "查询工具" })).toBeNull();
-    expect((screen.getByPlaceholderText("例如：我的MCP") as HTMLInputElement).value).toBe("查询工具");
-    fireEvent.change(screen.getByRole("searchbox", { name: "搜索 MCP" }), { target: { value: "missing" } });
-    expect(within(directory).getByText("没有匹配的配置，试试其他关键词。")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "自定义 Plugin" }));
-    expect((screen.getByRole("searchbox", { name: "搜索 Plugin" }) as HTMLInputElement).value).toBe("");
+    expect(FakeSse.requests[0]!.input).toMatchObject({
+      submissionId: FakeSse.requests[1]!.input.submissionId, parts: FakeSse.requests[1]!.input.parts,
+    });
+    expect(editor.querySelectorAll("[data-command-ref]")).toHaveLength(0);
+    fireEvent.click(await screen.findByRole("button", { name: "重新编辑" }));
+    expect(editor.querySelectorAll("[data-command-ref]")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: /编辑基金 A/ }));
+    expect((screen.getByRole("checkbox", { name: /基金 B/ }) as HTMLInputElement).checked).toBe(true);
+    expect(FakeSse.requests).toHaveLength(2);
   });
 
-  it("protects unsaved configs when selecting another page, item or a new chat", async () => {
+  it("publishes multiple commands, searches without replacing the editor and refreshes the current chat", async () => {
     await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "自定义 Agent" }));
-    fireEvent.change(screen.getByPlaceholderText("例如：我的Agent"), { target: { value: "未保存的 Agent" } });
-    expect(screen.getByText("未保存修改")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "插件管理" }));
+    fireEvent.click(screen.getByRole("button", { name: /新建插件/ }));
+    fireEvent.change(screen.getByLabelText("插件名称"), { target: { value: "我的组合" } });
+    fireEvent.click(screen.getByRole("button", { name: "添加资源" }));
+    fireEvent.change(screen.getByLabelText("命令名称"), { target: { value: "合规检查" } });
+    fireEvent.change(screen.getByLabelText("搜索别名"), { target: { value: "review, audit" } });
+    fireEvent.change(screen.getByLabelText("选择资源"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "添加资源" }));
+    fireEvent.click(screen.getByRole("button", { name: "发布插件" }));
+    expect(screen.getByRole("status").textContent).toMatch(/已发布.*v1/);
+    expect(window.localStorage.getItem("chat-runtime.plugin-command.v1")).toContain("合规检查");
+    const directory = screen.getByRole("complementary", { name: "插件 目录" });
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索插件" }), { target: { value: "合规检查" } });
+    expect(within(directory).getByRole("button", { name: "我的组合" })).toBeTruthy();
+    expect(within(directory).queryByRole("button", { name: "投研助手" })).toBeNull();
+    expect((screen.getByLabelText("插件名称") as HTMLInputElement).value).toBe("我的组合");
+    fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
+    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
+    expect(screen.getByRole("option", { name: /合规检查 我的组合/ })).toBeTruthy();
+    expect(screen.getAllByRole("option", { name: /^基金筛选/ })).toHaveLength(2);
+    fireEvent.click(screen.getByRole("option", { name: /合规检查 我的组合/ }));
+    expect(screen.getByText("合规检查")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "插件管理" }));
+    fireEvent.click(screen.getByRole("button", { name: "我的组合" }));
+    fireEvent.click(screen.getByRole("button", { name: "停用" }));
+    fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
+    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
+    expect(screen.queryByRole("option", { name: /合规检查/ })).toBeNull();
+    expect(document.querySelector("[data-command-ref]")?.hasAttribute("data-invalid")).toBe(true);
+  });
+
+  it("protects unpublished plugin changes on navigation", async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "插件管理" }));
+    fireEvent.click(screen.getByRole("button", { name: /新建插件/ }));
+    fireEvent.change(screen.getByLabelText("插件名称"), { target: { value: "未保存的插件" } });
+    expect(screen.getByText("未发布的修改")).toBeTruthy();
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    fireEvent.click(screen.getByRole("button", { name: "+ Agent" }));
-    fireEvent.click(screen.getByRole("button", { name: "自定义 MCP" }));
-    fireEvent.click(screen.getByRole("button", { name: "新建对话" }));
-    expect((screen.getByPlaceholderText("例如：我的Agent") as HTMLInputElement).value).toBe("未保存的 Agent");
-    expect(screen.getByRole("button", { name: "自定义 Agent" }).getAttribute("aria-current")).toBe("page");
+    for (const name of ["投研助手", "发布风险讨论", "新建对话"]) fireEvent.click(screen.getByRole("button", { name }));
+    expect((screen.getByLabelText("插件名称") as HTMLInputElement).value).toBe("未保存的插件");
     expect(within(screen.getByRole("region", { name: "聊天历史" })).queryByRole("button", { name: "新对话" })).toBeNull();
     expect(confirm).toHaveBeenCalledTimes(3);
     confirm.mockReturnValue(true);
-    fireEvent.click(screen.getByRole("button", { name: "自定义 MCP" }));
-    expect(screen.getByRole("searchbox", { name: "搜索 MCP" })).toBeTruthy();
-  });
-
-  it("groups multiple MCPs under one entry and exposes feature-owned details and search", async () => {
-    await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "自定义 MCP" }));
-    for (const name of ["发布工具", "查询工具"]) {
-      fireEvent.click(screen.getByRole("button", { name: "+ MCP" }));
-      fireEvent.change(screen.getByPlaceholderText("例如：我的MCP"), { target: { value: name } });
-      fireEvent.change(screen.getByPlaceholderText("https://example.com/mcp"), {
-        target: { value: `https://example.com/${name === "发布工具" ? "release" : "query"}/mcp` },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "保存配置" }));
-    }
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
-    fireEvent.click(screen.getByRole("button", { name: "打开扩展命令菜单" }));
-    expect(screen.getAllByRole("option")).toHaveLength(4);
-    expect(screen.queryByRole("option", { name: /发布工具|查询工具/ })).toBeNull();
-    fireEvent.click(screen.getByRole("option", { name: /^MCP/ }));
-    expect(screen.getAllByRole("option")).toHaveLength(2);
-    expect(screen.getByText("Endpoint：https://example.com/release/mcp")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("搜索 MCP 条目"), { target: { value: "query/mcp" } });
-    expect(screen.getAllByRole("option")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("option", { name: /查询工具/ }));
-    const token = screen.getByText("mcp:查询工具");
-    expect(token.getAttribute("data-extension-kind")).toBe("mcp");
-    expect(screen.queryByRole("listbox")).toBeNull();
-    expect(screen.getByRole("region", { name: "查询工具 内容" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "发布风险讨论" })).toBeTruthy();
   });
 
-  it("returns between categories without inserting a reference and keeps empty groups usable", async () => {
+  it("toggles the second Compare agent", async () => {
     await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "打开扩展命令菜单" }));
-    fireEvent.click(screen.getByRole("option", { name: /^MCP/ }));
-    expect(screen.getByText(/暂无可用的 MCP/)).toBeTruthy();
-    expect(screen.queryByText(/^mcp:/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "返回工具分类" }));
-    fireEvent.click(screen.getByRole("option", { name: /^Agent/ }));
-    expect(screen.getByText(/Prompt：/)).toBeTruthy();
-    expect(screen.getByText("1 Skills")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "返回工具分类" }));
-    fireEvent.click(screen.getByRole("option", { name: /^Skill/ }));
-    expect(screen.getByText(/已发布 v1/)).toBeTruthy();
-  });
-
-  it("creates a typed MCP config and toggles the second Compare agent", async () => {
-    await renderPage();
-
     expect(screen.getByRole("heading", { name: "发布风险讨论" })).toBeTruthy();
     const trigger = screen.getByRole("button", { name: "聊天设置" });
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
@@ -385,52 +398,30 @@ describe("ExtensionPocPage", () => {
     expect(screen.queryByRole("region", { name: "聊天设置" })).toBeNull();
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
 
-    fireEvent.click(screen.getByRole("button", { name: "自定义 MCP" }));
-    fireEvent.click(screen.getByRole("button", { name: "+ MCP" }));
-    fireEvent.change(screen.getByPlaceholderText("例如：我的MCP"), {
-      target: { value: "本地发布工具" },
-    });
-    fireEvent.change(screen.getByPlaceholderText("https://example.com/mcp"), {
-      target: { value: "https://example.com/release/mcp" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "保存配置" }));
-
-    expect(screen.getByRole("button", { name: "本地发布工具" })).toBeTruthy();
-    expect(window.localStorage.getItem("chat-runtime.extension-poc.v1"))
-      .toContain("本地发布工具");
   });
 
-  it("opens the slash picker and selects an existing extension", async () => {
+  it("invokes the same host action via / and @ without changing the draft", async () => {
     await renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: "打开扩展命令菜单" }));
-    expect(screen.getByRole("listbox", { name: "选择工具分类" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("option", { name: /^Agent/ }));
-    fireEvent.click(screen.getByRole("option", { name: /发布助手/ }));
-    const token = screen.getByText("agents:发布助手");
-    expect(token.getAttribute("data-extension-id")).toBe("release-agent");
-    expect(screen.getByRole("region", { name: "发布助手 内容" })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "关闭扩展内容" }));
-    expect(screen.queryByRole("region", { name: "发布助手 内容" })).toBeNull();
-    fireEvent.keyDown(token, { key: "Enter" });
-    expect(screen.getByRole("region", { name: "发布助手 内容" })).toBeTruthy();
-  });
-
-  it("shortens long Skill names to five characters inside the editor", async () => {
-    await renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: "打开扩展命令菜单" }));
-    fireEvent.click(screen.getByRole("option", { name: /^Skill/ }));
-    fireEvent.click(screen.getByRole("option", { name: /发布风险检查/ }));
-
-    expect(screen.getByText("skills:发布风险检…")).toBeTruthy();
-    expect(screen.getByRole("region", { name: "发布风险检查 内容" })).toBeTruthy();
+    const region = screen.getByRole("region", { name: "聊天：发布风险讨论" });
+    const editor = screen.getByLabelText(/消息输入框/);
+    fireEvent.input(editor, { target: { textContent: "继续 " } });
+    await waitFor(() => expect((screen.getByRole("button", { name: "发送 ↑" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: /内部功能/ }));
+    fireEvent.click(screen.getByRole("option", { name: /紧凑模式/ }));
+    await screen.findByText("已开启紧凑模式");
+    expect(region.dataset.compact).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
+    fireEvent.click(screen.getByRole("option", { name: /紧凑模式/ }));
+    await screen.findByText("已关闭紧凑模式");
+    expect(region.dataset.compact).toBe("false");
+    expect(editor.textContent).toBe("继续 ");
+    expect(FakeSse.requests).toHaveLength(0);
   });
 
   it("publishes an empty-body Skill without leaving a content preview open", async () => {
     await renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "自定义 Skill" }));
+    fireEvent.click(screen.getByRole("button", { name: "插件管理" }));
+    fireEvent.click(screen.getByRole("button", { name: "Skill 资源库" }));
     await waitFor(() => expect((screen.getByRole("button", { name: "+ Skill" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "+ Skill" }));
     fireEvent.change(screen.getByLabelText("Skill 展示名称"), { target: { value: "空技能" } });
@@ -439,30 +430,23 @@ describe("ExtensionPocPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "校验并发布" }));
     await screen.findByText(/已发布 v1；/);
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
-    fireEvent.click(screen.getByRole("button", { name: "打开扩展命令菜单" }));
-    fireEvent.click(screen.getByRole("option", { name: /^Skill/ }));
+    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
     fireEvent.click(screen.getByRole("option", { name: /空技能/ }));
-    expect(screen.getByText("skills:空技能")).toBeTruthy();
+    expect(screen.getByLabelText(/消息输入框/).textContent).toContain("空技能");
     await waitFor(() => expect(screen.queryByRole("region", { name: "空技能 内容" })).toBeNull());
   });
 
   it("keeps navigation fixed while feature pages replace the right-hand chat view", async () => {
     await renderPage();
     const navigation = screen.getByRole("complementary", { name: "工作台导航" });
-    for (const kind of ["Plugin", "Agent", "Skill", "MCP"]) {
-      const entry = within(navigation).getByRole("button", { name: `自定义 ${kind}` });
-      fireEvent.click(entry);
-      expect(entry.getAttribute("aria-current")).toBe("page");
-      expect(screen.getByRole("heading", { name: kind === "Skill" ? "Skills" : kind })).toBeTruthy();
-      expect(screen.queryByText("EXTENSION SETTINGS")).toBeNull();
-      expect(screen.queryByRole("heading", { name: `自定义 ${kind}` })).toBeNull();
-      expect(screen.queryByRole("button", { name: "返回聊天" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "打开扩展命令菜单" })).toBeNull();
-      expect(screen.getByRole("region", { name: "聊天历史" })).toBeTruthy();
-    }
+    fireEvent.click(within(navigation).getByRole("button", { name: "插件管理" }));
+    expect(screen.getByRole("heading", { name: "插件" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /全部工具/ })).toBeNull();
+    expect(screen.getByRole("region", { name: "聊天历史" })).toBeTruthy();
+    expect(within(navigation).queryByRole("button", { name: /自定义/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
-    expect(screen.queryByRole("region", { name: "扩展管理页面" })).toBeNull();
-    expect(screen.getByRole("button", { name: "打开扩展命令菜单" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "插件管理页面" })).toBeNull();
+    expect(screen.getByRole("button", { name: /全部工具/ })).toBeTruthy();
   });
 
   it("preserves the current input and Agent B setting when visiting a feature page", async () => {
@@ -472,13 +456,12 @@ describe("ExtensionPocPage", () => {
     const secondary = within(openChatSettings()).getByRole("checkbox", { name: /Agent B/ });
     fireEvent.click(secondary);
     fireEvent.click(screen.getByRole("button", { name: "聊天设置" }));
-    fireEvent.click(screen.getByRole("button", { name: "打开扩展命令菜单" }));
-    fireEvent.click(screen.getByRole("option", { name: /^Skill/ }));
+    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
     fireEvent.click(screen.getByRole("option", { name: /发布风险检查/ }));
-    const token = screen.getByText("skills:发布风险检…");
-    fireEvent.click(screen.getByRole("button", { name: "自定义 Agent" }));
+    const token = screen.getByText("发布风险检查");
+    fireEvent.click(screen.getByRole("button", { name: "插件管理" }));
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
-    expect(screen.getByText("skills:发布风险检…")).toBe(token);
+    expect(screen.getByText("发布风险检查")).toBe(token);
     expect((within(openChatSettings()).getByRole("checkbox", { name: /Agent B/ }) as HTMLInputElement).checked).toBe(false);
     expect(createRuntime).toHaveBeenCalledTimes(runtimeCount);
   });
@@ -495,18 +478,17 @@ describe("ExtensionPocPage", () => {
     const newSessionId = createRuntime.mock.calls.at(-1)?.[0]?.threadId;
     expect(newSessionId).not.toBe("extension-poc");
     expect(createRuntime.mock.results.at(-1)?.value.runtime.getSnapshot().turnIds).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: "打开扩展命令菜单" }));
-    fireEvent.click(screen.getByRole("option", { name: /^Agent/ }));
-    fireEvent.click(screen.getByRole("option", { name: /发布助手/ }));
-    expect(screen.getByText("agents:发布助手")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
+    fireEvent.click(screen.getByRole("option", { name: /^投研分析师/ }));
+    expect(screen.getByText("投研分析师")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
     await screen.findByRole("heading", { name: "发布风险讨论" });
     expect(within(screen.getByRole("region", { name: "聊天：发布风险讨论" }))
-      .queryByText("agents:发布助手")).toBeNull();
+      .queryByText("投研分析师")).toBeNull();
     expect(screen.getByRole("heading", { name: "发布风险讨论" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "新对话" }));
     await screen.findByRole("heading", { name: "新对话" });
-    expect(screen.queryByText("agents:发布助手")).toBeNull();
+    expect(screen.queryByText("投研分析师")).toBeNull();
     expect(createRuntime.mock.calls.filter(([options]) => options?.history !== undefined)).toHaveLength(4);
     expect(getHistory.mock.calls.map(([id]) => id)).toEqual([
       "extension-poc", expect.any(String), "extension-poc", newSessionId,
@@ -532,7 +514,7 @@ describe("ExtensionPocPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "新建对话" }));
     await screen.findByRole("heading", { name: "新对话" });
     const editor = within(screen.getByRole("region", { name: "聊天：新对话" }))
-      .getByLabelText("消息输入框，输入 / 选择扩展");
+      .getByLabelText(/消息输入框/);
     fireEvent.input(editor, { target: { textContent: "帮我检查发布风险" } });
     await waitFor(() => expect((screen.getByRole("button", { name: "发送 ↑" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "发送 ↑" }));
@@ -550,13 +532,15 @@ describe("ExtensionPocPage", () => {
   it("loads Skill content under StrictMode and keeps unsaved edits across feature navigation", async () => {
     const createRuntime = vi.spyOn(pocRuntime, "createExtensionPocRuntime");
     render(<StrictMode><ExtensionPocLayout /></StrictMode>);
-    await config.getExtensionWorkspace().skills.start();
+    await config.getPluginWorkspace().skills.start();
     await screen.findByRole("heading", { name: "发布风险讨论" });
-    fireEvent.click(screen.getByRole("button", { name: "自定义 Skill" }));
+    fireEvent.click(screen.getByRole("button", { name: "插件管理" }));
+    fireEvent.click(screen.getByRole("button", { name: "Skill 资源库" }));
     await waitFor(() => expect((screen.getByLabelText("Skill 展示名称") as HTMLInputElement).value).toBe("发布风险检查"));
     fireEvent.change(screen.getByLabelText("Skill 展示名称"), { target: { value: "未保存的名称" } });
-    fireEvent.click(screen.getByRole("button", { name: "自定义 MCP" }));
-    fireEvent.click(screen.getByRole("button", { name: "自定义 Skill" }));
+    fireEvent.click(screen.getByRole("button", { name: "插件" }));
+    fireEvent.click(screen.getByRole("button", { name: "插件管理" }));
+    fireEvent.click(screen.getByRole("button", { name: "Skill 资源库" }));
     expect((screen.getByLabelText("Skill 展示名称") as HTMLInputElement).value).toBe("未保存的名称");
     expect(createRuntime.mock.results.at(-1)?.value.runtime.getSnapshot().status).not.toBe("closed");
   });

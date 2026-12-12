@@ -8,7 +8,9 @@ import {demoRenderer, type DemoChatExtensions} from "../demoRenderer";
 import {getDemoMessageText, type DemoMessage} from "../demoMessage";
 import {createExtensionPocRuntime, readChatHistory, type ChatSubmission} from "./extensionPocRuntime";
 import {chatData} from "./chatHistory";
-import {ExtensionComposer} from "./ExtensionComposer";
+import {
+    CommandComposer, compactMode, getPluginWorkspace, toCommandRequest, usePluginCatalog, type ComposerApi,
+} from "../../../features/plugin-command";
 import styles from "./ExtensionPocPage.module.css";
 import {PendoChatSidecar} from "./analytics/sidecars";
 import {workflowModeExtension, type WorkflowMode} from "./WorkflowStatusCard";
@@ -70,6 +72,10 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
         };
     }, [controller, history, sessionId]);
 
+    const [compact, setCompact] = useState(false);
+    const internal = useMemo(() => [compactMode(setCompact)], []);
+    const catalog = usePluginCatalog(getPluginWorkspace(), internal);
+    const composer = useRef<ComposerApi>(null);
     const [secondaryEnabled, setSecondaryEnabled] = useState(true);
     const [reference, setReference] = useState<{ id: string; text: string }>();
     const [formError, setFormError] = useState("");
@@ -87,6 +93,13 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
         responseTraces: controller.responseTraces,
         resolveResponseTrace: controller.resolveResponseTrace,
         resolveMessageById: (id: string) => findChatMessageById(controller.runtime, id),
+        editCommandDraft: (message: DemoMessage) => {
+            if (!composer.current || !message.commandDraft) return;
+            if (composer.current.getDraft().length && !window.confirm("用这条消息替换当前草稿？")) return;
+            const original = message.referencedMessageId && findChatMessageById(controller.runtime, message.referencedMessageId);
+            setReference(original ? {id: original.id, text: getDemoMessageText(original)} : undefined);
+            composer.current.restoreDraft(message.commandDraft);
+        },
         chatFromHere: (message: DemoMessage) => setReference({id: message.id, text: getDemoMessageText(message)}),
         navigateToMessage: (id: string) => {
             setFormError(revealReferencedMessage(viewportRef.current, id) ? "" : "原消息已删除或当前分支不可见。");
@@ -100,7 +113,7 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
     );
     const sendMessage = (message: ChatSubmission) => {
         controller.queue.enqueue(message);
-        setReference(undefined);
+        setReference((current) => current?.id === message.referencedMessageId ? undefined : current);
         setFormError("");
         if (title !== "新对话") return;
         const characters = Array.from(message.text.trim().replace(/\s+/g, " "));
@@ -117,7 +130,7 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
     </div>;
 
     return (
-        <section className={styles.chatColumn} aria-label={`聊天：${title}`}>
+        <section className={styles.chatColumn} data-compact={compact} aria-label={`聊天：${title}`}>
             <PendoChatSidecar runtime={controller.runtime} queue={controller.queue} secondaryEnabled={secondaryEnabled}/>
             <ResponsiveSidePanel
                 title="聊天设置"
@@ -161,16 +174,21 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
                 </div>
 
                 <div className={styles.composerArea}>
-                    <p className={styles.pocNote}>
-                        扩展配置和 / 调用目前仅在 UI 层生成 invocation；实际 Agent 指令、Skill、MCP、Plugin 尚未发送给 BE 执行。
-                    </p>
                     {formError && <p className={styles.formError} role="alert">{formError}</p>}
-                    <ExtensionComposer
-                        reference={reference}
-                        onClearReference={() => setReference(undefined)}
-                        onNavigateReference={(id) => sessionExtensions.navigateToMessage?.(id)}
-                        onSend={sendMessage}
-                    />
+                    <CommandComposer key={sessionId} catalog={catalog} ref={composer}
+                        onSend={(submission, draft) => sendMessage({
+                            text: submission.text, referencedMessageId: reference?.id,
+                            command: toCommandRequest(catalog, submission),
+                            commandDraft: draft.some((part) => part.kind === "ref") ? draft : undefined,
+                        })}>
+                        {reference && <div className={styles.selectedChip}>
+                            <strong>Chat from here</strong>
+                            <button type="button" className={styles.referenceLink} title={reference.text}
+                                    aria-label="定位引用的原消息"
+                                    onClick={() => sessionExtensions.navigateToMessage?.(reference.id)}>{reference.text}</button>
+                            <button type="button" onClick={() => setReference(undefined)} aria-label="移除引用">×</button>
+                        </div>}
+                    </CommandComposer>
                 </div>
             </ResponsiveSidePanel>
         </section>

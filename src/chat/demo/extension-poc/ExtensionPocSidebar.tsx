@@ -1,13 +1,12 @@
 import {useEffect, useState} from "react";
-import {extensionKindLabels, type ExtensionKind} from "./extensionModel";
 import {chatData, type PocChatSession} from "./chatHistory";
 import styles from "./ExtensionPocPage.module.css";
 
-export function ExtensionPocSidebar({activeSessionId, activeFeature, onSelectSession, onSelectFeature, canNavigate}: {
+export function ExtensionPocSidebar({activeSessionId, settings, onSelectSession, onOpenSettings, canNavigate}: {
     activeSessionId?: string;
-    activeFeature: ExtensionKind | null;
+    settings: boolean;
     onSelectSession(id: string): void;
-    onSelectFeature(kind: ExtensionKind): void;
+    onOpenSettings(): void;
     canNavigate(): boolean;
 }) {
     return (
@@ -18,17 +17,12 @@ export function ExtensionPocSidebar({activeSessionId, activeFeature, onSelectSes
             </div>
             <nav className={styles.featureNav} aria-label="功能选择">
                 <h2>功能</h2>
-                {(["agent", "skill", "mcp", "plugin"] as const).map((kind) => (
-                    <button key={kind} type="button" aria-current={activeFeature === kind ? "page" : undefined}
-                            onClick={() => onSelectFeature(kind)}>
-                        <span className={styles.featureIcon} aria-hidden="true">
-                            {kind === "agent" ? "A" : kind === "skill" ? "S" : kind === "mcp" ? "M" : "P"}
-                        </span>
-                        自定义 {extensionKindLabels[kind]}
-                    </button>
-                ))}
+                <button type="button" aria-current={settings ? "page" : undefined} onClick={onOpenSettings}>
+                    <span className={styles.featureIcon} aria-hidden="true">P</span>
+                    插件管理
+                </button>
             </nav>
-            <ChatSessionList activeSessionId={activeSessionId} activeFeature={activeFeature}
+            <ChatSessionList activeSessionId={activeSessionId} settings={settings}
                              onSelect={onSelectSession} canNavigate={canNavigate}/>
             <footer className={styles.sidebarFooter}>
                 <small>会话保留在当前页面，刷新后重置。</small>
@@ -38,9 +32,9 @@ export function ExtensionPocSidebar({activeSessionId, activeFeature, onSelectSes
 }
 
 /** Owns session directory data; it never creates or caches a chat Runtime. */
-function ChatSessionList({activeSessionId, activeFeature, onSelect, canNavigate}: {
+function ChatSessionList({activeSessionId, settings, onSelect, canNavigate}: {
     activeSessionId?: string;
-    activeFeature: ExtensionKind | null;
+    settings: boolean;
     onSelect(id: string): void;
     canNavigate(): boolean;
 }) {
@@ -85,7 +79,7 @@ function ChatSessionList({activeSessionId, activeFeature, onSelect, canNavigate}
                     {sessions.map((session) => (
                         <button key={session.id} type="button" className={styles.historyItem}
                                 title={session.title}
-                                aria-current={!activeFeature && activeSessionId === session.id ? "page" : undefined}
+                                aria-current={!settings && activeSessionId === session.id ? "page" : undefined}
                                 onClick={() => onSelect(session.id)}>
                             <span>{session.title}</span>
                         </button>

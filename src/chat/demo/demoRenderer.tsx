@@ -34,6 +34,7 @@ export interface DemoChatExtensions extends ChatExtensionStore {
   ) => void;
   resolveMessageById?: (messageId: string) => DemoMessage | undefined;
   navigateToMessage?: (messageId: string) => void;
+  editCommandDraft?(message: DemoMessage): void;
   allowMessageEditing?: boolean;
   responseTraces?: ResponseTraceStore;
   resolveResponseTrace?: (message: { sourceId?: string; messageId: string }) => string | undefined;
@@ -70,9 +71,8 @@ function UserMessageCard({
 }: FrameCardProps<DemoMessage>) {
   const contentId = useId();
   const isError = message.status?.trim()?.toLowerCase() === "error";
-  const { retryUserError, resolveMessageById, navigateToMessage } = useChatExtensions<DemoChatExtensions>();
+  const { retryUserError, resolveMessageById, navigateToMessage, editCommandDraft } = useChatExtensions<DemoChatExtensions>();
   const referencedMessage = useMemo(() => {
-    console.log(message.id,"1111")
     if (!message.referencedMessageId || !resolveMessageById) {
       return undefined;
     }
@@ -111,6 +111,11 @@ function UserMessageCard({
         </div>
       ) : null}
       <div id={contentId}>{getDemoMessageText(message)}</div>
+      {message.commandDraft && editCommandDraft && (
+        <div className="message-card-actions">
+          <button type="button" onClick={() => editCommandDraft(message)}>重新编辑</button>
+        </div>
+      )}
       {isError && retryUserError ? (
         <div className="message-card-actions">
           <button

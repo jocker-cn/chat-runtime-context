@@ -1,0 +1,61 @@
+.settings {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  font: var(--ui-text-md)/var(--ui-leading-base) var(--ui-font);
+}
+.settings > div { min-height: 0; min-width: 0; }
+.settings nav {
+  display: flex;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-bottom: 1px solid var(--ui-border);
+}
+.settings nav button {
+  border: 0;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  background: transparent;
+  border-radius: var(--ui-radius-md);
+  cursor: pointer;
+}
+.settings nav button:hover, .settings nav button[aria-pressed="true"] { background: var(--ui-selected); color: var(--ui-text); }
+.settings label:not(.check) { display: grid; gap: var(--ui-space-1); min-width: 0; }
+.settings select {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  border-radius: var(--ui-radius-md);
+  border: 1px solid var(--ui-border);
+  padding: var(--ui-space-2);
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+}
+.row, .resource header, .overview { display: flex; gap: var(--ui-space-3); align-items: center; flex-wrap: wrap; }
+.row > :is(label, select) { flex: 1 1 180px; }
+.row > button { margin-left: auto; }
+.settings label.check { display: flex; align-items: center; gap: var(--ui-space-2); }
+.resource {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  overflow: hidden;
+}
+.resource header { background: var(--ui-surface-subtle); padding: var(--ui-space-3) var(--ui-space-4); }
+.resource header strong { margin-right: auto; font-weight: var(--ui-weight-semibold); overflow-wrap: anywhere; }
+.resource p, .command, .overview { padding: var(--ui-space-4); border-top: 1px solid var(--ui-border); }
+.command { display: grid; gap: var(--ui-space-3); }
+.overview { justify-content: space-between; }
+.overview small { color: var(--ui-text-muted); font-size: var(--ui-text-sm); }
+.payload {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 260px;
+  overflow: auto;
+  padding: var(--ui-space-3);
+  background: var(--ui-sidebar);
+  border-radius: var(--ui-radius-md);
+  margin: 0;
+}

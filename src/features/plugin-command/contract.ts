@@ -1,0 +1,110 @@
+import type { ComponentType } from "react";
+import { z } from "zod";
+
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export type Trigger = "/" | "@";
+
+const identifier = z.string().trim().min(1).max(160).regex(/^[\w.:-]+$/);
+const title = z.string().trim().min(1).max(160);
+const version = z.number().int().positive();
+const summary = {
+  id: identifier, name: title, description: z.string().trim().max(500).optional(),
+  icon: z.string().trim().max(32).optional(),
+};
+const command = { ...summary, aliases: z.array(title).optional() };
+const reference = { ...command, resource: identifier, exclusiveGroup: identifier.optional() };
+
+export const manifestSchema = z.strictObject({
+  ...summary,
+  revision: version,
+  resources: z.record(identifier, z.strictObject({
+    type: identifier, target: z.string().trim().min(1).max(256), revision: version.optional(),
+  })).default({}),
+  commands: z.array(z.discriminatedUnion("select", [
+    z.strictObject({ ...reference, select: z.literal("reference"), submit: z.enum(["reference", "text", "prepare"]) }),
+    z.strictObject({
+      ...reference, select: z.literal("picker"), editable: z.boolean().optional(), submit: z.enum(["text", "prepare"]),
+    }),
+    z.strictObject({ ...command, select: z.literal("action"), resource: identifier.optional() }),
+  ])),
+});
+
+export type PluginManifest = z.output<typeof manifestSchema>;
+export type Resource = PluginManifest["resources"][string];
+export type Command = PluginManifest["commands"][number];
+export interface CommandKey {
+  pluginId: string;
+  revision: number;
+  commandId: string;
+}
+
+export interface Choice<T = Json> {
+  label: string;
+  value: T;
+}
+
+export interface PickerProps<T = Json> {
+  initial?: Readonly<T>;
+  signal: AbortSignal;
+  confirm(choice: Choice<T>): void;
+  cancel(): void;
+}
+
+export type CommandReference = CommandKey & Choice & { refId: string };
+export type TextPart = { kind: "text"; text: string };
+export type DraftPart = TextPart | ({ kind: "ref" } & CommandReference);
+export type CommandDraft = readonly DraftPart[];
+export type DraftView = readonly (TextPart | { kind: "ref"; refId: string; label: string })[];
+export type Prepared =
+  | { kind: "intent"; args: Record<string, Json> }
+  | TextPart
+  | { kind: "error"; message: string };
+
+export interface PrepareInput<T = Json> {
+  refId: string;
+  value: Readonly<T>;
+  /** Supplied only when the host grants access to the visible text and labels. */
+  draft?: DraftView;
+  signal: AbortSignal;
+}
+
+export interface CommandBinding {
+  Picker?: ComponentType<PickerProps>;
+  validate?(value: Json): boolean;
+  prepareSubmit?(input: PrepareInput): Prepared | Promise<Prepared>;
+  run?(input: { signal: AbortSignal }): string | void | Promise<string | void>;
+}
+export type PluginBindings = Record<string, CommandBinding>;
+export type SubmissionPart =
+  | TextPart
+  | (CommandKey & { refId: string } & ({ kind: "reference" } | { kind: "intent"; args: Record<string, Json> }));
+
+export interface CommandSubmission {
+  /** Human-readable message. Only parts carry execution identity. */
+  text: string;
+  submissionId: string;
+  parts: SubmissionPart[];
+}
+
+/** The host may grant individual methods to trusted integrations. No editor or DOM access. */
+export interface ComposerApi {
+  focus(): void;
+  insertText(text: string): void;
+  insertReference(key: CommandKey, choice?: Choice): string;
+  updateReference(refId: string, choice: Choice): void;
+  removeReference(refId: string): void;
+  getDraft(): CommandDraft;
+  restoreDraft(draft: CommandDraft): void;
+}
+
+export function createId(): string {
+  return crypto.randomUUID();
+}
+
+export function commandKey({ pluginId, revision, commandId }: CommandKey): CommandKey {
+  return { pluginId, revision, commandId };
+}
+
+export function keyOf(key: CommandKey): string {
+  return JSON.stringify([key.pluginId, key.revision, key.commandId]);
+}

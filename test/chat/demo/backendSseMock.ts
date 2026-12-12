@@ -4,6 +4,8 @@ type ChatStreamBody = Pick<RunAgentInput, "threadId" | "runId" | "tools"> & {
   turnId: string;
   message: string;
   context: Record<string, unknown>;
+  submissionId?: string;
+  parts?: unknown[];
 };
 
 export class FakeSse {

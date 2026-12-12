@@ -16,12 +16,16 @@ import { createAgent } from "../adapters/createAgent";
 import type { DemoMessage } from "../demoMessage";
 import { createResponseTraceStore, type ResponseTraceStore } from "../../../features/ai-response-trace";
 import { createAgUiResponseTraceObserver, type ResponseTraceMessageRef } from "../../../plugins/ag-ui-response-trace";
+import type { CommandDraft, CommandSubmission } from "../../../features/plugin-command";
+
+type CommandRequest = Pick<CommandSubmission, "submissionId" | "parts">;
+type ChatInput = string | { text: string; parameters: { forwardedProps: CommandRequest } };
 
 export interface ChatSubmission {
   text: string;
   referencedMessageId?: string;
-  data?: Record<string, unknown>;
-  attachments?: readonly unknown[];
+  command?: CommandRequest;
+  commandDraft?: CommandDraft;
 }
 
 export interface ExtensionPocRuntimeOptions {
@@ -31,7 +35,7 @@ export interface ExtensionPocRuntimeOptions {
 }
 
 export interface ExtensionPocRuntimeController {
-  runtime: CompareChatRuntime<string, DemoMessage>;
+  runtime: CompareChatRuntime<ChatInput, DemoMessage>;
   queue: SubmissionQueue<ChatSubmission>;
   scheduler: QueueScheduler<ChatSubmission>;
   responseTraces: ResponseTraceStore;
@@ -69,27 +73,30 @@ export function createExtensionPocRuntime({
       },
     });
     traceObserver.observe(agent, branchId);
-    const source = new AgUiAgentSource<string>({ id: branchId, label, agent });
+    const source = new AgUiAgentSource<ChatInput>({ id: branchId, label, agent });
     return { branchId, label, metadata: { agent, liveMessageReader: source.messageReader }, source };
   });
-  const runtime = new CompareChatRuntime<string, DemoMessage>({
+  const runtime = new CompareChatRuntime<ChatInput, DemoMessage>({
     threadId,
-    createInputMessage: (input, turnId) => ({ id: `${turnId}:input`, role: "user", content: input }),
+    createInputMessage: (input, turnId) => ({ id: `${turnId}:input`, role: "user", content: typeof input === "string" ? input : input.text }),
     sources,
     historyTurns: createMainBranchHistoryTurns({ messages: history, sourceBranchId: "agent-a" }),
   });
   const queue = createSubmissionQueue<ChatSubmission>();
-  const target = createChatRuntimeQueueTarget<ChatSubmission, string>({
+  const target = createChatRuntimeQueueTarget<ChatSubmission, ChatInput>({
     runtime,
-    toInput: (item) => item.payload.text,
+    toInput: ({ payload }) => payload.command
+      ? { text: payload.text, parameters: { forwardedProps: payload.command } }
+      : payload.text,
     toRunOptions: (item) => ({
       branchIds: secondaryAgentEnabled ? undefined : ["agent-a"],
-      ...(item.payload.referencedMessageId ? {
+      ...(item.payload.referencedMessageId || item.payload.commandDraft ? {
         inputMessage: {
           id: `${item.id}:input`,
           role: "user" as const,
           content: item.payload.text,
           referencedMessageId: item.payload.referencedMessageId,
+          commandDraft: item.payload.commandDraft,
         },
       } : {}),
     }),
@@ -134,7 +141,7 @@ export function createExtensionPocRuntime({
 }
 
 /** Persist the first Agent's transcript, matching the normal history loading path. */
-export function readChatHistory(runtime: CompareChatRuntime<string, DemoMessage>): DemoMessage[] {
+export function readChatHistory(runtime: CompareChatRuntime<ChatInput, DemoMessage>): DemoMessage[] {
   const snapshot = runtime.getSnapshot();
   return snapshot.turnIds.flatMap((id) => {
     const turn = snapshot.turnsById[id]!;
@@ -147,7 +154,7 @@ export function readChatHistory(runtime: CompareChatRuntime<string, DemoMessage>
   });
 }
 
-function waitUntilRuntimeStopsRunning(runtime: CompareChatRuntime<string, DemoMessage>): Promise<void> {
+function waitUntilRuntimeStopsRunning(runtime: CompareChatRuntime<ChatInput, DemoMessage>): Promise<void> {
   if (runtime.getSnapshot().status !== "running") return Promise.resolve();
   return new Promise((resolve) => {
     let unsubscribe = () => {};
@@ -181,11 +188,15 @@ function serializeChatStreamRun(input: RunAgentInput): string {
       Object.entries(parsed).forEach(([key, item]) => context.set(key, item));
     }
   }
+  // History snapshots, plugin bindings and the editor's local values never go on the wire.
+  const command = input.forwardedProps as CommandRequest | undefined;
   return JSON.stringify({
     threadId: input.threadId,
     runId: input.runId,
     turnId: user?.id,
     message,
+    ...(command?.submissionId && Array.isArray(command.parts)
+      ? { submissionId: command.submissionId, parts: command.parts } : {}),
     context: Object.fromEntries(context),
     tools: input.tools,
   });

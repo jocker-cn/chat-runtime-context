@@ -60,7 +60,7 @@ export function SkillLibrary({ workspace, legacySkills = [] }: {
       let next = await workspace.save(view.details, model.bundle, record);
       setRecord(next); setDirty(false);
       if (publish) { next = await workspace.publish(next); setRecord(next); }
-      setNotice(publish ? `已发布 v${next.meta.publishedRevision}；历史版本保持不变。` : "草稿已保存；未发布的修改不会进入 / 菜单。");
+      setNotice(publish ? `已发布 v${next.meta.publishedRevision}；历史版本保持不变。` : "草稿已保存；未发布的修改不会进入 @ 菜单。");
     });
   };
   const importFile = async (file?: File) => {
@@ -214,7 +214,7 @@ export function SkillLibrary({ workspace, legacySkills = [] }: {
       </section>
       {record && <section className={managerStyles.section} aria-label="Skill 可用性管理">
         <h3>可用性</h3>
-        <p className={managerStyles.hint}>{record.availability.enabled ? "已启用，发布版本可出现在 / 菜单。" : "已停用，不会出现在 / 菜单，历史版本仍保留。"}</p>
+        <p className={managerStyles.hint}>{record.availability.enabled ? "已启用，发布版本可出现在 @ 菜单。" : "已停用，不会出现在 @ 菜单，历史版本仍保留。"}</p>
         <div className={styles.revisions}>
         <button type="button" disabled={busy || dirty || readOnly} onClick={() => void run(async () => {
           setRecord(await workspace.service.setEnabled(record, !record.availability.enabled)); await workspace.refresh();

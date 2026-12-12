@@ -12,6 +12,7 @@
 | --- | --- | --- |
 | 对话导航轨 | 已实现 Turn 刻度、点击定位、悬浮/键盘焦点预览、可见 Turn 高亮与刻度区滚动；拖动浏览、具体虚拟列表及历史分页接入仍是后续能力 | 第 6、8、10、11 节；`src/core/chat/plugins/chat-turn-navigation/` |
 | 聊天工作台 | 已实现单 Session 生命周期、A/B 后续发送开关、引用和原消息定位 | 第 20.8、21.4 节 |
+| 统一 Plugin 与输入框 Command | 新版设计草案。统一注册，`/` 查内部功能，`@` 查全部可用命令。尚未实现 | [第 23 节](#23-统一-plugin-与输入框-command-设计) |
 | 独立工具机制 | Registry、React 接入、列表、两级菜单与可选 Dialog 已实现；完整业务注册/执行迁移尚未完成 | 第 20.5～20.9 节 |
 | 正式配置与 Skill 包 | 基础领域/数据层与 Skill 包编辑、导入导出、草稿/发布和历史版本查看已实现；Agent/MCP 正式页面与真实执行待推进 | 第 21.1 节；`AGENT_SKILL_MCP_DESIGN.md` 第 14 节 |
 | 消息临时编辑 | 已实现当前消息内源码编辑/预览/保存/取消，刷新或卸载恢复原文；引用与 LLM 上下文继续使用原文 | 第 21.5 节 |
@@ -20,6 +21,40 @@
 | 远程 Workbench / Plugin Host | 保留设计，尚未完成远程加载与宿主执行闭环 | 第 19 节 |
 
 第 2～5、15～18 节中的产品观察、接口草案及阶段划分保留其原始设计背景；不要据此判断全部能力仍未实现。已落地行为与待办以本节、各节实施记录和当前代码共同核对。
+
+### 0.1 输入框 Command 与右侧 Workbench 进度对照
+
+> 2026-12-12 核对 `/extension-poc`。**Command 已能选中、预览并生成调用意图，尚未按选择执行。右侧 Workbench 仍在规划，已有聊天设置侧栏和消息内应用可供复用。** 第 20.4 节将 Workbench 列为可选宿主能力，Command 可以先行。
+
+#### Command 旧版实现基线（第 20～21 节）
+
+以下记录现有行为和原计划，后续设计以[第 23 节](#23-统一-plugin-与输入框-command-设计)为准。
+
+在空输入框键入 `/` 或点底部 `/`，依次选 Skill 和「发布风险检查」。输入框内会出现 `skills:发布风险检…`，上方展开预览。补充「请列出本周风险」并发送后，可展开「最近一次调用的 UI 层 POJO」核对所选版本。
+
+| 环节 | 当前行为 | 计划中还缺什么 |
+| --- | --- | --- |
+| 发现与选择（20.1、20.9） | 一级为 Agent、Skill、MCP、Plugin，二级仅列启用项。支持搜索和方向键导航，Enter 确认，Esc 逐级返回。进入分类不会触发调用 | 按用户权限、版本和可用性生成目录。让一个插件贡献多个入口，将公共菜单已有的直接操作接入业务 |
+| 引用与预览（20.3、21.4） | 每次选一个扩展，再选会替换原引用。Tiptap 节点保留类型、ID、全名及适用的版本。可关闭预览、点引用重开。只有引用时不能发送 | 由各工具分别定义首次选择和再次点击引用的行为，可插入引用、收集参数、打开业务 UI 或执行宿主操作 |
+| 工具接入（20.5～20.7） | [公共工具模块](src/core/tools/README.md)已有 Registry、React Hooks、列表、菜单和可选 Dialog。[当前菜单](src/chat/demo/extension-poc/extensionToolMenu.tsx)仍把四类配置交给同一个选择回调处理 | 由业务模块注册行为，菜单通过 `useToolLauncher` 调用。工具按需使用输入框、弹窗或 Workbench |
+| 配置（21.1～21.3） | Skill 已支持文件包、草稿、发布、固定 revision 和按需预览。Agent 可填 Prompt 并关联能力，MCP 保存 Endpoint，Plugin 保存 Manifest URL | 正式 MCP 授权与能力发现、Agent 模型与策略配置、固定版本依赖、插件清单接入及配置迁移 |
+| 执行（20.4、21） | [Composer](src/chat/demo/extension-poc/ExtensionComposer.tsx) 生成 `data.invocation`，[聊天页](src/chat/demo/extension-poc/ExtensionPocPage.tsx)将其与正文一起入队。[派发与 SSE 序列化](src/chat/demo/extension-poc/extensionPocRuntime.ts)未传递这次选择 | 需要后端执行的命令由业务适配器传递意图，后端解析版本、校验权限、执行并回传结果 |
+
+**发送验证**　用模拟 SSE 分别选择四类条目并发送同一句话。四次入队数据中均有对应的目标，但 A/B 请求均未带上所选目标，`context` 为空对象，`tools` 为空数组。选择 Agent 也不会改变 A/B 分支配置。
+
+单独的[「MCP 工具」按钮](src/chat/demo/extension-poc/McpToolSuggestions.tsx)能发现工具并把示例提问填进草稿。第 22.9 节的后端求和示例也有独立执行路径。两者都不使用 `/` 菜单选中的配置。
+
+#### 右侧 Workbench 从打开内容到继续提问（第 19 节）
+
+按第 19.2 节的设计，用户从消息卡或工具打开右侧业务页，选中内容后点 `Add to AI`，回到输入框补充问题并发送。宿主用 `WorkbenchTarget` 确定要打开的内容，用 `ContextReference` 表达用户选中的内容。
+
+| 环节 | 当前可复用部分 | 仍在计划中 |
+| --- | --- | --- |
+| 并排工作区（19.2、20.8、21.4） | [聊天设置侧栏](src/chat/demo/extension-poc/ExtensionPocPage.tsx)支持宽屏并排、窄屏浮层，内容为工作流展示和 Agent B。左侧导航负责切换会话和配置页 | Workbench Shell 管理 Tab 的打开、切换、关闭、布局和恢复。按 Target 选择文件、浏览器、图表或业务插件等 Renderer |
+| 内容与选区（19.2、19.7） | [MCP App 卡片](src/chat/demo/extension-poc/McpAppCard.tsx)在消息内展示订单选择器，宿主显示选中数量。经营看板在弹窗打开。`Chat from here` 可引用并定位原消息 | Renderer 统一上报选区，宿主提供 `Add to AI`，把可序列化的业务引用带入草稿和后续请求 |
+| 远程插件（19.5～19.14） | [Plugin 配置页](src/chat/demo/extension-poc/ExtensionSettings.tsx)只保存清单地址和启用状态 | 按第 19.14 节分期。先校验清单、版本和来源，按需加载可信插件并完成注册、挂载和清理。再接 AI、选区和权限管理。最后补开发工具、诊断与隔离方案 |
+
+按第 19.13、20.5 和 21.4 节，工具可通过宿主 API 请求打开面板，面板可将选区交回输入框。发送沿用现有队列，插件不直接操作 Runtime。
 
 ## 1. 结论
 
@@ -1318,6 +1353,8 @@ Runtime Config
 
 ## 20. 统一扩展目录、可配置 Agent 与 Composer 调用
 
+> 旧版方案与实施记录。本节的四类入口、单选覆盖、默认预览和迁移顺序仅用于回顾旧版。新的输入框交互以[统一 Plugin 设计](#23-统一-plugin-与输入框-command-设计)为准。
+
 > 设计补充：2026-09-26。承接第 19 节的 Workbench Plugin Host，不替代 Chat Runtime，也不把 Agent、Skill、MCP 和 UI Plugin 合并成同一种执行对象。
 
 ### 20.1 层级与职责
@@ -1352,7 +1389,7 @@ UI：目录列表 / 类型表单 / Agent 引用选择 / Tiptap Composer / Slash 
   ↓ 仅使用 POJO 与 Controller 方法
 交互层：ExtensionWorkspace / Command Projection / Invocation Builder
   ↓ 仅使用 Repository 接口
-数据层：ExtensionRepository（当前 localStorage；未来可替换为 HTTP/DB Adapter）
+数据层：Agent / MCP / Plugin 沿用 ExtensionRepository（localStorage），Skill 使用 IndexedDB（第 21.1 节），后续可替换为 HTTP/DB Adapter
 ```
 
 交互层不直接读取 DOM、Tiptap Document、`localStorage`、MCP 响应或 Plugin Manifest 的原始形状。数据层把来源数据映射成稳定的 POJO。后续 Skill 或 MCP 数据结构变更时，优先调整数据 Adapter 与对应表单，不必改 Slash 路由与 Invocation Controller。所有引用使用稳定 ID，不复制整份 Skill/MCP 对象到 Agent 配置里；删除时清理本地引用，停用的能力不参与 `/` 搜索和调用。
@@ -1396,7 +1433,7 @@ Agent 的 Prompt 与所选 Skill/MCP/Plugin 是配置关系，不改变 Runtime 
 - 右侧功能页面：按类型展示目录与新建/编辑/启停/删除表单，使用浏览器本地存储。Agent 可写 Prompt 并按 ID 关联已定义的 Skill、MCP 与 Plugin；其他类型分别编辑工作流或连接/Manifest 配置。
 - 右侧聊天页面：复用现有 `CompareChatRuntime` 和 `demoRenderer`，Tiptap 输入框固定在底部；`/` 使用公共两级菜单展示分类和已启用条目，选择具体条目后保留高亮引用与有内容时展开预览的行为。独立 `core/tools` 的完整业务注册/调用迁移仍在后续阶段。
 - Agent B 开关：只影响**后续**发送 Turn 的 `branchIds`；关闭时只请求 Agent A，重新开启时恢复 A/B 并行。历史 Turn 的 Branch 不回写、不隐藏。
-- 聊天请求继续走既有演示 WebSocket；自定义 Agent Prompt、Skill、MCP 和 Plugin 只作为 UI 配置/调用预览，不发送给 BE 执行。
+- 当前 `/extension-poc` 通过 SSE 发送聊天正文，默认地址为 `/api/deepseek/chat/stream`。`/` 所选的自定义 Agent、Skill、MCP 和 Plugin 仍只生成 UI 调用意图，不发送给 BE 执行。
 
 后续阶段按依赖顺序推进：
 
@@ -1490,11 +1527,13 @@ React 第一版直接使用组件组合，不增加 rendererId/组件注册表�
 
 根查询可以命中分类或子项信息，但仍展示分类入口。进入分类时，命中分类名称的查询不继续过滤其子项；命中子项的查询保留为二级过滤条件。上下键和 Enter 支持选择，左右键进入/返回，Esc 在二级返回、在一级关闭。菜单搜索输入保留左键移动光标；条目过多时在菜单内部滚动，宽度仍与输入框一致。
 
-POC 的业务贡献位于 `extensionToolMenu.tsx`：MCP 展示服务名称/描述/Endpoint，Skill 展示指令摘要，Agent 展示 Prompt 和关联数量，Plugin 展示 Manifest 地址。这里只显示本地配置记录，不增加服务端 MCP tools 发现、三级菜单、远程加载或 BE 执行。
+`extensionToolMenu.tsx` 负责展示各类条目的详情。MCP 展示服务名称、描述和 Endpoint，已发布 Skill 展示版本并在选中后按需加载正文，Agent 展示 Prompt 和关联数量，Plugin 展示 Manifest 地址。该菜单只展示本地配置记录，未接入 MCP 工具发现、三级菜单、远程加载或 BE 执行。
 
 分类不必是 Registry 中可执行的工具。后续业务迁移可从 `useTools()` 投影子项，在选择回调中调用 `useToolLauncher()`；分类导航层无需修改。当前页面选择具体条目后仍沿用原有引用、预览和发送处理，完整注册行为与 Composer 能力 Adapter 接入继续按第 20.4 节推进。
 
 ## 21. Agent / Skill / MCP 正式领域设计
+
+> 本节保留各类资源的内容模型和存储记录。新版创建、管理和调用入口统一为 Plugin，见[第 23 节](#23-统一-plugin-与输入框-command-设计)。
 
 > 设计更新：2026-10-02。详细方案见 [AGENT_SKILL_MCP_DESIGN.md](./AGENT_SKILL_MCP_DESIGN.md)。本节为正式设计提案，不表示现有 POC 已完成迁移或 BE 已支持执行。
 
@@ -1721,3 +1760,244 @@ completed（整个循环结束后一次）
 最多请求模型 3 次；错误参数、未知调用、循环超限及流提前断开均明确失败，不伪造成功。每轮独立思考/文本 ID，按当前模型要求回传 reasoning_content。沿用真实模型配置，已验证实际工具执行、回填与后续回答。
 
 修改位于 BE 的 `DeepSeekStreamingChatService.java` 和 `ServerMessage.java`；FE 转换器保留调用 ID 并支持独立 tool_result。后端现有 `application.yml` 用户修改保持原样，以 `--copilot.demo-tool.enabled=true` 显式开启。
+
+## 23. 统一 Plugin 与输入框 Command 设计
+
+> 2026-12-12 设计草案，尚未实现。以独立的编辑器接入方案为目标。第 0.1、20、21 节保留旧版现状与历史方案。本节取代其中的四类管理入口、固定菜单分组、单选覆盖和统一预览规则。业务可以单独采用本设计，无需接入第 19 节的远程宿主或特定聊天 Runtime。
+
+用户只创建、安装和管理 **Plugin**。一个 Plugin 可以提供多项能力，作者通过 **Command** 决定用户能在输入框里选择哪些操作。用户可以直接搜索「风险检查」「基金筛选」这样的操作，无需先判断它是 Skill、MCP 还是 Agent。
+
+| 用户操作 | 选中时 | 草稿中留下什么 | 点击发送时 |
+| --- | --- | --- | --- |
+| `@风险检查` | 插入引用，不弹窗、不自动预览 | `[风险检查]` | 带上版本化引用，不执行额外前端逻辑 |
+| `@基金筛选` | 打开选择器，确认前不插入任何工具节点 | 确认后才有 `[基金 A、基金 B]`，取消则没有 | 读取最终选中的 ID，生成后端参数 |
+| `/紧凑模式` | 切换显示密度并反馈当前状态 | 保留原正文，不插入引用 | 不参与发送 |
+
+三条路径都来自同一个注册表。**入口决定能找到什么，注册声明决定选中后做什么，发送只处理草稿里仍然存在的引用。**
+
+### 23.1 对照 Codex 的产品流程与资源机制
+
+从使用者的角度看，Codex 先让人发现并[安装插件、连接所需服务](https://learn.chatgpt.com/docs/plugins)，再从输入框选择操作或引用。引用随问题提交，真正调用有副作用的工具时还可能需要[单独审批](https://learn.chatgpt.com/docs/app-server)。
+
+下表分别标明桌面产品、开源终端客户端（TUI）和公开 App Server 协议的证据范围。基金选择器、Agent 资源类型、具体字段及发送前回调均为本方案设计。
+
+| 环节 | Codex 可核实的做法 | 本方案采用的规则 |
+| --- | --- | --- |
+| 打包和安装 | [Plugin 架构](https://developers.openai.com/plugins/concepts/plugins)允许将工作流、外部服务与可选 UI 组合交付。[清单规范](https://developers.openai.com/plugins/build/plugins)用稳定名称区分包和资源。 | Plugin 负责身份、版本和启停。内部资源允许不同结构，统一由命令公开用户操作。 |
+| 市场与输入框 | [TUI 的候选加载改动](https://github.com/openai/codex/pull/57855)从已安装集合读取，排除未安装、停用和管理员禁用的项。[App Server](https://learn.chatgpt.com/docs/app-server)对应用分别表达可访问、启用和可调用状态。 | 管理页发现和安装插件。输入框查询当前可用目录，不随每次按键刷新市场或连接所有 MCP。 |
+| 触发与选择 | [桌面端 `/`](https://learn.chatgpt.com/docs/reference/slash-commands)支持过滤、切换模式、打开选择器或弹窗，也可列出已启用 Skill。[桌面端更新记录](https://learn.chatgpt.com/docs/changelog?type=chatgpt-desktop-app)在 26.318/319 将 Skill 加入 `@`。[TUI 源码](https://github.com/openai/codex/blob/7c52dddf6dd18fe3e7f55c90ec95e436fe183c51/codex-rs/tui/src/bottom_pane/chat_composer.rs#L36-L48)默认在 `@` 列出插件、文件和 Skill，所属插件出现时隐藏其内含 Skill。`$` 可单独找 Skill 和应用，行为受功能开关影响。 | 保留快速检索和多种选择行为。我们只设 `/` 内部功能和 `@` 全部入口，包含内置功能，不要求用户记第三个前缀。 |
+| 读取资源 | [Skill 按需加载](https://learn.chatgpt.com/docs/build-skills)先提供名称、说明等摘要。公开协议中 [MCP 服务目录与单项读取](https://learn.chatgpt.com/docs/app-server)分开，Skill 列表也有变更通知。 | 目录只取摘要。打开选择器才查询候选基金，提交后由服务端按稳定引用解析 Skill 正文。资源变动只刷新受影响的目录。 |
+| 引用与提交 | [桌面端预填链接](https://learn.chatgpt.com/docs/reference/commands)可保留 `plugin://` 目标，用户仍需发送。[公开输入类型](https://github.com/openai/codex/blob/7c52dddf6dd18fe3e7f55c90ec95e436fe183c51/codex-rs/protocol/src/user_input.rs#L15-L58)将正文、Skill 和具名目标分开。[App Server 示例](https://learn.chatgpt.com/docs/app-server#skills)在 `turn/start` 中提供显式引用。 | 展示标签和执行身份分离。正文与多个引用按原顺序保存，服务端不猜测用户手打的同名文字。 |
+| 编辑与恢复 | Codex TUI 修过[同名插件遮蔽 Skill](https://github.com/openai/codex/pull/51865)以及[历史重编辑丢失目标和参数](https://github.com/openai/codex/pull/66559)的问题。 | 候选以来源和命令 ID 区分。每次插入都有独立实例 ID，恢复草稿时还原原目标，禁止按名称重新匹配。 |
+
+### 23.2 注册机制
+
+#### 创建一个 Plugin
+
+1. 在「插件」里填写名称、说明和图标。一个插件可添加多个资源，例如 Skill 包、MCP 连接、Agent 配置或业务数据源。资源的类型由提供方声明，可扩展。
+2. 为需要出现在输入框里的操作添加命令，选择绑定的资源，填写显示名、说明和搜索别名。只有辅助用途的资源无需生成入口。一项资源也可以提供多个命令。
+3. 分别配置「选中时」和「发送时」。管理界面只列出该提供方已实现的组合。例如 Skill 模板默认直接引用，基金模板可绑定筛选组件。发布前可试选、取消并查看模拟发送内容。
+4. 发布得到固定版本，在当前工作区启用。单个 Skill 可以直接生成一个单命令 Plugin。启用插件不会自动授予其资源访问权。
+
+以「投研助手」为例，它是一个 Plugin，「基金目录」是可访问的资源，「基金筛选」是一条命令，「基金 A、基金 B」是某次确认得到的值。新增一万只基金不会新增一万条命令。MCP 服务新发现的工具也不会自动变成可调用入口。
+
+#### 注册时提供的数据
+
+下面是一份可保存的清单示例。`resources` 的键只在本插件内唯一。`type` 描述业务能力，`select` 和 `submit` 决定交互。`target` 指向服务端或宿主已登记的资源，具体绑定由提供方解释。
+
+```json
+{
+  "id": "research",
+  "name": "投研助手",
+  "revision": 7,
+  "resources": {
+    "risk":    { "type": "skill", "target": "risk-check", "revision": 3 },
+    "funds":   { "type": "fund.directory", "target": "fund-catalog" },
+    "quotes":  { "type": "mcp", "target": "quote-service" },
+    "analyst": { "type": "agent", "target": "research-analyst", "revision": 2 }
+  },
+  "commands": [
+    { "id": "check", "name": "风险检查", "resource": "risk",
+      "select": "reference", "submit": "reference" },
+    { "id": "screen", "name": "基金筛选", "aliases": ["fund"], "resource": "funds",
+      "select": "picker", "editable": true, "submit": "prepare" },
+    { "id": "ask", "name": "投研分析师", "resource": "analyst",
+      "select": "reference", "submit": "reference", "exclusiveGroup": "agent" }
+  ]
+}
+```
+
+发布时固定配置版本，实时资源按业务含义处理。上例固定第 3 版风险检查规则。基金选择器记录确认时的基金 ID，不冻结行情，也不在发送时重新跑一遍筛选扩大选中范围。
+
+这里 `quotes` 只作为插件内部依赖。若要让用户直接选行情查询，另加一条绑定它的命令。内置功能也用同一格式，例如内置插件的 `{ "id": "compact", "name": "紧凑模式", "select": "action" }`，由宿主绑定执行函数。
+
+| 归属 | 必需内容 | 可选内容及约束 |
+| --- | --- | --- |
+| Plugin | 宿主命名空间内稳定的 `id`、`name`、发布 `revision`、`commands` | 说明、图标、资源和依赖。启用状态、来源和实际权限由宿主管理。 |
+| Command | 插件内稳定的 `id`、`name`、`select`。生成引用的命令还须提供 `resource` 和 `submit` | 说明、别名、图标、`editable`、`exclusiveGroup`。同一互斥组出现第二项时先提示替换，不静默覆盖。 |
+| 运行时绑定 | 按命令 ID 提供所需的选择器、值校验、发送处理或立即执行函数 | 普通静态引用无需代码。组件、回调、密钥、编辑器实例和弹窗句柄都不进入清单或草稿。 |
+
+代码注册和配置页创建使用同一份契约。开发者交付资源类型和可选行为，插件作者在配置页选用。宿主根据插件版本和命令 ID 找到对应实现，注册一次得到注销函数。不可从配置文本执行任意脚本。
+
+可用下列联合类型表达有效组合，配置界面按同一规则限制选项。类型检查只改善作者体验，加载清单时仍需校验数据和实际绑定。
+
+```ts
+type CommandBehavior =
+  | { select: "reference"; resource: string; submit: "reference" | "text" | "prepare"; editable?: never }
+  | { select: "picker"; resource: string; submit: "text" | "prepare"; editable?: boolean }
+  | { select: "action"; resource?: string; submit?: never; editable?: never }
+```
+
+#### 输入框如何查询目录
+
+- 用 `pluginId + commandId` 标识命令，再用 `revision` 指定发布版本。注册前检查命令 ID 冲突、资源存在性、版本和行为组合。缺少依赖的版本不替换当前正常版本，错误定位到具体命令。注销旧版本不得卸掉新版本。
+- 工作区目录按当前用户、工作区和权限隔离。先按当前环境和访问范围生成目录。可执行集合只包含已启用、依赖就绪且有使用权限的命令。`/` 仅取宿主标记为内部的子集，`@` 取全集。注册方不能自行声明内部身份。同一命令经两个入口选中时，行为完全相同。
+- 直接展示动作名，附所属 Plugin 和「引用 / 选择… / 立即执行」提示。搜插件名可看到该插件的所有可用命令，搜别名可直接命中具体项。例如键入 `@投研助手`，同组展示「风险检查」「基金筛选」「投研分析师」。插件名只作为分组，绝不猜测默认操作。同名命令保留来源。
+- 无匹配、加载失败和待连接分别提示。已安装且允许用户自行连接的项可单列「需要连接」，只能引导授权，回来后保留草稿，重新检查通过才允许使用。无查看权限的能力不展示。
+
+### 23.3 组件选中、编辑与最终执行
+
+#### 选择阶段
+
+| `select` | 注册方提供什么 | 宿主负责什么 |
+| --- | --- | --- |
+| `reference` | 资源绑定与名称 | 在触发位置插入一个引用。无额外请求、弹窗、预览或自动发送。 |
+| `picker` | 选择组件、返回值校验器，可选再次编辑 | 关闭候选菜单，移除本次触发串并记住位置。只在确认且校验成功后插入一个结果引用。取消、Esc、遮罩关闭均不写入。 |
+| `action` | `run`，例如切换紧凑模式或打开设置 | 调用一次并显示反馈。保留其余草稿，不产生引用，不允许配置发送钩子。需要确认的外部操作在实际执行前另行确认。 |
+
+选择器只接收本次交互所需参数。宿主提供对话框、关闭、焦点恢复与取消信号。业务组件自行管理检索、分页、选中项和错误，不接触 Tiptap。首次打开没有 `initial`，再次编辑传入原值副本。确认、取消只能有一个生效。校验失败时保留弹窗内的选择并显示原因。列表翻页或搜索后，已勾选项按 ID 保留。
+
+```ts
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
+
+type Choice<T> = { label: string; value: T }
+
+type PickerProps<T> = {
+  initial?: Readonly<T>
+  signal: AbortSignal
+  confirm(choice: Choice<T>): void
+  cancel(): void
+}
+
+type DraftView = readonly (
+  | { kind: "text"; text: string }
+  | { kind: "ref"; refId: string; label: string }
+)[]
+
+type PrepareInput<T> = {
+  refId: string
+  value: Readonly<T>
+  draft: DraftView
+  signal: AbortSignal
+}
+
+type Prepared =
+  | { kind: "intent"; args: Record<string, Json> }
+  | { kind: "text"; text: string }
+  | { kind: "error"; message: string }
+```
+
+以下是「基金筛选」的注册示意。`research` 是上一节的清单。`FundPicker` 确认时传出 `{ label: "基金 A、基金 B", value: { ids: ["F01", "F02"] } }`。即使用户在弹窗里选中了两条记录，只要未点确认，输入框仍没有基金引用。
+
+```ts
+const unregister = catalog.register(research, {
+  screen: {
+    Picker: FundPicker,
+    validate: isFundSelection,
+    async prepareSubmit({ value, signal }) {
+      const ids = [...new Set(value.ids)]
+      const result = await checkReadableFunds(ids, signal)
+      if (result.unavailable.length) {
+        return { kind: "error", message: "部分基金已不可用，请重新选择。" }
+      }
+      return { kind: "intent", args: { fundIds: ids } }
+    }
+  }
+})
+```
+
+这是运行时绑定示例。`checkReadableFunds` 表示可选的只读校验，若后端能在同一次提交中验证，可直接生成参数，省去预检请求。`check` 和 `ask` 只传引用，所以无需绑定空回调。`action` 只需提供 `run({ signal })`。`catalog.register` 校验清单与绑定是否一一匹配。例如 `picker` 缺少 Picker 或校验器、`prepare` 缺少处理函数、`action` 又声明 `submit`，都应在注册时报告。
+
+#### 发送阶段
+
+**用户点发送时取一次快照。** 正文、引用和段落顺序来自同一份文档。插件只读取自己的值，以及获准访问的只读草稿视图。默认不提供其他插件的参数。每项处理只能返回自己所在位置的内容或错误，不允许多个插件依次改写整个输入框。
+
+| `submit` | 适用场景 | 发往后端的内容 |
+| --- | --- | --- |
+| `reference` | 选中固定资源即可，例如 Skill | 宿主生成的版本化目标。后端解析目标，无需发送 Skill 正文或 Agent Prompt。 |
+| `text` | 只需要可见文本，例如业务术语 | 仅发送已确认的完整展示文字，不带命令身份、隐藏值或执行请求。 |
+| `prepare` | 需要根据最终选择或上下文处理内容 | 仅在发送时调用 `prepareSubmit`。可返回结构化意图、替换本段的文本或阻止发送的错误。 |
+
+`picker` 返回业务值时必须选择 `prepare` 或明确选择 `text`，避免误用静态引用丢失选项。静态引用也可选择 `prepare`，此时 `value` 为 `null`，处理器可读取获准提供的草稿。真正的业务写操作留给最终执行方，预处理不得提前产生订单、订阅等副作用。
+
+1. **冻结。** 记录草稿版本和 `submissionId`。菜单或弹窗未结束时 Enter 只交给当前交互。发送准备期间合并重复点击和长按，禁止第二次提交同一快照。
+2. **核对。** 按文档顺序收集仍在草稿里的全部引用，检查插件版本、当前可用性、互斥组和参数。失效引用保留原标签并允许重选、移除。禁止改用同名或最新版本。
+3. **准备。** 只对声明 `prepare` 的引用按顺序调用，每个 `refId` 每次提交一次。删除的引用、已取消的选择和立即执行过的命令不会被调用。只读查询可按资源 ID 去重，但不同位置的引用不能合并。
+4. **提交。** 所有项成功后，宿主按原顺序组装一次请求，校验参数能序列化且符合命令约定。后端按可信版本和当前用户重新校验资源、权限、参数，再解析上下文或执行获准动作。后端未支持的结构化意图要明确报错。
+5. **恢复。** 预处理失败或草稿已变化，丢弃未提交结果，保留当前内容并定位问题。提交被可靠接收后只清理对应版本。网络结果未知时先按 `submissionId` 查状态，重试使用原请求和同一键。服务端按用户、会话、提交 ID 及引用实例去重。若接收后执行失败，保留失败消息和「重新编辑」入口，不覆盖新草稿。用户改稿后重新发送算新请求。
+
+例如草稿为「`[风险检查]` 对比 `[基金 A、基金 B]`」。发送时的业务数据可定义为以下结构，具体传输方式由接入方选择。
+
+```json
+{
+  "submissionId": "s-42",
+  "parts": [
+    { "kind": "reference", "refId": "r1", "pluginId": "research", "revision": 7, "commandId": "check" },
+    { "kind": "text", "text": " 对比 " },
+    { "kind": "intent", "refId": "r2", "pluginId": "research", "revision": 7, "commandId": "screen",
+      "args": { "fundIds": ["F01", "F02"] } }
+  ]
+}
+```
+
+这里的 `7` 是 Plugin 发布版本，服务端据此将 `check` 解析到第 3 版 Skill。若后端无法取得本地创建的插件定义，发布阶段需先登记可解析的绑定。本地动作和纯文本路径可以独立使用。`intent` 表达请求的操作及参数，执行结果由后端返回。历史显示可使用原标签。重新编辑须另存可恢复的引用快照或受权限保护的结果 ID。仅有提交后的文字或参数时，无法恢复的引用要标明需要重选。回放历史不会触发执行。
+
+### 23.4 Tiptap 接入与联动
+
+**编辑器只需要认识文字和一种行内引用。** 接入方负责把编辑器操作翻译成下列交互，插件不直接持有 Editor。换用其他编辑器时，清单、选择组件和发送协议可保持不变。
+
+```text
+键入 / 或 @ → 目录查询 → 选择一条命令
+                         ├─ reference → 原位插入引用
+                         ├─ picker    → 弹窗 → 确认后插入或替换引用
+                         │                   └ 取消则保留原稿中的其他内容
+                         └─ action    → 立即执行并返回编辑器
+
+点击发送 → 导出有序草稿 → 校验 → 按引用准备提交内容 → 一次提交
+                     └ 失败时保留草稿，标出对应引用
+```
+
+| 责任 | 输入与输出 |
+| --- | --- |
+| 插件目录 | `search({ trigger, query, scope, signal })` 返回可见命令摘要。`scope` 来自宿主当前工作区和会话。更新时按稳定 ID 保持高亮项。 |
+| 交互层 | `choose(commandKey)` 或 `edit(reference)` 根据声明处理，返回插入、替换、已完成或取消。选择器不需要知道光标位置。 |
+| 编辑器接入 | 捕获触发范围，映射位置，写入或移除节点，导出顺序正确的 `parts`。引用节点是已确认选择的唯一来源。 |
+| 发送层 | `prepareSubmission(snapshot, signal)` 将完整快照转换为请求或带 `refId` 的错误。具体的入队、网络和结果回显由接入方完成。 |
+
+#### 菜单与键盘
+
+- 可用两组 [Tiptap Suggestion](https://tiptap.dev/docs/editor/api/utilities/suggestion)，分别设置 `/`、`@` 和独立 `PluginKey`，共享一个可见菜单。触发键只选择查询范围。按钮也能在当前光标直接打开菜单，不必先往正文塞一个符号。
+- 建议初版在段首、空白或中文开标点后识别两种键，`@` 也接受紧接汉字的输入。排除邮箱、网址、路径中间、代码区、粘贴及输入法组词过程。菜单打开后上下键移动，Enter 选择，Esc 关闭并保留手打的查询。触发串没变时不反复弹出。无匹配时 Enter 不误发整条草稿。
+- 只替换本次命中的范围，不截断后文。异步检索按会话、触发键、查询序号丢弃过期结果。选择时再核对高亮项身份，不能因为列表刷新选到同一行的新工具。
+
+#### 引用、弹窗和编辑
+
+- 使用行内原子节点 `commandReference`。属性为 `{ refId, pluginId, revision, commandId, label, value }`。`value` 只保留可校验的最小选择数据，静态引用用 `null`。大结果用有权限和有效期约束的结果 ID，不塞整个列表。禁止把函数、凭据、完整配置或组件放进节点。
+- 普通引用原位插入。支持一条消息混用多个插件和多次同名选择。编辑某个基金引用只更新它自己的 `refId`，取消编辑保留原值。未声明 `editable` 的引用仅可选中和删除，不弹窗、不重放命令。
+- 首次弹窗只清除本次查询，并在编辑器内部保留临时书签。用 [ProseMirror 位置映射](https://github.com/ProseMirror/prosemirror-transform/blob/master/src/map.ts)随事务更新书签。确认时核对当前草稿、调用实例和锚点，成功后一次事务写回并恢复焦点。锚点被删、旧弹窗被替换、会话切换或卸载时取消本次调用，晚到回调不得写到新位置。
+- Backspace 整体删掉引用，撤销或重做同时恢复标签和绑定。外部粘贴按普通文字处理，不能从 HTML 属性或同名文本推断执行身份。可信的内部复制生成新的 `refId`。恢复历史或切回草稿时只重建节点和可用状态，不触发选择、预处理或执行。
+- 发送按文档树依次读取文字、换行与节点，不能只取纯文本或最后一个引用。普通消息照常发送。建议初版保留非空正文要求，只有引用时提示补充问题。业务若支持无正文运行，应单独声明并让用户明确确认。
+
+### 23.5 评审与验收
+
+| 需要验证的实际情形 | 期望行为 |
+| --- | --- |
+| 同时注册内部紧凑模式和投研插件，再新增一种业务类型 | `/` 只看到内部功能，`@` 可搜索二者。新类型复用三种交互之一，不改编辑器。 |
+| `@风险检查` 后接 `@基金筛选`，取消一次再确认两只基金 | Skill 直接引用，取消不留工具节点，确认后两个引用共存。发出前没有业务执行。 |
+| 选中基金 A、B，编辑改成 B、C，再删除另一处同名引用 | 最终只处理仍存在的引用和 B、C。手打的同名文字保持普通正文。 |
+| 同时选中两个互斥 Agent，或两家插件都有「风险检查」 | 互斥项明确提示，同名项按来源区分，绝不依靠展示名决定执行目标。 |
+| 弹窗打开后切换会话、快速切换 `/` 和 `@`、中文输入法按 Enter | 旧结果不会写入新草稿，组词确认不会选命令或发送，菜单高亮保持准确。 |
+| 选择后权限被撤销、版本下架、基金失效、第二个预处理失败 | 不部分提交，不静默降级成普通消息。错误对应到具体引用，其余内容仍可编辑。 |
+| 双击发送、发送时继续输入、超时后重试、从历史再编辑 | 同一次提交不会重复执行业务动作。后续输入不丢，恢复的历史引用保留精确目标且不自动执行。 |
+
+首轮建议用风险检查、基金筛选和紧凑模式评审。最需要确认的产品默认值是 `@` 包含内部功能、不同引用可共存、取消选择器后不保留触发串，以及仅有引用时要求补充正文。其余 Plugin 类型沿用同一套注册与提交规则。

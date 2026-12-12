@@ -1,16 +1,15 @@
 import {useCallback, useRef, useState} from "react";
 import {ExtensionPocPage} from "./ExtensionPocPage";
 import {ExtensionPocSidebar} from "./ExtensionPocSidebar";
-import {AgentSettings, McpSettings, PluginSettings, SkillSettings} from "./ExtensionSettings";
-import type {ExtensionKind} from "./extensionModel";
+import {PluginSettings} from "../../../features/plugin-command";
 import styles from "./ExtensionPocPage.module.css";
 import "../../../theme/tokens.css";
 import {ExtensionPocAnalytics, PendoWorkspaceSidecar} from "./analytics/sidecars";
 
 export function ExtensionPocLayout() {
     const [sessionId, setSessionId] = useState<string>();
-    const [activeFeature, setActiveFeature] = useState<ExtensionKind | null>(null);
-    const [skillVisited, setSkillVisited] = useState(false);
+    const [settings, setSettings] = useState(false);
+    const [visited, setVisited] = useState(false);
     const settingsDirty = useRef(false);
     const onDirtyChange = useCallback((dirty: boolean) => { settingsDirty.current = dirty; }, []);
     const canNavigate = useCallback(() => {
@@ -22,27 +21,23 @@ export function ExtensionPocLayout() {
     const openChat = useCallback((id: string) => {
         if (!canNavigate()) return;
         setSessionId(id);
-        setActiveFeature(null);
+        setSettings(false);
     }, [canNavigate]);
-    const openFeature = (kind: ExtensionKind) => {
-        if (kind === activeFeature || !canNavigate()) return;
-        setActiveFeature(kind);
-        if (kind === "skill") setSkillVisited(true);
+    const openSettings = () => {
+        setVisited(true);
+        setSettings(true);
     };
     return (
         <ExtensionPocAnalytics><main className={styles.page}>
-            <PendoWorkspaceSidecar view={activeFeature ?? "chat"}/>
-            <ExtensionPocSidebar activeSessionId={sessionId} activeFeature={activeFeature}
-                                 onSelectSession={openChat} onSelectFeature={openFeature} canNavigate={canNavigate}/>
+            <PendoWorkspaceSidecar view={settings ? "plugin" : "chat"}/>
+            <ExtensionPocSidebar activeSessionId={sessionId} settings={settings}
+                                 onSelectSession={openChat} onOpenSettings={openSettings} canNavigate={canNavigate}/>
             <div className={styles.contentArea}>
-                <div hidden={activeFeature !== null} className={styles.conversationArea}>
+                <div hidden={settings} className={styles.conversationArea}>
                     {sessionId && <ExtensionPocPage key={sessionId} sessionId={sessionId}/>}
                 </div>
-                <section className={styles.settingsPage} aria-label="扩展管理页面" hidden={activeFeature === null}>
-                    {skillVisited && <div className={styles.skillPage} hidden={activeFeature !== "skill"}><SkillSettings/></div>}
-                    {activeFeature === "agent" && <AgentSettings onDirtyChange={onDirtyChange}/>}
-                    {activeFeature === "mcp" && <McpSettings onDirtyChange={onDirtyChange}/>}
-                    {activeFeature === "plugin" && <PluginSettings onDirtyChange={onDirtyChange}/>}
+                <section className={styles.settingsPage} aria-label="插件管理页面" hidden={!settings}>
+                    {visited && <PluginSettings active={settings} onDirtyChange={onDirtyChange}/>}
                 </section>
             </div>
         </main></ExtensionPocAnalytics>

@@ -1,0 +1,146 @@
+import { Node, type Editor, type JSONContent } from "@tiptap/core";
+import type { Node as PMNode, ResolvedPos } from "@tiptap/pm/model";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { closeHistory } from "@tiptap/pm/history";
+import type { CommandCatalog } from "../catalog";
+import {
+  commandKey, createId, type CommandDraft, type CommandReference, type DraftPart, type Trigger,
+} from "../contract";
+
+export interface CommandRange { from: number; to: number }
+export interface Query extends CommandRange { trigger: Trigger; query: string }
+
+export function matchTrigger(pos: ResolvedPos): Query | undefined {
+  if (pos.parent.type.spec.code || pos.marks().some((mark) => mark.type.spec.code)) return;
+  const before = pos.parent.textBetween(0, pos.parentOffset, "", (node) =>
+    node.type.name === "hardBreak" ? "\n" : "\ufffc");
+  if ((before.match(/`/g)?.length ?? 0) % 2) return;
+  const match = before.match(/([@/])([^\s@/\\\ufffc]*)$/u);
+  if (!match || match.index === undefined) return;
+  const prev = before.slice(0, match.index);
+  const trigger = match[1] as Trigger;
+  if (prev && !/[\s（【「『《“‘(，。！？、：；\ufffc]$/u.test(prev)
+    && !(trigger === "@" && /\p{Script=Han}$/u.test(prev) && !/[:/\\][^\s]*$/u.test(prev))) return;
+  return { trigger, query: match[2]!, from: pos.pos - match[0].length, to: pos.pos };
+}
+
+export function readQuery(editor: Editor) {
+  const { selection } = editor.state;
+  return selection.empty ? matchTrigger(selection.$from) : undefined;
+}
+
+/** HTML is a display format, never a way to import executable command identity. */
+export function referenceNode(catalog: CommandCatalog) {
+  return Node.create({
+    name: "commandReference",
+    inline: true,
+    group: "inline",
+    atom: true,
+    selectable: true,
+    draggable: false,
+    addAttributes() {
+      return Object.fromEntries(["refId", "pluginId", "revision", "commandId", "label", "value"]
+        .map((name) => [name, { default: null, rendered: false }]));
+    },
+    renderHTML: ({ node }) => ["span", {}, String(node.attrs.label)],
+    renderText: ({ node }) => String(node.attrs.label),
+    addNodeView() {
+      return ({ node }) => {
+        const ref = node.attrs as CommandReference;
+        const command = catalog.find(ref)?.command;
+        const editable = command?.select === "picker" && command.editable;
+        const dom = document.createElement("span");
+        dom.contentEditable = "false";
+        dom.dataset.commandRef = ref.refId;
+        dom.title = ref.label;
+        const label = document.createElement(editable ? "button" : "span");
+        if (label instanceof HTMLButtonElement) {
+          label.type = "button";
+          label.dataset.editRef = ref.refId;
+          label.setAttribute("aria-label", `编辑${ref.label}`);
+        }
+        label.textContent = ref.label;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.dataset.removeRef = ref.refId;
+        remove.setAttribute("aria-label", `移除${ref.label}`);
+        remove.textContent = "×";
+        dom.append(label, remove);
+        return {
+          dom,
+          stopEvent: (event) => event.target instanceof HTMLButtonElement,
+          ignoreMutation: () => true,
+        };
+      };
+    },
+  });
+}
+
+export function readDraft(doc: PMNode): DraftPart[] {
+  const draft: DraftPart[] = [];
+  const append = (text: string) => {
+    const last = draft.at(-1);
+    if (last?.kind === "text") last.text += text;
+    else draft.push({ kind: "text", text });
+  };
+  let first = true;
+  doc.descendants((node) => {
+    if (node.isTextblock) {
+      if (!first) append("\n");
+      first = false;
+    } else if (node.isText) append(node.text!);
+    else if (node.type.name === "hardBreak") append("\n");
+    else if (node.type.name === "commandReference") {
+      const ref = node.attrs as CommandReference;
+      draft.push({ kind: "ref", ...commandKey(ref), refId: ref.refId, label: ref.label, value: structuredClone(ref.value) });
+    }
+  });
+  return draft;
+}
+
+export function draftContent(draft: CommandDraft, copy = false): JSONContent[] {
+  const content: JSONContent[] = [];
+  for (const part of draft) {
+    if (part.kind === "text") {
+      part.text.split("\n").forEach((text, index) => {
+        if (index) content.push({ type: "hardBreak" });
+        if (text) content.push({ type: "text", text });
+      });
+    } else {
+      const attrs = { ...commandKey(part), refId: copy ? createId() : part.refId, label: part.label, value: structuredClone(part.value) };
+      content.push({ type: "commandReference", attrs });
+    }
+  }
+  return content;
+}
+
+export function findReference(editor: Editor, id: string) {
+  let found: { ref: CommandReference; range: CommandRange } | undefined;
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name === "commandReference" && node.attrs.refId === id) {
+      found = { ref: node.attrs as CommandReference, range: { from: pos, to: pos + node.nodeSize } };
+    }
+  });
+  return found;
+}
+
+/** The bookmark follows edits before it, but never relocates to a deleted anchor. */
+export function mapAnchor(at: number, tr: Transaction) {
+  const result = tr.mapping.mapResult(at, 1);
+  return result.deletedAcross || result.deleted ? undefined : result.pos;
+}
+
+export function replaceRange(editor: Editor, range: CommandRange, ref?: CommandReference, removeId?: string) {
+  const tr = closeHistory(editor.state.tr);
+  const old = removeId && findReference(editor, removeId);
+  if (old) tr.delete(old.range.from, old.range.to);
+  const from = tr.mapping.map(range.from);
+  const to = tr.mapping.map(range.to);
+  if (ref) tr.replaceWith(from, to, editor.schema.nodes.commandReference!.create(ref));
+  else tr.delete(from, to);
+  tr.setSelection(TextSelection.near(tr.doc.resolve(from + (ref ? 1 : 0))));
+  editor.view.dispatch(tr.scrollIntoView());
+  // Backspace immediately after insertion must be a separate undo step.
+  editor.view.dispatch(closeHistory(editor.state.tr));
+  editor.view.focus();
+}

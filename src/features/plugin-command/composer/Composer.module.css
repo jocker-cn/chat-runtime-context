@@ -1,0 +1,201 @@
+.composer, .dialog {
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  font: var(--ui-text-base)/var(--ui-leading-base) var(--ui-font);
+  box-sizing: border-box;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-xl);
+}
+.composer *, .dialog * { box-sizing: border-box; }
+.composer {
+  position: relative;
+  container-type: inline-size;
+  padding: var(--ui-space-3);
+  min-width: 0;
+  width: 100%;
+  box-shadow: var(--ui-shadow-composer);
+}
+.composer:focus-within { border-color: var(--ui-border-strong); }
+.composer button, .dialog button, .dialog input { font: inherit; color: inherit; }
+.composer button, .dialog button {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  border-radius: var(--ui-radius-md);
+}
+.composer button:focus-visible, .dialog :focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 1px;
+}
+.composer button:disabled, .dialog button:disabled { opacity: var(--ui-opacity-disabled); cursor: default; }
+.frame { position: relative; }
+.input, .placeholder {
+  padding: var(--ui-space-1) var(--ui-space-2);
+  line-height: var(--ui-leading-relaxed);
+  overflow-wrap: anywhere;
+}
+.input {
+  outline: none;
+  min-height: 66px;
+  max-height: min(24dvh, 240px);
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.input p, .input pre { margin: 0; }
+.placeholder { position: absolute; color: var(--ui-text-muted); pointer-events: none; }
+.input [data-command-ref] {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
+  gap: var(--ui-space-1);
+  padding: 0 var(--ui-space-1) 0 var(--ui-space-2);
+  margin: 0 var(--ui-space-0-5);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-reference);
+  color: var(--ui-reference-text);
+  border: 1px solid var(--ui-reference-border);
+  font-size: var(--ui-text-md);
+  font-weight: var(--ui-weight-medium);
+  max-width: 100%;
+}
+.composer .input [data-command-ref] > :first-child {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.composer .input [data-remove-ref] {
+  border: 0;
+  padding: 0;
+  flex: 0 0 18px;
+  color: inherit;
+  line-height: var(--ui-leading-tight);
+}
+.input [data-edit-ref]:hover { text-decoration: underline; }
+.input [data-remove-ref]:hover { background: var(--ui-reference-hover); }
+.input [data-invalid] { color: var(--ui-danger); background: var(--ui-danger-bg); border-color: var(--ui-danger); }
+.input :global(.ProseMirror-selectednode) { outline: 2px solid var(--ui-focus); }
+.toolbar, .menu header, .options button, .dialog header {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+.toolbar { flex-wrap: wrap; margin-top: var(--ui-space-2); }
+.composer .toolbar button {
+  padding: var(--ui-space-1) var(--ui-space-3);
+  min-height: 34px;
+  border-radius: var(--ui-radius-pill);
+  border: 1px solid var(--ui-border);
+  font-size: var(--ui-text-md);
+  color: var(--ui-text-secondary);
+}
+.toolbar b { margin-right: var(--ui-space-1); color: var(--ui-text); }
+.toolbar button[aria-expanded=true], .toolbar button:not(:disabled):hover, .dialog header button:hover {
+  background: var(--ui-hover);
+}
+.composer .toolbar .send {
+  margin-left: auto;
+  font-weight: var(--ui-weight-semibold);
+  padding-inline: var(--ui-space-4);
+  color: var(--ui-on-primary);
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
+}
+.toolbar .send:not(:disabled):hover { opacity: var(--ui-opacity-hover); background: var(--ui-primary); }
+.menu {
+  position: absolute;
+  z-index: 9;
+  bottom: calc(100% + var(--ui-space-2));
+  left: 0;
+  width: min(100%, 500px);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-overlay);
+}
+.composer[data-menu="below"] .menu { top: calc(100% + var(--ui-space-2)); bottom: auto; }
+.menu header {
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-bottom: 1px solid var(--ui-border);
+  justify-content: space-between;
+  font-size: var(--ui-text-md);
+}
+.menu header input {
+  min-width: 0;
+  flex: 1;
+  color: var(--ui-text);
+  font: inherit;
+  border-radius: var(--ui-radius-sm);
+  padding: var(--ui-space-1) var(--ui-space-2);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+}
+.menu header input:focus { outline-color: var(--ui-focus); }
+.menu header strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu header span, .options small, .outcome, .dialog small {
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-sm);
+  flex-shrink: 0;
+}
+.menu p { padding: var(--ui-space-3) var(--ui-space-4); margin: 0; color: var(--ui-text-secondary); }
+.options { padding: var(--ui-space-1); overflow: auto; max-height: min(320px, 36dvh); }
+.options:empty { display: none; }
+.composer .options button { border: 0; width: 100%; text-align: left; padding: var(--ui-space-2) var(--ui-space-3); gap: var(--ui-space-3); }
+.composer .options button[aria-selected=true] { background: var(--ui-selected); }
+.icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  height: 32px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border);
+  overflow: hidden;
+}
+.summary { display: grid; min-width: 0; margin-right: auto; }
+.summary > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.summary strong, .menu strong { font-weight: var(--ui-weight-semibold); }
+.notice, .error {
+  font-size: var(--ui-text-md);
+  margin: 0 0 var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-hover);
+  overflow-wrap: anywhere;
+}
+.error { color: var(--ui-danger); background: var(--ui-danger-bg); }
+.dialog {
+  width: min(440px, calc(100% - var(--ui-space-8)));
+  max-height: 85dvh;
+  padding: 0;
+  box-shadow: var(--ui-shadow-dialog);
+}
+.dialog::backdrop { background: var(--ui-backdrop); }
+.dialog > div { padding: var(--ui-space-5); }
+.dialog header { justify-content: space-between; margin-bottom: var(--ui-space-4); }
+.dialog h3 { margin: 0; font-size: var(--ui-text-title); }
+.dialog header button { font-size: var(--ui-text-lg); width: 32px; height: 32px; }
+.dialog .error { margin: var(--ui-space-3) 0 0; }
+@media (max-width: 480px) {
+  .composer { padding: var(--ui-space-2); }
+  .toolbar { gap: var(--ui-space-1); }
+  .composer .toolbar button { padding-inline: var(--ui-space-2); font-size: var(--ui-text-sm); }
+  .menu header span { display: none; }
+  .input { min-height: 52px; }
+}
+
+@container (max-width: 305px) {
+  .toolbar span, .menu header span { display: none; }
+  .toolbar b { margin: 0; }
+  .composer .toolbar button:not(.send) { width: 34px; padding: 0; }
+  .composer .options button { padding-inline: var(--ui-space-2); gap: var(--ui-space-2); }
+  .summary strong { white-space: normal; }
+}
+@container (max-width: 230px) {
+  .icon { display: none; }
+  .outcome { font-size: var(--ui-text-xs); }
+  .menu header { padding: var(--ui-space-2); }
+}
