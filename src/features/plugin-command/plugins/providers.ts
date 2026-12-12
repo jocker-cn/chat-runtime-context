@@ -1,7 +1,7 @@
 import type { SkillSummary } from "../../ai-config";
 import { validatePlugin, type CommandCatalog } from "../catalog";
 import { createId, type Command, type CommandSubmission, type PluginBindings, type PluginManifest, type Resource } from "../contract";
-import { services, toolBinding } from "./mcp";
+import { services, toolBinding, type McpService } from "./mcp";
 import { fundBinding, research } from "./research";
 
 export { research, services };
@@ -11,14 +11,18 @@ export interface ResourceOption {
   resource: Resource;
 }
 
-export function resourceOptions(skills: readonly SkillSummary[]): ResourceOption[] {
+export function mcpOption(item: McpService): ResourceOption {
+  return { name: `${item.name} · MCP v${item.revision}`, resource: { type: "mcp", target: item.id, revision: item.revision } };
+}
+
+export function resourceOptions(skills: readonly SkillSummary[], mcp: readonly McpService[] = []): ResourceOption[] {
   return [
     { name: "风险检查 · Skill", resource: research.resources.risk! },
     { name: "基金目录 · 筛选组件", resource: research.resources.funds! },
     { name: "投研分析师 · Agent", resource: research.resources.analyst! },
-    { name: "工作区工具 · MCP", resource: services.resources.tools! },
+    ...mcp.filter((item) => item.enabled).map(mcpOption),
     { name: "当前时间 · 本地操作", resource: { type: "clock", target: "local-time" } },
-    ...skills.map((skill) => ({
+    ...skills.filter((skill) => skill.enabled).map((skill) => ({
       name: `${skill.name} · Skill v${skill.revision}`,
       resource: { type: "skill", target: skill.id, revision: skill.revision },
     })),
@@ -27,7 +31,7 @@ export function resourceOptions(skills: readonly SkillSummary[]): ResourceOption
 
 export function skillPlugin(skill: SkillSummary): PluginManifest {
   return {
-    id: `skill:${skill.id}`, revision: skill.revision, name: skill.name, description: skill.description,
+    id: `skill:${skill.id}`, revision: skill.revision, name: skill.name, description: skill.description.slice(0, 500),
     resources: { skill: { type: "skill", target: skill.id, revision: skill.revision } },
     commands: [{ id: "use", name: skill.name, resource: "skill", select: "reference", submit: "reference" }],
   };
@@ -38,7 +42,7 @@ export function commandFor(resourceId: string, option: ResourceOption, id = crea
   switch (option.resource.type) {
     case "clock": return { ...common, select: "action" };
     case "fund.directory": return { ...common, name: "基金筛选", select: "picker", submit: "prepare", editable: true };
-    case "mcp": return { ...common, name: "选择服务工具", select: "picker", submit: "text" };
+    case "mcp": return { ...common, select: "picker", submit: "prepare", editable: true };
     case "agent": return { ...common, select: "reference", submit: "reference", exclusiveGroup: "agent" };
     default: return { ...common, select: "reference", submit: "reference" };
   }
@@ -58,8 +62,8 @@ export function bindingsFor(plugin: PluginManifest): PluginBindings {
           : { Picker: fundBinding.Picker, validate: fundBinding.validate };
         continue;
       case "mcp":
-        if (resource.target !== "workspace-tools" || command.select !== "picker" || command.submit !== "text") break;
-        bindings[command.id] = toolBinding;
+        if (!/^[\w.-]{1,128}$/.test(resource.target) || !resource.revision || command.select !== "picker") break;
+        bindings[command.id] = toolBinding(resource, command.submit === "prepare");
         continue;
       case "clock":
         if (resource.target !== "local-time" || command.select !== "action") break;
@@ -78,33 +82,20 @@ export function bindingsFor(plugin: PluginManifest): PluginBindings {
   return bindings;
 }
 
-export function validateConfiguration(plugin: PluginManifest, skills: readonly SkillSummary[]) {
+export function validateConfiguration(plugin: PluginManifest, skills: readonly SkillSummary[], mcp: readonly McpService[] = []) {
   const result = validatePlugin(plugin, bindingsFor(plugin));
-  const options = resourceOptions(skills);
+  const options = resourceOptions(skills, mcp);
   for (const resource of Object.values(result.resources)) {
     if (!options.some(({ resource: item }) => item.type === resource.type && item.target === resource.target
-      && item.revision === resource.revision)) throw new Error(`资源 ${resource.target} 已变化，请重新选择。`);
+      && (item.revision === resource.revision || item.type === "skill" && item.target !== "risk-check"
+        && resource.revision !== undefined && item.revision! >= resource.revision))) throw new Error(`资源 ${resource.target} 已变化，请重新选择。`);
   }
   return result;
 }
 
-/** A locally published alias stays in the draft. Only its registered resource key is understood by the server. */
+/** Keep the exact identity validated by the server, including user-published plugins. */
 export function toCommandRequest(catalog: CommandCatalog, submission: CommandSubmission) {
   if (!submission.parts.some((part) => part.kind !== "text")) return undefined;
-  const parts = submission.parts.map((part) => {
-    if (part.kind === "text" || !part.pluginId.startsWith("local:")) return part;
-    const { resource } = catalog.require(part);
-    if (!resource) throw new Error("未绑定服务端资源。");
-    const target = research.commands.find((item) => {
-      if (!item.resource) return false;
-      const registered = research.resources[item.resource]!;
-      return resource.type === registered.type && resource.target === registered.target && resource.revision === registered.revision;
-    });
-    if (target) return { ...part, pluginId: research.id, revision: research.revision, commandId: target.id };
-    if (resource.type === "skill" && resource.revision) {
-      return { ...part, pluginId: `skill:${resource.target}`, revision: resource.revision, commandId: "use" };
-    }
-    throw new Error("该资源没有登记可用的服务端命令。");
-  });
-  return { submissionId: submission.submissionId, parts };
+  for (const part of submission.parts) if (part.kind !== "text") catalog.require(part);
+  return { submissionId: submission.submissionId, parts: submission.parts };
 }

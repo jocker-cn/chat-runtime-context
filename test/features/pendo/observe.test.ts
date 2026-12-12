@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createSubmissionQueue } from "../../../src/core/queue";
-import { createMockChatData } from "../../../src/chat/demo/extension-poc/chatHistory";
+import { createMockChatData } from "../../chat/demo/chatHistoryFixture";
 import { observeQueue, observeRuntime, observeSessions } from "../../../src/chat/demo/extension-poc/analytics/observe";
 
 describe("Pendo read-only observers", () => {

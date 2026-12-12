@@ -1,66 +1,101 @@
 import { useState } from "react";
-import base from "../../ai-config/ui/DefinitionManager.module.css";
-import { createId, type Command, type PluginManifest } from "../contract";
+import { Icon } from "./icons";
+import { createId, type Command, type PluginManifest, type Resource } from "../contract";
 import { commandFor, type ResourceOption } from "../plugins/providers";
 import styles from "./PluginSettings.module.css";
 
 const selection = { reference: "插入引用", picker: "打开选择器", action: "立即执行" };
 const submission = { text: "仅发送可见文字", reference: "发送版本化引用", prepare: "发送前生成参数" };
 
-export function ResourceEditor({ draft, options, editable, update }: {
+const groups = ["Skill", "MCP", "Agent", "其他"] as const;
+const group = ({ type }: Resource) => type === "skill" ? "Skill" : type === "mcp" ? "MCP" : type === "agent" ? "Agent" : "其他";
+const same = (a: Resource, b: Resource) => a.type === b.type && a.target === b.target && a.revision === b.revision;
+
+export function addResource(draft: PluginManifest, option: ResourceOption): PluginManifest {
+  const id = createId();
+  return { ...draft, resources: { ...draft.resources, [id]: option.resource }, commands: [...draft.commands, commandFor(id, option)] };
+}
+
+export function ResourceEditor({ draft, options, editable, update, createMcp }: {
   draft: PluginManifest;
   options: ResourceOption[];
   editable: boolean;
   update(value: PluginManifest): void;
+  createMcp(): void;
 }) {
-  const [resource, setResource] = useState(0);
+  const [category, setCategory] = useState<typeof groups[number]>("Skill");
+  const [query, setQuery] = useState("");
+  const available = options.filter((option) => group(option.resource) === category
+    && option.name.toLowerCase().includes(query.toLowerCase().trim()));
   const { resources, commands } = draft;
-  function add(option: ResourceOption) {
-    const id = createId();
-    update({ ...draft, resources: { ...resources, [id]: option.resource }, commands: [...commands, commandFor(id, option)] });
-  }
   function remove(id: string) {
     const next = { ...resources };
     delete next[id];
     update({ ...draft, resources: next, commands: commands.filter((item) => item.resource !== id) });
   }
   return (
-    <section className={base.section} aria-label="资源与命令">
-      <h3>资源与命令</h3>
+    <section className={styles.resourceSection} aria-label="资源与命令">
       {editable && <>
-        <p className={base.hint}>添加资源时会生成一个命令。可以为同一资源添加多个命令，也可以仅保留资源。</p>
-        <div className={styles.row}>
-          <select aria-label="选择资源" value={resource} onChange={(e) => setResource(Number(e.target.value))}>
-            {options.map((item, index) => <option key={index} value={index}>{item.name}</option>)}
-          </select>
-          <button type="button" disabled={!options[resource]} onClick={() => add(options[resource]!)}>添加资源</button>
+        <h3>添加资源</h3>
+        <div className={styles.categories} role="group" aria-label="资源分类">
+          {groups.map((name) => (
+            <button type="button" key={name} aria-pressed={category === name}
+              onClick={() => { setCategory(name); setQuery(""); }}>{name}</button>
+          ))}
         </div>
+        {category === "Skill" && options.filter((opt) => group(opt.resource) === category).length > 5 &&
+          <input type="search" aria-label="搜索可用 Skill" placeholder="搜索可用 Skill"
+            value={query} onChange={(e) => setQuery(e.target.value)}/>}
+        <div className={styles.options}>
+          {available.map((option) => {
+            const added = Object.values(resources).some((resource) => same(resource, option.resource));
+            return (
+              <button key={option.resource.target} type="button" disabled={added} onClick={() => update(addResource(draft, option))}
+                aria-label={`${added ? "已添加" : "添加"} ${option.name}`}>
+                <span>{option.name}</span><Icon name={added ? "check" : "plus"}/>
+              </button>
+            );
+          })}
+          {!available.length && <p className={styles.hint}>暂无匹配的资源。</p>}
+          {category === "MCP" && <button type="button" className={styles.addService} onClick={createMcp}>
+            新增 MCP 服务<Icon name="plus"/>
+          </button>}
+        </div>
+        <p className={styles.hint}>添加后自动生成命令。展开命令可调整名称、选择方式和发送行为。</p>
       </>}
+      {!!Object.keys(resources).length && <h3>{editable ? "已添加" : "资源与命令"} · {Object.keys(resources).length}</h3>}
       {Object.entries(resources).map(([id, source]) => {
-        const option = options.find(({ resource: item }) =>
-          item.type === source.type && item.target === source.target && item.revision === source.revision);
+        const current = options.find(({ resource: item }) => item.type === source.type && item.target === source.target);
+        const option = current && same(current.resource, source) ? current : current && ["skill", "mcp"].includes(source.type)
+          ? { resource: source, name: current.name.replace(/v\d+$/, `v${source.revision}`) } : undefined;
         return (
           <article className={styles.resource} key={id}>
             <header>
               <strong>{option?.name ?? `${source.target} · ${source.type}`}</strong>
               {editable && <>
+                {current && current !== option && <button type="button" onClick={() => update({
+                  ...draft, resources: { ...resources, [id]: current.resource },
+                })}>更新至 v{current.resource.revision}</button>}
                 <button type="button" disabled={!option} onClick={() =>
                   update({ ...draft, commands: [...commands, commandFor(id, option!)] })}>＋ 命令</button>
                 <button type="button" aria-label={`移除资源 ${option?.name ?? source.target}`} onClick={() => remove(id)}>移除</button>
               </>}
             </header>
-            {commands.filter((command) => command.resource === id).map((command) =>
-              editable && option ? (
-                <CommandEditor key={command.id} command={command} option={option}
-                  change={(next) => update({ ...draft, commands: commands.map((c) => c.id === command.id ? next : c) })}
-                  remove={() => update({ ...draft, commands: commands.filter((c) => c.id !== command.id) })}/>
-              ) : (
-                <div className={styles.overview} key={command.id}>
-                  <span>{command.name}</span>
-                  <small>{selection[command.select]}{command.select !== "action" && ` · ${submission[command.submit]}`}</small>
-                </div>
-              ))}
-            {!commands.some((item) => item.resource === id) && <p className={base.hint}>仅作为资源，不在输入框展示。</p>}
+            {commands.filter((command) => command.resource === id).map((command) => {
+              const summary = <span className={styles.overview}>
+                <span>{command.name || "未命名命令"}</span>
+                <small>{selection[command.select]}{command.select !== "action" && ` · ${submission[command.submit]}`}</small>
+              </span>;
+              return editable && option ? (
+                <details key={command.id}>
+                  <summary>{summary}</summary>
+                  <CommandEditor command={command} option={option}
+                    change={(next) => update({ ...draft, commands: commands.map((c) => c.id === command.id ? next : c) })}
+                    remove={() => update({ ...draft, commands: commands.filter((c) => c.id !== command.id) })}/>
+                </details>
+              ) : <div key={command.id}>{summary}</div>;
+            })}
+            {!commands.some((item) => item.resource === id) && <p className={styles.hint}>仅作为资源，不在输入框展示。</p>}
           </article>
         );
       })}

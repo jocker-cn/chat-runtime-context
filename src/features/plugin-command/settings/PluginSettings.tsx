@@ -1,13 +1,9 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { DefinitionDirectory, DefinitionEditor, DefinitionManager } from "../../ai-config/ui/DefinitionManager";
-import { SkillLibrary } from "../../ai-config/ui/SkillLibrary";
-import base from "../../ai-config/ui/DefinitionManager.module.css";
-import { CommandCatalog } from "../catalog";
-import { CommandComposer } from "../composer/CommandComposer";
-import { createId, type CommandSubmission, type PluginManifest } from "../contract";
-import { bindingsFor, resourceOptions, validateConfiguration } from "../plugins/providers";
-import { ResourceEditor } from "./ResourceEditor";
-import { getPluginWorkspace, type PluginWorkspace } from "./pluginWorkspace";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { newSkillEditor, skillEditorView } from "../../ai-config";
+import { createId } from "../contract";
+import { getPluginWorkspace, type Kind, type PluginWorkspace } from "./pluginWorkspace";
+import { ResourceDialog, newMcpItem, type Draft, type LibraryItem } from "./ResourceDialog";
+import { Icon, ResourceIcon } from "./icons";
 import styles from "./PluginSettings.module.css";
 
 interface SettingsProps {
@@ -16,201 +12,144 @@ interface SettingsProps {
   workspace?: PluginWorkspace;
 }
 
+function newItem(kind: Kind): LibraryItem {
+  if (kind === "mcp") return newMcpItem();
+  const id = kind === "plugins" ? `plugin:${createId()}` : createId();
+  const draft: Draft = kind === "plugins"
+    ? { kind, plugin: { id, revision: 0, name: "", resources: {}, commands: [] } }
+    : { kind, model: newSkillEditor() };
+  return { kind, id, draft, name: "", description: "", revision: 0, system: false, enabled: false };
+}
+
+function savedDraft(item: LibraryItem, draft: Draft): LibraryItem {
+  if (draft.kind === "mcp") return { ...item, draft, name: draft.mcp.name || "未命名服务",
+    description: draft.mcp.description || "继续编辑", temporary: true };
+  const skill = draft.kind === "skills" ? skillEditorView(draft.model, "SKILL.md") : undefined;
+  const name = draft.kind === "plugins" ? draft.plugin.name : draft.model.displayName;
+  const icon = draft.kind === "plugins" ? draft.plugin.icon : undefined;
+  const description = draft.kind === "plugins" ? draft.plugin.description : skill?.details.summary;
+  return { ...item, draft, icon, name: name || "未命名草稿", description: description || "继续编辑", temporary: true };
+}
+
 export function PluginSettings({ active = true, onDirtyChange, workspace = getPluginWorkspace() }: SettingsProps) {
-  const [library, setLibrary] = useState(false);
-  const [visited, setVisited] = useState(false);
-  useEffect(() => { void workspace.skills.start(); }, [workspace]);
+  const state = useSyncExternalStore(workspace.subscribe, workspace.getSnapshot);
+  const [kind, setKind] = useState<Kind>("plugins");
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<LibraryItem>();
+  const [drafts, setDrafts] = useState<LibraryItem[]>([]);
+  const [pending, setPending] = useState("");
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const label = kind === "plugins" ? "插件" : kind === "skills" ? " Skill" : " MCP 服务";
+
+  useEffect(() => { void workspace.start(); }, [workspace]);
+  useEffect(() => { if (!active) setSelected(undefined); }, [active]);
+
+  const published: LibraryItem[] = kind === "plugins"
+    ? state.plugins.map(({ manifest, enabled, system, unavailable }) => ({
+      kind, id: manifest.id, revision: manifest.revision, name: manifest.name, icon: manifest.icon,
+      description: manifest.description || `${manifest.commands.length} 个命令`,
+      keywords: manifest.commands.flatMap((c) => [c.name, ...c.aliases ?? []]).join(" "),
+      enabled, system, unavailable, draft: { kind, plugin: manifest },
+    }))
+    : kind === "skills" ? state.skills.map((item) => ({ ...item, kind, keywords: [item.slug, ...item.tags].join(" ") }))
+    : state.mcp.map(({ id, name, revision, description, tools, url, enabled, system }) => ({
+      kind, id, revision, name, enabled, system, description: description || `${tools.length} 个工具`,
+      keywords: tools.map((tool) => `${tool.title} ${tool.name}`).join(" "),
+      draft: { kind, mcp: { id, name, description, url, revision, tools: tools.map((tool) => tool.name), available: tools } },
+    }));
+  const matches = (item: LibraryItem) => [item.name, item.description, item.keywords]
+    .some((text) => text?.toLowerCase().includes(query.trim().toLowerCase()));
+  const groups = [
+    { title: "临时草稿", items: drafts.filter((item) => item.kind === kind) },
+    { title: "我的" + label, items: published.filter((item) => !item.system) },
+    { title: "系统提供", items: published.filter((item) => item.system) },
+  ].map((group) => ({ ...group, items: group.items.filter(matches) })).filter((group) => group.items.length);
+
+  function open(item: LibraryItem) {
+    setNotice("");
+    setError("");
+    setSelected(item);
+  }
+  async function toggle(item: LibraryItem) {
+    setPending(item.id);
+    setError("");
+    setNotice("");
+    try { await workspace.setEnabled(kind, item, !item.enabled); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "操作失败，请重试。"); }
+    finally { setPending(""); }
+  }
+
   return (
     <div className={styles.settings}>
-      <nav aria-label="插件管理">
-        <button type="button" aria-pressed={!library} onClick={() => setLibrary(false)}>插件</button>
-        <button type="button" aria-pressed={library} onClick={() => { setVisited(true); setLibrary(true); }}>Skill 资源库</button>
-      </nav>
-      <div hidden={library}>
-        {active && <PluginDirectory workspace={workspace} onDirtyChange={onDirtyChange}/>}
-      </div>
-      {visited && <div hidden={!library}>
-        <SkillLibrary workspace={workspace.skills} legacySkills={workspace.legacySkills}/>
-      </div>}
-    </div>
-  );
-}
-
-function newPlugin(): PluginManifest {
-  return { id: `local:${createId()}`, revision: 0, name: "", description: "", resources: {}, commands: [] };
-}
-
-function PluginDirectory({ workspace, onDirtyChange }: SettingsProps & { workspace: PluginWorkspace }) {
-  const installed = useSyncExternalStore(workspace.subscribe, workspace.getSnapshot);
-  const skills = useSyncExternalStore(workspace.skills.subscribe, workspace.skills.getSnapshot);
-  const [query, setQuery] = useState("");
-  const [original, setOriginal] = useState(installed[0]!.manifest);
-  const [draft, setDraft] = useState(original);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [preview, setPreview] = useState<CommandCatalog>();
-  const selected = installed.find(({ manifest }) => manifest.id === draft.id);
-  const editable = draft.id.startsWith("local:");
-  const dirty = JSON.stringify(original) !== JSON.stringify(draft);
-  const filtered = installed.filter(({ manifest }) =>
-    [manifest.name, manifest.description, ...manifest.commands.map((command) => command.name)]
-      .some((name) => name?.toLowerCase().includes(query.trim().toLowerCase())));
-  const options = resourceOptions(skills.published);
-
-  useEffect(() => {
-    onDirtyChange?.(dirty);
-    return () => onDirtyChange?.(false);
-  }, [dirty, onDirtyChange]);
-
-  useEffect(() => {
-    if (!draft.id.startsWith("skill:")) return;
-    const latest = selected?.manifest ?? installed[0]!.manifest;
-    if (draft.revision !== latest.revision || draft.id !== latest.id || draft.name !== latest.name) {
-      setOriginal(latest);
-      update(latest);
-    }
-  }, [installed, draft, selected]);
-
-  function update(value: PluginManifest) {
-    setDraft(value);
-    setPreview(undefined);
-    setNotice("");
-    setError("");
-  }
-  function select(manifest: PluginManifest) {
-    if (dirty && !window.confirm("尚有未保存的配置修改，确定放弃吗？")) return;
-    setOriginal(manifest);
-    update(manifest);
-  }
-
-  function run(operation: () => void) {
-    setNotice("");
-    setError("");
-    try { operation(); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "配置操作失败。"); }
-  }
-
-  function publish() {
-    if (!draft.name.trim()) throw new Error("请填写插件名称。");
-    const manifest = workspace.publish(draft);
-    setOriginal(manifest);
-    update(manifest);
-    setNotice(`已发布「${manifest.name}」v${manifest.revision}。`);
-  }
-  function remove() {
-    if (!window.confirm(`删除「${draft.name}」及其命令？`)) return;
-    workspace.remove(draft.id);
-    const next = installed[0]!.manifest;
-    setOriginal(next);
-    update(next);
-  }
-  function tryPlugin() {
-    if (preview) { setPreview(undefined); return; }
-    const candidate = editable ? validateConfiguration({ ...draft, revision: draft.revision + Number(dirty || !draft.revision) }, skills.published) : draft;
-    const catalog = new CommandCatalog();
-    catalog.register(candidate, bindingsFor(candidate));
-    setPreview(catalog);
-  }
-
-  const status = dirty ? "未发布的修改" : draft.revision ? `已发布 v${draft.revision}` : "新建插件";
-  return (
-    <DefinitionManager label="插件配置管理" directory={
-      <DefinitionDirectory title="插件" count={installed.length}
-        tools={<button type="button" onClick={() => select(newPlugin())}>＋ 新建插件</button>}
-        search={<input type="search" aria-label="搜索插件" placeholder="搜索插件或命令" value={query} onChange={(e) => setQuery(e.target.value)}/>}>
-        {filtered.map(({ manifest, enabled, unavailable }) => (
-          <button type="button" key={manifest.id} className={base.entry} aria-label={manifest.name}
-            aria-pressed={draft.id === manifest.id} onClick={() => select(manifest)}>
-            <strong>{manifest.name}</strong>
-            <small>{manifest.commands.length} 个命令 · v{manifest.revision} · {unavailable ? "资源缺失" : enabled ? "已启用" : "已停用"}</small>
-          </button>
-        ))}
-        {!filtered.length && <p className={base.empty}>没有匹配的插件。</p>}
-      </DefinitionDirectory>
-    }>
-      <DefinitionEditor label="插件设置" title={draft.name || "新建插件"} status={status} actions={<>
-        {selected && <button type="button" onClick={() => run(() => workspace.setEnabled(draft.id, !selected.enabled))}>
-          {selected.enabled ? "停用" : "启用"}
-        </button>}
-        {editable && !!draft.revision && <button type="button" className={base.danger} onClick={() => run(remove)}>删除插件</button>}
-        <button type="button" disabled={!draft.commands.length} onClick={() => run(tryPlugin)}>{preview ? "关闭试用" : "试用命令"}</button>
-        {editable && <button type="button" className={base.primary} disabled={!dirty} onClick={() => run(publish)}>发布插件</button>}
-      </>}>
-        {workspace.loadError && <p className={base.error} role="alert">{workspace.loadError}</p>}
-        {skills.status === "error" && <p className={base.error} role="alert">{skills.error}
-          <button type="button" onClick={() => void workspace.skills.start()}>重试加载资源</button></p>}
-        {selected?.unavailable && <p className={base.error} role="alert">{selected.unavailable}</p>}
-        {error && <p className={`${base.feedback} ${base.error}`} role="alert">{error}</p>}
-        {notice && <p className={base.feedback} role="status">{notice}</p>}
-        {preview && <Preview catalog={preview}/>}
-        {editable ? (
-          <section className={base.section} aria-label="基本信息">
-            <div className={styles.row}>
-              <label>插件名称<input maxLength={160} value={draft.name} placeholder="例如，我的投研助手"
-                onChange={(e) => update({ ...draft, name: e.target.value })}/></label>
-              <label>图标<input maxLength={4} value={draft.icon ?? ""} placeholder="可选字符"
-                onChange={(e) => update({ ...draft, icon: e.target.value })}/></label>
+      <header className={styles.top}>
+        <div className={styles.titleBar}>
+          <h1>插件管理</h1>
+          <label className={styles.search}>
+            <Icon name="search"/>
+            <input type="search" aria-label={`搜索${label}`} placeholder={kind === "plugins" ? "搜索插件或命令" : kind === "mcp" ? "搜索 MCP 服务或工具" : "搜索 Skill、描述或标签"}
+              value={query} onChange={(e) => setQuery(e.target.value)}/>
+          </label>
+          <button className={styles.round} type="button" title="刷新" aria-label="刷新目录" disabled={state.loading || !!pending}
+            onClick={() => { setError(""); setNotice(""); void workspace.refresh(); }}><Icon name="refresh"/></button>
+          <button className={styles.primary} type="button" aria-label={`新建${label}`}
+            onClick={() => open(newItem(kind))}><Icon name="plus"/>新增</button>
+        </div>
+        <nav aria-label="插件管理">
+          {(["plugins", "skills", "mcp"] as const).map((key) => (
+            <button type="button" aria-pressed={kind === key} key={key}
+              onClick={() => { setKind(key); setQuery(""); setError(""); setNotice(""); }}>
+              {key === "plugins" ? "插件" : key === "skills" ? "Skill 资源库" : "MCP 服务"}
+            </button>
+          ))}
+        </nav>
+      </header>
+      <div className={styles.directory}>
+        {state.loading && <p role="status">正在加载目录…</p>}
+        {(error || state.error) && <p className={styles.error} role="alert">{error || state.error}
+          <button type="button" onClick={() => { setError(""); void workspace.refresh(); }}>重试</button></p>}
+        {notice && <p className={styles.notice} role="status">{notice}</p>}
+        {!groups.length && !state.loading && !state.error &&
+          <p className={styles.hint}>{query ? `没有匹配的${label}，试试其他关键词。` : `还没有${label}，点击「新增」创建。`}</p>}
+        {groups.map(({ title, items }) => (
+          <section key={title} aria-label={title}>
+            <h2>{title}</h2>
+            <div className={styles.grid}>
+              {items.map((item) => (
+                <div className={styles.item} key={item.id}>
+                  <button type="button" className={styles.detail} aria-label={item.name} onClick={() => open(item)}>
+                    <ResourceIcon item={item}/>
+                    <span>
+                      <strong>{item.name}</strong>
+                      <small title={item.unavailable || item.description}>{item.unavailable || item.description}</small>
+                    </span>
+                  </button>
+                  {item.temporary ? <button type="button" className={styles.round} aria-label={`继续编辑 ${item.name}`}
+                    onClick={() => open(item)}><Icon name="edit"/></button> : (
+                    <button type="button" className={styles.round} aria-pressed={item.enabled}
+                      aria-label={`${item.enabled ? "停用" : "启用"} ${item.name}`}
+                      title={`v${item.revision} · ${item.enabled ? "已启用，点击停用" : "已停用，点击启用"}`}
+                      disabled={!!pending || state.loading} onClick={() => void toggle(item)}>
+                      <Icon name={item.enabled ? "check" : "plus"}/>
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
-            <label>插件说明<input maxLength={500} value={draft.description ?? ""} placeholder="描述这组能力的用途"
-              onChange={(e) => update({ ...draft, description: e.target.value })}/></label>
           </section>
-        ) : (
-          <section className={base.section}>
-            <p className={base.hint}>{draft.description}</p>
-            <p className={base.hint}>{selected?.source === "skill" ? "由已发布的 Skill 自动生成，请前往资源库编辑。" : "工作区提供的插件。新建插件可以复用其中的资源。"}</p>
-          </section>
-        )}
-        {selected?.source === "skill" && !(draft.id === "skill:release-skill" && draft.revision === 1) &&
-          <RegisterSkill key={`${draft.id}@${draft.revision}`} plugin={draft} workspace={workspace}/>}
-        <ResourceEditor key={draft.id} draft={draft} editable={editable} options={options} update={update}/>
-      </DefinitionEditor>
-    </DefinitionManager>
-  );
-}
-
-function Preview({ catalog }: { catalog: CommandCatalog }) {
-  const [result, setResult] = useState<CommandSubmission>();
-  const root = useRef<HTMLElement>(null);
-  useEffect(() => { root.current?.scrollIntoView?.({ block: "start" }); }, []);
-  return (
-    <section ref={root} className={base.section} aria-label="试用命令">
-      <p className={base.hint}>试用仅显示本次插件的命令，发送结果只在此处预览。</p>
-      <CommandComposer catalog={catalog} menuPlacement="below" onSend={(data) => setResult(data)}/>
-      {result && <pre className={styles.payload}>{JSON.stringify(result, null, 2)}</pre>}
-    </section>
-  );
-}
-
-function RegisterSkill({ workspace, plugin }: { workspace: PluginWorkspace; plugin: PluginManifest }) {
-  const pending = useRef<AbortController>(undefined);
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
-  const [error, setError] = useState("");
-  useEffect(() => () => pending.current?.abort(), []);
-  const register = async () => {
-    if (pending.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    setBusy(true);
-    setStatus("");
-    setError("");
-    try {
-      await workspace.registerSkill({ id: plugin.resources.skill!.target, revision: plugin.revision }, controller.signal);
-      if (!controller.signal.aborted) setStatus(`已登记 v${plugin.revision}，可以在聊天中使用。`);
-    } catch (reason) {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "登记失败。");
-    } finally {
-      pending.current = undefined;
-      if (!controller.signal.aborted) setBusy(false);
-    }
-  };
-  return (
-    <section className={base.section}>
-      <h3>服务端登记</h3>
-      <p className={base.hint}>此 Skill 保存在本机。点击登记会把 v{plugin.revision} 的 SKILL.md 工作流指令发送到当前服务端会话，供模型在引用时使用。附件不会上传，服务会话过期后需重新登记。</p>
-      <div><button type="button" disabled={busy} onClick={() => void register()}>{busy ? "正在登记…" : "登记此版本"}</button></div>
-      {status && <p role="status">{status}</p>}
-      {error && <p className={base.error} role="alert">{error}</p>}
-    </section>
+        ))}
+      </div>
+      {active && selected && <ResourceDialog item={selected} workspace={workspace} onDirtyChange={onDirtyChange}
+        onClose={() => setSelected(undefined)}
+        onFinish={(message, draft) => {
+          setDrafts((previous) => {
+            const remaining = previous.filter((value) => value.id !== selected.id);
+            return draft ? [savedDraft(selected, draft), ...remaining] : remaining;
+          });
+          setQuery("");
+          setNotice(message);
+          setSelected(undefined);
+        }}/>}
+    </div>
   );
 }

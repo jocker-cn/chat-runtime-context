@@ -52,7 +52,7 @@ export async function sha256(bytes: Uint8Array) {
 }
 export function mediaType(path: string) {
   const extension = path.split(".").pop()?.toLowerCase();
-  return ({ md: "text/markdown", txt: "text/plain", json: "application/json", yaml: "application/yaml", yml: "application/yaml",
+  return ({ md: "text/markdown", markdown: "text/markdown", mdx: "text/markdown", txt: "text/plain", json: "application/json", yaml: "application/yaml", yml: "application/yaml",
     py: "text/x-python", js: "text/javascript", ts: "text/plain", sh: "text/x-shellscript", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", pdf: "application/pdf", svg: "image/svg+xml" } as Record<string, string>)[extension ?? ""] ?? "application/octet-stream";
 }
 export async function prepareSkillBundle(bundle: SkillBundle): Promise<{ spec: SkillSpec; blobs: BlobWrite[] }> {

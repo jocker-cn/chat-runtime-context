@@ -1,124 +1,169 @@
 // @vitest-environment jsdom
 import { webcrypto } from "node:crypto";
 import { StrictMode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SkillLibrary } from "../../../src/features/ai-config/ui/SkillLibrary";
-import { SkillWorkspace, createMemoryAiRepository } from "../../../src/features/ai-config";
-import { exportSkillZip } from "../../../src/features/ai-config/adapters/skillPackage";
+import { exportSkillZip } from "../../../src/features/ai-config";
+import { PluginSettings, PluginWorkspace } from "../../../src/features/plugin-command";
+import { mockCatalog } from "../plugin-command/workspaceFixture";
 import { bundle } from "./fixtures";
 
 beforeEach(() => { vi.stubGlobal("crypto", webcrypto); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const click = (name: string | RegExp) => fireEvent.click(button(name));
+const fill = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+const value = (name: string) => (screen.getByLabelText(name) as HTMLInputElement).value;
 async function setup() {
-  const repository = createMemoryAiRepository(); const workspace = new SkillWorkspace(repository); await workspace.start();
-  render(<StrictMode><SkillLibrary workspace={workspace} /></StrictMode>);
-  await waitFor(() => expect((screen.getByLabelText("Skill 展示名称") as HTMLInputElement).value).toBe("发布风险检查"));
-  return { workspace, repository };
+  const server = mockCatalog();
+  const workspace = new PluginWorkspace();
+  await workspace.start();
+  render(<StrictMode><PluginSettings workspace={workspace}/></StrictMode>);
+  click("Skill 资源库");
+  return { workspace, ...server };
+}
+function start() {
+  click("新建 Skill");
+  fill("Skill 名称", "上线流程");
+  fill("描述", "评估上线风险");
+  fill("Skill 工作流指令", "## 检查\n\n- **优先级**\n- `回滚`");
+}
+function upload(name: string, bytes: Uint8Array) {
+  const file = new File([new Uint8Array(bytes)], name);
+  Object.defineProperty(file, "arrayBuffer", { value: async () => new Uint8Array(bytes).buffer });
+  fireEvent.change(screen.getByLabelText("选择 Skill 文件"), { target: { files: [file] } });
 }
 
-describe("Skill file package editor", () => {
-  it("filters by machine name without discarding the selected Skill's edits", async () => {
-    await setup();
-    fireEvent.change(screen.getByLabelText("Skill 工作流指令"), { target: { value: "keep my workflow" } });
-    fireEvent.change(screen.getByRole("searchbox", { name: "搜索 Skill" }), { target: { value: "release-risk" } });
-    expect(screen.getByRole("button", { name: "发布风险检查" })).toBeTruthy();
-    fireEvent.change(screen.getByRole("searchbox", { name: "搜索 Skill" }), { target: { value: "missing" } });
-    expect(screen.queryByRole("button", { name: "发布风险检查" })).toBeNull();
-    expect(screen.getByText("没有匹配的 Skill，试试其他关键词。")).toBeTruthy();
-    expect((screen.getByLabelText("Skill 工作流指令") as HTMLTextAreaElement).value).toBe("keep my workflow");
+describe("Skill directory and package dialog", () => {
+  it("opens rendered Markdown only on demand, without displaying the YAML frontmatter", async () => {
+    const { request } = await setup();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fill("搜索 Skill", "release-risk");
+    expect(button("发布风险检查")).toBeTruthy();
+    expect(request).toHaveBeenCalledTimes(1);
+    click("发布风险检查");
+    await screen.findByRole("heading", { name: "风险清单" });
+    expect(screen.getByText("P0").tagName).toBe("STRONG");
+    expect(screen.getByRole("dialog").textContent).not.toContain("description:");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByText("编辑")).toBeNull();
   });
 
-  it("separates version/settings operations while retaining edits and save actions", async () => {
-    await setup();
-    fireEvent.change(screen.getByLabelText("Skill 工作流指令"), { target: { value: "retained across panels" } });
-    expect(screen.queryByRole("button", { name: "停用 Skill" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "版本与设置" }));
-    expect(screen.queryByRole("textbox", { name: "Skill 工作流指令" })).toBeNull();
-    expect((screen.getByRole("button", { name: "停用 Skill" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByLabelText("Skill 包根目录")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
-    await screen.findByText(/草稿已保存/);
-    expect((screen.getByRole("button", { name: "停用 Skill" }) as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "内容编辑" }));
-    expect((screen.getByLabelText("Skill 工作流指令") as HTMLTextAreaElement).value).toBe("retained across panels");
+  it("creates references/guide.md, previews it, and publishes assets without rewriting their data", async () => {
+    const { versions, request } = await setup();
+    start();
+    click(/新建文档/);
+    fill("参考文档文件名", "guide");
+    click("创建文档");
+    fill("references/guide.md", "## 审核依据\n\n**逐条检查**");
+    click(/返回正文/);
+    expect(value("Skill 工作流指令")).toContain("[guide](references/guide.md)");
+    click(/添加附件/);
+    upload("data.bin", new Uint8Array([0, 255, 23]));
+    await screen.findByText("assets/data.bin");
+    click("预览");
+    expect(screen.getByText("回滚").tagName).toBe("CODE");
+    click("guide");
+    expect(screen.getByRole("heading", { name: "审核依据" })).toBeTruthy();
+    expect(request.mock.calls).toEqual([["/catalog"]]);
+    click("发布");
+    await screen.findByText(/已发布.*v1/);
+    const data = [...versions.values()].at(-1)!;
+    expect(data.files.map((f) => f.path)).toEqual(["SKILL.md", "references/guide.md", "assets/data.bin"]);
+    expect(data.files.at(-1)?.data).toBe("AP8X");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    click("上线流程");
+    await screen.findByRole("heading", { name: "检查" });
+    click("guide");
+    expect(screen.getByText("逐条检查").tagName).toBe("STRONG");
   });
 
-  it("saves drafts separately, publishes and reads immutable historical versions", async () => {
-    const { workspace } = await setup();
-    fireEvent.change(screen.getByLabelText("Skill 工作流指令"), { target: { value: "new revision content" } });
-    fireEvent.change(screen.getByLabelText("新增文件路径"), { target: { value: "references/new.md" } });
-    fireEvent.click(screen.getByRole("button", { name: "添加文本文件" }));
-    fireEvent.change(screen.getByLabelText("references/new.md 源码"), { target: { value: "supporting content" } });
-    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
-    await screen.findByText(/草稿已保存/);
-    expect(workspace.getSnapshot().published[0].revision).toBe(1);
-    fireEvent.click(screen.getByRole("button", { name: "校验并发布" }));
-    await screen.findByText(/已发布 v2；/);
-    expect(workspace.getSnapshot().published[0].revision).toBe(2);
-    fireEvent.click(screen.getByRole("button", { name: "版本与设置" }));
-    fireEvent.click(screen.getByRole("button", { name: "查看 v1" }));
-    await screen.findByRole("heading", { name: "发布版本 v1 · 只读" });
-    expect(screen.getByLabelText("Skill 工作流指令").matches(":disabled")).toBe(true);
-    expect((screen.getByLabelText("Skill 工作流指令") as HTMLTextAreaElement).value).not.toContain("new revision content");
-    fireEvent.click(screen.getByRole("button", { name: "返回草稿" }));
-    await waitFor(() => expect((screen.getByLabelText("Skill 工作流指令") as HTMLTextAreaElement).value).toBe("new revision content"));
+  it("rejects invalid reference names, routes Markdown uploads and removes generated links", async () => {
+    await setup();
+    start();
+    click(/新建文档/);
+    fill("参考文档文件名", "../escape");
+    click("创建文档");
+    expect(screen.getByRole("alert").textContent).toMatch(/文件名/);
+    click("上传文档");
+    upload("说明 文档.md", new TextEncoder().encode("## 说明"));
+    await screen.findByLabelText("references/说明 文档.md");
+    click(/返回正文/);
+    expect(value("Skill 工作流指令")).toContain("references/%E8%AF%B4%E6%98%8E%20%E6%96%87%E6%A1%A3.md");
+    click("references/说明 文档.md");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    click("移除文件");
+    expect(value("Skill 工作流指令")).not.toContain("references/");
   });
-  it("allows repairable source drafts but does not publish them or lose source text", async () => {
-    const { workspace } = await setup();
-    fireEvent.click(screen.getByRole("tab", { name: "源码" }));
-    const invalid = "---\nname: wrong-name\ndescription: test\ncustom: retained\n---\nworkflow";
-    fireEvent.change(screen.getByLabelText("SKILL.md 源码"), { target: { value: invalid } });
-    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
-    await screen.findByText(/草稿已保存/);
-    fireEvent.click(screen.getByRole("button", { name: "校验并发布" }));
-    expect(screen.getByRole("alert").textContent).toContain("请先修复校验错误");
-    expect(workspace.getSnapshot().published[0].revision).toBe(1);
-    expect((screen.getByLabelText("SKILL.md 源码") as HTMLTextAreaElement).value).toBe(invalid);
+
+  it("retains invalid source in temporary drafts without making a request", async () => {
+    const { request } = await setup();
+    start();
+    click("源码");
+    fill("SKILL.md 源码", "broken source");
+    click("发布");
+    expect((await screen.findByRole("alert")).textContent).toContain("frontmatter");
+    click("保存草稿");
+    expect(screen.getByRole("region", { name: "临时草稿" })).toBeTruthy();
+    click("上线流程");
+    click("源码");
+    expect(value("SKILL.md 源码")).toBe("broken source");
+    expect(request.mock.calls).toEqual([["/catalog"]]);
   });
-  it("does not report saving success on persistence failure and retains edits", async () => {
-    const { repository } = await setup();
-    vi.spyOn(repository, "commit").mockRejectedValue(new Error("Quota exceeded"));
-    fireEvent.change(screen.getByLabelText("Skill 工作流指令"), { target: { value: "keep these edits" } });
-    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
-    await screen.findByText("Quota exceeded");
-    expect(screen.queryByText(/草稿已保存/)).toBeNull();
-    expect((screen.getByLabelText("Skill 工作流指令") as HTMLTextAreaElement).value).toBe("keep these edits");
-    expect(screen.getByText("未保存修改")).toBeTruthy();
+
+  it("retains edits on BE errors, publishes immutable versions and reads old versions in preview", async () => {
+    const { request } = await setup();
+    start();
+    request.mockRejectedValueOnce(new Error("服务不可用"));
+    click("发布");
+    await screen.findByText("服务不可用");
+    expect(value("描述")).toBe("评估上线风险");
+    click("发布");
+    await screen.findByText(/已发布.*v1/);
+    click("上线流程");
+    await screen.findByRole("heading", { name: "检查" });
+    click("编辑");
+    fill("Skill 工作流指令", "## 新版检查");
+    click("发布");
+    await screen.findByText(/已发布.*v2/);
+    click("上线流程");
+    await screen.findByRole("heading", { name: "新版检查" });
+    fill("查看 Skill 版本", "1");
+    await screen.findByRole("heading", { name: "检查" });
+    expect(button("以此版本编辑")).toBeTruthy();
   });
+
   it("imports a ZIP as a new unpublished draft, keeping binary attachments", async () => {
-    const { repository } = await setup();
-    const original = bundle("imported-skill"); original.files.push({ path: "assets/data.bin", bytes: new Uint8Array([0, 255, 23]) });
-    const zip = exportSkillZip(original);
-    const file = new File([new Uint8Array(zip)], "skill.zip", { type: "application/zip" });
-    Object.defineProperty(file, "arrayBuffer", { value: async () => zip.buffer });
-    fireEvent.change(screen.getByLabelText("导入 Skill 文件包"), { target: { files: [file] } });
-    await screen.findByText(/文件包已载入编辑器/);
-    fireEvent.click(screen.getByRole("button", { name: "assets/data.bin" }));
-    expect(screen.getByText(/二进制附件 · 3 bytes/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
-    await screen.findByText(/草稿已保存/);
-    const metadata = (await repository.list()).find((item) => item.slug === "imported-skill")!;
-    expect(metadata.publishedRevision).toBeUndefined();
-    const record = await repository.get(metadata.id);
-    if (record.draft.spec.kind !== "skill") throw new Error();
-    const binary = record.draft.spec.files.find((item) => item.path === "assets/data.bin")!;
-    expect(await repository.getBlob(binary.blobId)).toEqual(new Uint8Array([0, 255, 23]));
+    const { request } = await setup();
+    const source = bundle("imported-skill");
+    source.files.push({ path: "assets/one.bin", bytes: new Uint8Array([0, 255, 23]) });
+    click("新建 Skill");
+    click("导入 SKILL.md 或 ZIP");
+    upload("example.zip", exportSkillZip(source));
+    await screen.findByText("assets/one.bin");
+    expect(value("Skill 名称")).toBe("imported-skill");
+    click("assets/one.bin");
+    expect(screen.getByText(/3 字节 · 二进制附件/)).toBeTruthy();
+    click("保存草稿");
+    expect(request.mock.calls).toEqual([["/catalog"]]);
   });
-  it("exports the full package and removes disabled skills from the callable projection", async () => {
-    const { workspace } = await setup();
-    let downloaded: Blob | undefined;
-    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn((blob) => { downloaded = blob; return "blob:export"; }) });
+
+  it("exports the full package and switches availability through the server", async () => {
+    const { workspace, skills } = await setup();
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:export") });
     Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    fireEvent.click(screen.getByRole("button", { name: "导出 ZIP" }));
-    expect(downloaded?.type).toBe("application/zip");
-    // jsdom's Blob lacks arrayBuffer; the full adapter round-trip is independently verified.
-    fireEvent.click(screen.getByRole("button", { name: "版本与设置" }));
-    fireEvent.click(screen.getByRole("button", { name: "停用 Skill" }));
-    await waitFor(() => expect(workspace.getSnapshot().published).toEqual([]));
-    expect((await workspace.repository.get("release-skill")).revisions).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "启用 Skill" }));
-    await waitFor(() => expect(workspace.getSnapshot().published).toHaveLength(1));
+    const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    click("发布风险检查");
+    await screen.findByRole("heading", { name: "风险清单" });
+    click("导出 ZIP");
+    expect(download).toHaveBeenCalledOnce();
+    const toggle = within(screen.getByRole("dialog")).getByRole("switch");
+    await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(workspace.getSnapshot().skills[0]?.enabled).toBe(false));
+    expect(skills[0]?.enabled).toBe(false);
+    click("关闭");
+    click("启用 发布风险检查");
+    await waitFor(() => expect(skills[0]?.enabled).toBe(true));
   });
 });

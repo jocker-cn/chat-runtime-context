@@ -53,17 +53,26 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
     useEffect(() => {
         currentController.current = controller;
         const version = ++lifecycle.current;
+        // Loading, StrictMode remounts and opening settings must not rewrite an unchanged transcript.
+        let last: string | undefined = JSON.stringify(history);
+        let active = true;
         const save = () => {
-            // Never overwrite stored history with the empty, not-yet-loaded Runtime.
             if (!history) return;
-            void chatData.saveHistory(sessionId, readChatHistory(controller.runtime))
-                .catch((reason: unknown) => console.error("Failed to save chat history.", reason));
+            const messages = readChatHistory(controller.runtime);
+            const next = JSON.stringify(messages);
+            if (next === last) return;
+            last = next;
+            void chatData.saveHistory(sessionId, messages).catch((reason: unknown) => {
+                if (last === next) last = undefined;
+                if (active) setFormError(`聊天记录保存失败，${reason instanceof Error ? reason.message : String(reason)}`);
+            });
         };
         const unsubscribe = controller.runtime.subscribe(() => {
             const status = controller.runtime.getSnapshot().status;
             if (status !== "running" && status !== "closed") save();
         });
         return () => {
+            active = false;
             unsubscribe();
             save();
             queueMicrotask(() => {

@@ -65,7 +65,7 @@ export function createExtensionPocRuntime({
         agentId: branchId,
         description: label,
         threadId: `${threadId}:${branchId}`,
-        // The mock initializes both agents with context; history rendering remains on A.
+        // Both renderers start from the visible transcript. The server keeps model context per branch.
         initialMessages: structuredClone([...history]),
         handleRunErrors: true,
         showWorkflow: true,
@@ -188,7 +188,7 @@ function serializeChatStreamRun(input: RunAgentInput): string {
       Object.entries(parsed).forEach(([key, item]) => context.set(key, item));
     }
   }
-  // History snapshots, plugin bindings and the editor's local values never go on the wire.
+  // Only structured command parts belong on the model request. The UI transcript is stored separately.
   const command = input.forwardedProps as CommandRequest | undefined;
   return JSON.stringify({
     threadId: input.threadId,

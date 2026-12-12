@@ -4,7 +4,7 @@ import { AiConfigError } from "../domain/models";
 
 export interface SkillEditorModel { displayName: string; tags: string; bundle: SkillBundle }
 export function newSkillEditor(): SkillEditorModel {
-  return { displayName: "", tags: "", bundle: { rootDirectory: "my-skill", files: [{ path: "SKILL.md", bytes: encodeText(createSkillSource()) }] } };
+  return { displayName: "", tags: "", bundle: { rootDirectory: "my-skill", files: [{ path: "SKILL.md", bytes: encodeText(createSkillSource("my-skill", "", "")) }] } };
 }
 export function skillEditorView(model: SkillEditorModel, selectedPath: string) {
   const main = model.bundle.files.find((file) => file.path === "SKILL.md");
@@ -28,11 +28,30 @@ export function updateSkillField(model: SkillEditorModel, key: string, value: st
   const next = updateSkillFile(model, "SKILL.md", key === "body" ? editSkillBody(source, value) : editSkillFrontmatter(source, { [key]: value }));
   return key === "name" ? { ...next, bundle: { ...next.bundle, rootDirectory: value } } : next;
 }
-export function addSkillFile(model: SkillEditorModel, path: string, bytes = encodeText("")): SkillEditorModel {
+export function addSkillFile(model: SkillEditorModel, path: string, bytes: Uint8Array = encodeText("")): SkillEditorModel {
   if (!validPackagePath(path) || model.bundle.files.some((file) => file.path.normalize("NFC").toLowerCase() === path.normalize("NFC").toLowerCase())) throw new AiConfigError("validation", "文件路径不安全或已经存在。");
   return { ...model, bundle: { ...model.bundle, files: [...model.bundle.files, { path, bytes }] } };
 }
 export function removeSkillFile(model: SkillEditorModel, path: string): SkillEditorModel {
   if (path === "SKILL.md") throw new AiConfigError("validation", "不能删除 Skill 主文件。");
   return { ...model, bundle: { ...model.bundle, files: model.bundle.files.filter((file) => file.path !== path) } };
+}
+
+/** Display names stay human-readable. A custom directory can still be set in advanced settings. */
+export function skillSlug(name: string) {
+  const normalized = name.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+  return Array.from(normalized).slice(0, 64).join("").replace(/-$/, "") || "my-skill";
+}
+
+export function referenceLink(path: string) {
+  const label = path.split("/").at(-1)!.replace(/\.(md|txt)$/i, "").replace(/[\[\]]/g, "");
+  const href = path.split("/").map((part) => encodeURIComponent(part).replace(/\(/g, "%28").replace(/\)/g, "%29")).join("/");
+  return `[${label}](${href})`;
+}
+
+export function attachReference(model: SkillEditorModel, path: string, bytes: Uint8Array) {
+  const next = addSkillFile(model, path, bytes);
+  const body = skillEditorView(next, "SKILL.md").body;
+  const link = referenceLink(path);
+  return body.includes(link) ? next : updateSkillField(next, "body", [body.trimEnd(), link].filter(Boolean).join("\n\n"));
 }

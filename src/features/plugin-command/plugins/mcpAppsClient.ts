@@ -18,30 +18,3 @@ export async function withMcpAppsClient<T>(
     await client.close();
   }
 }
-
-export interface McpToolChoice {
-  name: string;
-  title: string;
-  description?: string;
-}
-
-export function discoverModelTools(signal: AbortSignal): Promise<McpToolChoice[]> {
-  return withMcpAppsClient(signal, async (client) => {
-    const discovered: McpToolChoice[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await client.listTools({ cursor }, { signal });
-      for (const tool of page.tools) {
-        const ui = tool._meta?.ui as { visibility?: unknown } | undefined;
-        if (Array.isArray(ui?.visibility) && !ui.visibility.includes("model")) continue;
-        discovered.push({
-          name: tool.name,
-          title: tool.title || tool.name,
-          description: tool.description,
-        });
-      }
-      cursor = page.nextCursor;
-    } while (cursor);
-    return discovered;
-  });
-}

@@ -7,13 +7,14 @@ import {ExtensionPocPage} from "../../../src/chat/demo/extension-poc/ExtensionPo
 import { McpAppCard } from "../../../src/chat/demo/extension-poc/McpAppCard";
 import { MCP_APP_ACTIVITY_TYPE } from "../../../src/chat/demo/mcpAppActivity";
 import { webcrypto } from "node:crypto";
-import { SkillWorkspace, createMemoryAiRepository } from "../../../src/features/ai-config";
+import * as workspaceApi from "../../../src/features/workspaceApi";
+import { mockCatalog } from "../../features/plugin-command/workspaceFixture";
 import { StrictMode } from "react";
 import * as pocRuntime from "../../../src/chat/demo/extension-poc/extensionPocRuntime";
-import { chatData, createMockChatData as createMemoryChatSessionRepository } from "../../../src/chat/demo/extension-poc/chatHistory";
+import { chatData } from "../../../src/chat/demo/extension-poc/chatHistory";
+import { createMockChatData as createMemoryChatSessionRepository } from "./chatHistoryFixture";
 import * as config from "../../../src/features/plugin-command/settings/pluginWorkspace";
 type ChatSessionRepository = ReturnType<typeof createMemoryChatSessionRepository>;
-let skillRepository: ReturnType<typeof createMemoryAiRepository>;
 function useChatData(data: ChatSessionRepository) {
   for (const key of Object.keys(data) as (keyof ChatSessionRepository)[]) {
     vi.spyOn(chatData, key).mockImplementation(data[key] as never);
@@ -25,9 +26,8 @@ beforeEach(() => {
   vi.stubGlobal("crypto", webcrypto);
   window.localStorage.clear();
   useChatData(createMemoryChatSessionRepository());
-  skillRepository = createMemoryAiRepository();
-  const skills = new SkillWorkspace(skillRepository);
-  vi.spyOn(config, "getPluginWorkspace").mockReturnValue(new config.PluginWorkspace(skills, window.localStorage));
+  mockCatalog();
+  vi.spyOn(config, "getPluginWorkspace").mockReturnValue(new config.PluginWorkspace());
   // jsdom has no layout measurements; Tiptap asynchronously scrolls selections.
   const createRange = document.createRange.bind(document);
   vi.spyOn(document, "createRange").mockImplementation(() => {
@@ -40,9 +40,8 @@ beforeEach(() => {
 async function renderPage(chatRepository?: ChatSessionRepository) {
   if (chatRepository) useChatData(chatRepository);
   render(<ExtensionPocLayout />);
-  await config.getPluginWorkspace().skills.start();
+  await config.getPluginWorkspace().start();
   await screen.findByRole("heading", { name: "发布风险讨论" });
-  return skillRepository;
 }
 
 function openChatSettings() {
@@ -59,21 +58,11 @@ afterEach(() => {
 });
 
 describe("ExtensionPocPage", () => {
-  it("lists model-visible MCP tools across pages and inserts the selected tool into the draft", async () => {
-    vi.spyOn(Client.prototype, "connect").mockResolvedValue(undefined);
-    vi.spyOn(Client.prototype, "close").mockResolvedValue(undefined);
-    const list = vi.spyOn(Client.prototype, "listTools")
-      .mockResolvedValueOnce({
-        tools: [
-          { name: "get_server_time", title: "Server Clock", inputSchema: { type: "object" } },
-          { name: "app_only", inputSchema: { type: "object" }, _meta: { ui: { visibility: ["app"] } } },
-        ],
-        nextCursor: "page-two",
-      })
-      .mockResolvedValueOnce({
-        tools: [{ name: "show_quote_calculator", title: "Quote Calculator", inputSchema: { type: "object" } }],
-      });
+  it("discovers MCP tools on demand and sends a structured tool reference", async () => {
+    vi.stubGlobal("fetch", FakeSse.fetch((stream) => { stream.message({ event: "completed" }); stream.end(); }));
     await renderPage();
+    const list = vi.mocked(workspaceApi.workspaceRequest);
+    list.mockClear();
     expect(list).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
     expect(list).not.toHaveBeenCalled();
@@ -81,10 +70,22 @@ describe("ExtensionPocPage", () => {
     const quote = await screen.findByRole("button", { name: /Quote Calculator/ });
     expect(screen.getByRole("button", { name: /Server Clock/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "app_only" })).toBeNull();
-    expect(list).toHaveBeenLastCalledWith({ cursor: "page-two" }, expect.anything());
+    expect(list).toHaveBeenLastCalledWith("/mcp/workspace-tools/tools?revision=1", "GET", undefined, expect.anything());
     fireEvent.click(quote);
-    expect(screen.getByLabelText(/消息输入/).textContent).toContain("请调用 show_quote_calculator");
+    const editor = screen.getByLabelText(/消息输入/);
+    expect(editor.textContent).toContain("Quote Calculator");
     expect(FakeSse.requests).toHaveLength(0);
+    const question = document.createTextNode(" 计算报价");
+    editor.querySelector("[data-command-ref]")!.after(question);
+    window.getSelection()?.collapse(question, question.length);
+    fireEvent.input(editor);
+    await waitFor(() => expect(editor.textContent).toContain("计算报价"));
+    fireEvent.click(screen.getByRole("button", { name: "发送 ↑" }));
+    await waitFor(() => expect(FakeSse.requests).toHaveLength(2));
+    expect(FakeSse.requests[0]?.input).toMatchObject({ parts: [
+      { kind: "intent", pluginId: "services", revision: 2, commandId: "choose", args: { toolName: "show_quote_calculator" } },
+      { kind: "text", text: " 计算报价" },
+    ] });
   });
 
   it("switches all three views over the same live workflow and folds Think when a tool arrives", async () => {
@@ -333,24 +334,25 @@ describe("ExtensionPocPage", () => {
     expect(FakeSse.requests).toHaveLength(2);
   });
 
-  it("publishes multiple commands, searches without replacing the editor and refreshes the current chat", async () => {
+  it("publishes commands by category and refreshes the current chat", async () => {
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "插件管理" }));
     fireEvent.click(screen.getByRole("button", { name: /新建插件/ }));
     fireEvent.change(screen.getByLabelText("插件名称"), { target: { value: "我的组合" } });
-    fireEvent.click(screen.getByRole("button", { name: "添加资源" }));
+    fireEvent.click(screen.getByRole("button", { name: /添加 风险检查/ }));
+    fireEvent.click(screen.getByText("风险检查"));
     fireEvent.change(screen.getByLabelText("命令名称"), { target: { value: "合规检查" } });
     fireEvent.change(screen.getByLabelText("搜索别名"), { target: { value: "review, audit" } });
-    fireEvent.change(screen.getByLabelText("选择资源"), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "添加资源" }));
-    fireEvent.click(screen.getByRole("button", { name: "发布插件" }));
-    expect(screen.getByRole("status").textContent).toMatch(/已发布.*v1/);
-    expect(window.localStorage.getItem("chat-runtime.plugin-command.v1")).toContain("合规检查");
-    const directory = screen.getByRole("complementary", { name: "插件 目录" });
+    fireEvent.click(screen.getByRole("button", { name: "其他" }));
+    fireEvent.click(screen.getByRole("button", { name: /添加 基金目录/ }));
+    fireEvent.click(screen.getByRole("button", { name: "发布" }));
+    expect(await screen.findByText(/已发布.*v1/)).toBeTruthy();
+    expect(window.localStorage.getItem("chat-runtime.plugin-command.v1")).toBeNull();
+    const directory = screen.getByRole("region", { name: "插件管理页面" });
     fireEvent.change(screen.getByRole("searchbox", { name: "搜索插件" }), { target: { value: "合规检查" } });
     expect(within(directory).getByRole("button", { name: "我的组合" })).toBeTruthy();
     expect(within(directory).queryByRole("button", { name: "投研助手" })).toBeNull();
-    expect((screen.getByLabelText("插件名称") as HTMLInputElement).value).toBe("我的组合");
+    expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
     fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
     expect(screen.getByRole("option", { name: /合规检查 我的组合/ })).toBeTruthy();
@@ -358,8 +360,8 @@ describe("ExtensionPocPage", () => {
     fireEvent.click(screen.getByRole("option", { name: /合规检查 我的组合/ }));
     expect(screen.getByText("合规检查")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "插件管理" }));
-    fireEvent.click(screen.getByRole("button", { name: "我的组合" }));
-    fireEvent.click(screen.getByRole("button", { name: "停用" }));
+    fireEvent.click(screen.getByRole("button", { name: "停用 我的组合" }));
+    await screen.findByRole("button", { name: "启用 我的组合" });
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
     fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
     expect(screen.queryByRole("option", { name: /合规检查/ })).toBeNull();
@@ -371,9 +373,9 @@ describe("ExtensionPocPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "插件管理" }));
     fireEvent.click(screen.getByRole("button", { name: /新建插件/ }));
     fireEvent.change(screen.getByLabelText("插件名称"), { target: { value: "未保存的插件" } });
-    expect(screen.getByText("未发布的修改")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "新建插件" })).toBeTruthy();
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    for (const name of ["投研助手", "发布风险讨论", "新建对话"]) fireEvent.click(screen.getByRole("button", { name }));
+    for (const name of ["关闭", "发布风险讨论", "新建对话"]) fireEvent.click(screen.getByRole("button", { name }));
     expect((screen.getByLabelText("插件名称") as HTMLInputElement).value).toBe("未保存的插件");
     expect(within(screen.getByRole("region", { name: "聊天历史" })).queryByRole("button", { name: "新对话" })).toBeNull();
     expect(confirm).toHaveBeenCalledTimes(3);
@@ -418,29 +420,30 @@ describe("ExtensionPocPage", () => {
     expect(FakeSse.requests).toHaveLength(0);
   });
 
-  it("publishes an empty-body Skill without leaving a content preview open", async () => {
+  it("keeps an incomplete Skill editable and activates it immediately after publication", async () => {
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "插件管理" }));
     fireEvent.click(screen.getByRole("button", { name: "Skill 资源库" }));
-    await waitFor(() => expect((screen.getByRole("button", { name: "+ Skill" }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByRole("button", { name: "+ Skill" }));
-    fireEvent.change(screen.getByLabelText("Skill 展示名称"), { target: { value: "空技能" } });
-    fireEvent.change(screen.getByLabelText("Skill 标准 name"), { target: { value: "empty-skill" } });
-    fireEvent.change(screen.getByLabelText("Skill 工作流指令"), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "校验并发布" }));
-    await screen.findByText(/已发布 v1；/);
+    fireEvent.click(screen.getByRole("button", { name: "新建 Skill" }));
+    fireEvent.change(screen.getByLabelText("Skill 名称"), { target: { value: "检查清单" } });
+    fireEvent.change(screen.getByLabelText("描述"), { target: { value: "列出问题" } });
+    fireEvent.click(screen.getByRole("button", { name: "发布" }));
+    await screen.findByText(/请填写 Skill 的工作流指令/);
+    fireEvent.change(screen.getByLabelText("Skill 工作流指令"), { target: { value: "请列出问题。" } });
+    fireEvent.click(screen.getByRole("button", { name: "发布" }));
+    await screen.findByText(/已发布.*v1/);
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
     fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
-    fireEvent.click(screen.getByRole("option", { name: /空技能/ }));
-    expect(screen.getByLabelText(/消息输入框/).textContent).toContain("空技能");
-    await waitFor(() => expect(screen.queryByRole("region", { name: "空技能 内容" })).toBeNull());
+    fireEvent.click(screen.getByRole("option", { name: /检查清单/ }));
+    expect(screen.getByLabelText(/消息输入框/).textContent).toContain("检查清单");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("keeps navigation fixed while feature pages replace the right-hand chat view", async () => {
     await renderPage();
     const navigation = screen.getByRole("complementary", { name: "工作台导航" });
     fireEvent.click(within(navigation).getByRole("button", { name: "插件管理" }));
-    expect(screen.getByRole("heading", { name: "插件" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "插件管理" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /全部工具/ })).toBeNull();
     expect(screen.getByRole("region", { name: "聊天历史" })).toBeTruthy();
     expect(within(navigation).queryByRole("button", { name: /自定义/ })).toBeNull();
@@ -532,16 +535,20 @@ describe("ExtensionPocPage", () => {
   it("loads Skill content under StrictMode and keeps unsaved edits across feature navigation", async () => {
     const createRuntime = vi.spyOn(pocRuntime, "createExtensionPocRuntime");
     render(<StrictMode><ExtensionPocLayout /></StrictMode>);
-    await config.getPluginWorkspace().skills.start();
+    await config.getPluginWorkspace().start();
     await screen.findByRole("heading", { name: "发布风险讨论" });
     fireEvent.click(screen.getByRole("button", { name: "插件管理" }));
     fireEvent.click(screen.getByRole("button", { name: "Skill 资源库" }));
-    await waitFor(() => expect((screen.getByLabelText("Skill 展示名称") as HTMLInputElement).value).toBe("发布风险检查"));
-    fireEvent.change(screen.getByLabelText("Skill 展示名称"), { target: { value: "未保存的名称" } });
-    fireEvent.click(screen.getByRole("button", { name: "插件" }));
+    fireEvent.click(screen.getByRole("button", { name: "发布风险检查" }));
+    await screen.findByRole("heading", { name: "风险清单" });
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    fireEvent.click(screen.getByRole("button", { name: "新建 Skill" }));
+    fireEvent.change(screen.getByLabelText("Skill 名称"), { target: { value: "未保存的名称" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+    fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
     fireEvent.click(screen.getByRole("button", { name: "插件管理" }));
-    fireEvent.click(screen.getByRole("button", { name: "Skill 资源库" }));
-    expect((screen.getByLabelText("Skill 展示名称") as HTMLInputElement).value).toBe("未保存的名称");
+    fireEvent.click(screen.getByRole("button", { name: "未保存的名称" }));
+    expect((screen.getByLabelText("Skill 名称") as HTMLInputElement).value).toBe("未保存的名称");
     expect(createRuntime.mock.results.at(-1)?.value.runtime.getSnapshot().status).not.toBe("closed");
   });
 

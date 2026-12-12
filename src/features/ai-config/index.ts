@@ -6,3 +6,4 @@ export * from "./controllers/definitionService";
 export * from "./controllers/skillWorkspace";
 export * from "./adapters/skillDocument";
 export * from "./adapters/skillPackage";
+export * from "./controllers/skillEditorModel";

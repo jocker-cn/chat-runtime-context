@@ -36,7 +36,7 @@ export function ExtensionPocSidebar({activeSessionId, settings, onSelectSession,
                 )}
             />
             <footer className={styles.sidebarFooter}>
-                <small>会话保留在当前页面，刷新后重置。</small>
+                <small>聊天记录由工作区保存。</small>
             </footer>
         </aside>
     );

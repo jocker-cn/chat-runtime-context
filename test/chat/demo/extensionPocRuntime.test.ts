@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addAssistantErrorMessage } from "../../../src/core";
 import { FakeSse } from "./backendSseMock";
 import { createExtensionPocRuntime, type ExtensionPocRuntimeController } from "../../../src/chat/demo/extension-poc/extensionPocRuntime";
-import {createInitialChatHistory} from "../../../src/chat/demo/extension-poc/chatHistory";
+import {createInitialChatHistory} from "./chatHistoryFixture";
 
 const controllers: ExtensionPocRuntimeController[] = [];
 beforeEach(() => vi.stubGlobal("fetch", FakeSse.fetch()));
