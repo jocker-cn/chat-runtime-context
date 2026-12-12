@@ -1,4 +1,4 @@
-import {useEffect, useState} from "react";
+import {useEffect, useState, type ReactNode} from "react";
 import {chatData, type PocChatSession} from "./chatHistory";
 import styles from "./ExtensionPocPage.module.css";
 
@@ -15,15 +15,26 @@ export function ExtensionPocSidebar({activeSessionId, settings, onSelectSession,
                 <span className={styles.overline}>AI WORKSPACE</span>
                 <h1>你的工作台</h1>
             </div>
-            <nav className={styles.featureNav} aria-label="功能选择">
-                <h2>功能</h2>
-                <button type="button" aria-current={settings ? "page" : undefined} onClick={onOpenSettings}>
-                    <span className={styles.featureIcon} aria-hidden="true">P</span>
-                    插件管理
-                </button>
-            </nav>
-            <ChatSessionList activeSessionId={activeSessionId} settings={settings}
-                             onSelect={onSelectSession} canNavigate={canNavigate}/>
+            <ChatSessionList
+                activeSessionId={activeSessionId}
+                settings={settings}
+                onSelect={onSelectSession}
+                canNavigate={canNavigate}
+                featureNav={(
+                    <nav className={styles.featureNav} aria-label="功能选择">
+                        <h2>功能</h2>
+                        <button type="button" aria-current={settings ? "page" : undefined} onClick={onOpenSettings}>
+                            <span className={styles.featureIcon} aria-hidden="true">
+                                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
+                                     strokeLinecap="round" strokeLinejoin="round">
+                                    <path d="M6 2.5v3M10 2.5v3M4.2 5.5h7.6v2a3.8 3.8 0 0 1-7.6 0v-2ZM8 11.3v2.2"/>
+                                </svg>
+                            </span>
+                            插件管理
+                        </button>
+                    </nav>
+                )}
+            />
             <footer className={styles.sidebarFooter}>
                 <small>会话保留在当前页面，刷新后重置。</small>
             </footer>
@@ -32,11 +43,12 @@ export function ExtensionPocSidebar({activeSessionId, settings, onSelectSession,
 }
 
 /** Owns session directory data; it never creates or caches a chat Runtime. */
-function ChatSessionList({activeSessionId, settings, onSelect, canNavigate}: {
+function ChatSessionList({activeSessionId, settings, onSelect, canNavigate, featureNav}: {
     activeSessionId?: string;
     settings: boolean;
     onSelect(id: string): void;
     canNavigate(): boolean;
+    featureNav?: ReactNode;
 }) {
     const [sessions, setSessions] = useState<PocChatSession[]>([]);
     const [error, setError] = useState("");
@@ -70,8 +82,16 @@ function ChatSessionList({activeSessionId, settings, onSelect, canNavigate}: {
     return (
         <>
             <button className={styles.newChatButton} type="button" onClick={() => { void newChat(); }}>
-                <span aria-hidden="true">＋</span> 新建对话
+                <span className={styles.featureIcon} aria-hidden="true">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
+                         strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M7.3 2.7H4.2A1.7 1.7 0 0 0 2.5 4.4v7.4a1.7 1.7 0 0 0 1.7 1.7h7.4a1.7 1.7 0 0 0 1.7-1.7V8.7"/>
+                        <path d="M11.6 2.2a1.3 1.3 0 0 1 1.9 1.9L8.3 9.3l-2.4.5.5-2.4 5.2-5.2Z"/>
+                    </svg>
+                </span>
+                新建对话
             </button>
+            {featureNav}
             <section className={styles.historySection} aria-label="聊天历史">
                 <h2>聊天历史</h2>
                 {error && <p role="alert" className={styles.formError}>{error}</p>}

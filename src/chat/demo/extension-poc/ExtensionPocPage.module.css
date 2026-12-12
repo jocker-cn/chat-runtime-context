@@ -1,6 +1,6 @@
 .page {
   display: grid;
-  grid-template-columns: clamp(240px, 25vw, 380px) minmax(0, 1fr);
+  grid-template-columns: clamp(232px, 20vw, 276px) minmax(0, 1fr);
   height: 100dvh;
   overflow: hidden;
   background: var(--ui-bg);
@@ -11,20 +11,26 @@
 
 .sidebar {
   min-width: 0;
-  background: var(--ui-surface);
-}
-
-.sidebar {
   border-right: 1px solid var(--ui-border);
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  padding: var(--ui-space-5) var(--ui-space-4);
+  padding: var(--ui-space-4) var(--ui-space-3);
   background: var(--ui-sidebar);
 }
 
-.sidebarHeader h1,
+.sidebarHeader {
+  padding: var(--ui-space-1) var(--ui-space-3) var(--ui-space-4);
+}
+
+.sidebarHeader h1 {
+  font-size: var(--ui-text-title);
+  font-weight: var(--ui-weight-semibold);
+  line-height: var(--ui-leading-tight);
+  margin: 0;
+}
+
 .chatHeader h2 {
   font-size: var(--ui-text-lg);
   margin: var(--ui-space-2) 0 var(--ui-space-1);
@@ -38,74 +44,74 @@
 }
 
 .overline {
-  color: var(--ui-primary);
-  font-size: var(--ui-text-xxs);
-  font-weight: var(--ui-weight-bold);
-  letter-spacing: .1em;
+  display: none;
 }
 
 .featureNav {
   display: grid;
   flex: 0 0 auto;
-  gap: var(--ui-space-1);
-  margin: var(--ui-space-4) 0 var(--ui-space-6);
+  gap: var(--ui-space-0-5);
+  margin: var(--ui-space-0-5) 0 0;
+}
+
+.featureNav h2 {
+  display: none;
 }
 
 .featureNav button,
 .newChatButton,
 .historyItem {
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--ui-radius-lg);
   background: transparent;
   color: var(--ui-text-secondary);
   cursor: pointer;
   font: inherit;
-  font-size: var(--ui-text-md);
-  padding: var(--ui-space-3) var(--ui-space-3);
+  font-size: var(--ui-text-base);
+  font-weight: var(--ui-weight-regular);
+  line-height: var(--ui-leading-tight);
+  min-height: 36px;
+  padding: var(--ui-space-2) var(--ui-space-3);
   text-align: left;
-}
-
-.featureNav button,
-.newChatButton,
-.historyItem {
-  border-color: transparent;
+  width: 100%;
 }
 
 .featureNav button,
 .newChatButton {
   align-items: center;
   display: flex;
+  flex: 0 0 auto;
   gap: var(--ui-space-3);
-}
-
-.newChatButton {
-  font-weight: var(--ui-weight-bold);
-  margin-top: var(--ui-space-5);
-}
-
-.newChatButton > span {
-  font-size: var(--ui-text-lg);
 }
 
 .featureIcon {
   align-items: center;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
-  color: var(--ui-primary);
-  display: flex;
-  font-size: var(--ui-text-xxs);
-  height: 24px;
+  color: currentColor;
+  display: inline-flex;
+  flex: 0 0 18px;
+  height: 18px;
   justify-content: center;
-  width: 24px;
+  width: 18px;
+}
+
+.featureIcon svg {
+  height: 18px;
+  width: 18px;
 }
 
 .featureNav button:hover,
-.featureNav button[aria-current="page"],
 .historyItem:hover,
-.historyItem[aria-current="page"],
 .newChatButton:hover {
-  border-color: var(--ui-border-strong);
+  background: var(--ui-hover);
+  color: var(--ui-text);
+}
+
+.featureNav button[aria-current="page"],
+.historyItem[aria-current="page"] {
   background: var(--ui-selected);
+  color: var(--ui-text);
+  font-weight: var(--ui-weight-medium);
 }
 
 .historySection {
@@ -113,48 +119,59 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  margin-top: var(--ui-space-5);
 }
 
-.historySection h2,
-.featureNav h2 {
-  color: var(--ui-text-muted);
-  font-size: var(--ui-text-xs);
-  letter-spacing: .08em;
+.historySection h2 {
+  color: var(--ui-text-placeholder);
+  font-size: var(--ui-text-md);
+  font-weight: var(--ui-weight-regular);
   margin: 0 0 var(--ui-space-2);
-  text-transform: uppercase;
   padding: 0 var(--ui-space-3);
 }
 
 .historyList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-0-5);
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-color: var(--ui-border) transparent;
   scrollbar-width: thin;
 }
 
+.historyList::-webkit-scrollbar { width: 6px; }
+.historyList::-webkit-scrollbar-track { background: transparent; margin-block: var(--ui-space-1); }
+.historyList::-webkit-scrollbar-thumb { background: var(--ui-border); border-radius: var(--ui-radius-pill); }
+.historyList::-webkit-scrollbar-button { display: none; }
+
 .historyItem {
-  display: block;
-  margin: var(--ui-space-1) 0;
-  width: 100%;
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  margin: 0;
 }
 
 .historyItem span {
   display: block;
+  mask-image: linear-gradient(to right, black calc(100% - var(--ui-space-4)), transparent);
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  width: 100%;
 }
 
 .sidebarFooter {
   display: grid;
   flex: 0 0 auto;
   gap: var(--ui-space-2);
-  margin-top: var(--ui-space-4);
+  margin-top: var(--ui-space-3);
 }
 
 .sidebarFooter small {
   color: var(--ui-text-placeholder);
-  font-size: var(--ui-text-xxs);
+  font-size: var(--ui-text-xs);
+  line-height: var(--ui-leading-base);
   padding: 0 var(--ui-space-3);
 }
 
