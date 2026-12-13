@@ -13,6 +13,7 @@ import {
   type SubmissionQueue,
 } from "../../../core";
 import { createAgent } from "../adapters/createAgent";
+import { createChartTranscript } from "./workbench/chartTranscript";
 import type { DemoMessage } from "../demoMessage";
 import { createResponseTraceStore, type ResponseTraceStore } from "../../../features/ai-response-trace";
 import { createAgUiResponseTraceObserver, type ResponseTraceMessageRef } from "../../../plugins/ag-ui-response-trace";
@@ -39,6 +40,8 @@ export interface ExtensionPocRuntimeController {
   queue: SubmissionQueue<ChatSubmission>;
   scheduler: QueueScheduler<ChatSubmission>;
   responseTraces: ResponseTraceStore;
+  readText(message: DemoMessage): string;
+  readHistory(): DemoMessage[];
   resolveResponseTrace(message: ResponseTraceMessageRef): string | undefined;
   /** Changes sources for subsequent dispatches, without cancelling an active run. */
   setSecondaryAgentEnabled(enabled: boolean): void;
@@ -54,6 +57,8 @@ export function createExtensionPocRuntime({
 }: ExtensionPocRuntimeOptions = {}): ExtensionPocRuntimeController {
   let secondaryAgentEnabled = true;
   let disposed = false;
+  const transcript = createChartTranscript();
+  const initial = history.map(transcript.compact);
   const responseTraces = createResponseTraceStore();
   const traceObserver = createAgUiResponseTraceObserver(responseTraces);
   const sources = ["agent-a", "agent-b"].map((branchId, index) => {
@@ -66,12 +71,13 @@ export function createExtensionPocRuntime({
         description: label,
         threadId: `${threadId}:${branchId}`,
         // Both renderers start from the visible transcript. The server keeps model context per branch.
-        initialMessages: structuredClone([...history]),
+        initialMessages: structuredClone(initial),
         handleRunErrors: true,
         showWorkflow: true,
         transport: { serializeRun: serializeChatStreamRun },
       },
     });
+    agent.use(transcript.middleware);
     traceObserver.observe(agent, branchId);
     const source = new AgUiAgentSource<ChatInput>({ id: branchId, label, agent });
     return { branchId, label, metadata: { agent, liveMessageReader: source.messageReader }, source };
@@ -80,7 +86,7 @@ export function createExtensionPocRuntime({
     threadId,
     createInputMessage: (input, turnId) => ({ id: `${turnId}:input`, role: "user", content: typeof input === "string" ? input : input.text }),
     sources,
-    historyTurns: createMainBranchHistoryTurns({ messages: history, sourceBranchId: "agent-a" }),
+    historyTurns: createMainBranchHistoryTurns({ messages: initial, sourceBranchId: "agent-a" }),
   });
   const queue = createSubmissionQueue<ChatSubmission>();
   const target = createChatRuntimeQueueTarget<ChatSubmission, ChatInput>({
@@ -117,6 +123,8 @@ export function createExtensionPocRuntime({
     queue,
     scheduler,
     responseTraces,
+    readText: transcript.readText,
+    readHistory: () => readChatHistory(runtime).map(transcript.restore),
     resolveResponseTrace: traceObserver.resolveMessage,
     setSecondaryAgentEnabled: (enabled) => { secondaryAgentEnabled = enabled; },
     submitBranchError: async (branchId, error) => {
@@ -136,12 +144,13 @@ export function createExtensionPocRuntime({
       await runtime.dispose();
       traceObserver.dispose();
       responseTraces.dispose();
+      transcript.dispose();
     },
   };
 }
 
 /** Persist the first Agent's transcript, matching the normal history loading path. */
-export function readChatHistory(runtime: CompareChatRuntime<ChatInput, DemoMessage>): DemoMessage[] {
+function readChatHistory(runtime: CompareChatRuntime<ChatInput, DemoMessage>): DemoMessage[] {
   const snapshot = runtime.getSnapshot();
   return snapshot.turnIds.flatMap((id) => {
     const turn = snapshot.turnsById[id]!;

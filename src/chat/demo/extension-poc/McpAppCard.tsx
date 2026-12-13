@@ -1,6 +1,6 @@
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { McpUiToolResultNotificationSchema } from "@modelcontextprotocol/ext-apps";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import type { DemoMessage } from "../demoMessage";
 import { withMcpAppsClient } from "../../../features/plugin-command/plugins/mcpAppsClient";
@@ -13,6 +13,18 @@ import styles from "./ExtensionPocPage.module.css";
 const recordPickerUri = "ui://record-picker/index.html";
 const analyticsDashboardUri = "ui://analytics-dashboard/index.html";
 
+// The embedded dashboard expects the server's analyticsDataset. A partial snapshot
+// would crash its chart before the iframe could report a useful error.
+const dashboardLabel = z.string().trim().min(1).max(40);
+const orderGroup = z.object({ name: dashboardLabel, orders: z.number().int().nonnegative() });
+const dashboardOutput = z.strictObject({
+  dataset: z.object({
+    trend: z.array(z.object({ period: dashboardLabel, revenue: z.number().nonnegative() })).min(2).max(24),
+    regions: z.array(orderGroup).min(1).max(12),
+    channels: z.array(orderGroup).min(1).max(8),
+  }).optional(),
+});
+
 const selectionParams = z.object({
   appId: z.literal("record-picker"),
   selectedRecords: z.array(z.object({
@@ -23,12 +35,22 @@ const selectionParams = z.object({
   })),
 });
 
-export function McpAppCard({ message }: { message: DemoMessage }) {
+export function McpAppCard({ message, onOpenDashboard }: {
+  message: DemoMessage;
+  onOpenDashboard?: (payload: McpAppPayload) => void;
+}) {
   const [selectedCount, setSelectedCount] = useState<number>();
   const payload = useMemo(() => readMcpAppPayload(message.content), [message.content]);
   if (!payload) return null;
 
   if (payload.resourceUri === analyticsDashboardUri) {
+    if (onOpenDashboard) return (
+      <article className="message-card" aria-label="经营分析看板消息" data-message-id={message.id} tabIndex={0}>
+        <button className={styles.mcpOpenButton} type="button" onClick={() => onOpenDashboard(payload)}>
+          在工作台查看经营看板
+        </button>
+      </article>
+    );
     return <AnalyticsDashboardCard payload={payload} />;
   }
 
@@ -86,7 +108,15 @@ function AnalyticsDashboardCard({ payload }: { payload: McpAppPayload }) {
   );
 }
 
-function McpAppFrame({ payload, title, onSelectionCount }: {
+/** The workbench offers only a read-only, already computed dashboard result. */
+export function DashboardPreview({ payload, onFailure }: { payload: McpAppPayload; onFailure(error: Error): void }) {
+  if (payload.resourceUri !== analyticsDashboardUri) throw new Error("不支持该看板资源。");
+  return <McpAppFrame title="经营分析看板" payload={payload} onFailure={onFailure} readOnly/>;
+}
+
+function McpAppFrame({ payload, title, onSelectionCount, readOnly, onFailure }: {
+  readOnly?: boolean;
+  onFailure?(error: Error): void;
   payload: McpAppPayload;
   title: string;
   onSelectionCount?: (count: number) => void;
@@ -94,6 +124,7 @@ function McpAppFrame({ payload, title, onSelectionCount }: {
   const iframe = useRef<HTMLIFrameElement>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [height, setHeight] = useState(420);
+  const reportFailure = useEffectEvent((message = "看板加载失败，请检查 MCP 服务。") => onFailure?.(new Error(message)));
 
   useEffect(() => {
     const frame = iframe.current;
@@ -101,23 +132,28 @@ function McpAppFrame({ payload, title, onSelectionCount }: {
     if (!frame || !frameWindow) return;
 
     const result = McpUiToolResultNotificationSchema.shape.params.safeParse(payload.result);
-    if (!result.success) {
+    if (!result.success || (readOnly && (result.data.isError || !dashboardOutput.safeParse(result.data.structuredContent).success))) {
       setState("error");
+      reportFailure("看板数据不完整，请检查工具返回的收入趋势、区域和渠道数据。");
       return;
     }
 
     const controller = new AbortController();
-    const bridge = new AppBridge(null, { name: "Chat Runtime", version: "0.1.0" }, {
-      serverTools: {},
-      serverResources: {},
-    });
-    bridge.oncalltool = (params, { mcpReq }) => withMcpAppsClient(controller.signal, (client) =>
-      client.callTool(params, { signal: mcpReq.signal }));
-    bridge.onreadresource = (params, { mcpReq }) => withMcpAppsClient(controller.signal, (client) =>
-      client.readResource(params, { signal: mcpReq.signal }));
+    const bridge = new AppBridge(null, { name: "Chat Runtime", version: "0.1.0" },
+      readOnly ? {} : { serverTools: {}, serverResources: {} });
+    if (!readOnly) {
+      bridge.oncalltool = (params, { mcpReq }) => withMcpAppsClient(controller.signal, (client) =>
+        client.callTool(params, { signal: mcpReq.signal }));
+      bridge.onreadresource = (params, { mcpReq }) => withMcpAppsClient(controller.signal, (client) =>
+        client.readResource(params, { signal: mcpReq.signal }));
+    }
     const fail = () => {
-      if (!controller.signal.aborted) setState("error");
+      if (!controller.signal.aborted) {
+        setState("error");
+        reportFailure();
+      }
     };
+    const timeout = readOnly ? setTimeout(fail, 15000) : undefined;
 
     if (onSelectionCount) {
       bridge.setNotificationHandler(
@@ -133,25 +169,28 @@ function McpAppFrame({ payload, title, onSelectionCount }: {
     };
 
     bridge.oninitialized = () => {
+      if (controller.signal.aborted) return;
       void bridge.sendToolInput({ arguments: payload.toolInput })
-        .then(() => bridge.sendToolResult(result.data))
-        .then(() => { if (!controller.signal.aborted) setState("ready"); })
+        .then(() => { if (!controller.signal.aborted) return bridge.sendToolResult(result.data); })
+        .then(() => { clearTimeout(timeout); if (!controller.signal.aborted) setState("ready"); })
         .catch(fail);
     };
 
     void readAppHtml(payload.resourceUri, controller.signal)
       .then(async (html) => {
         if (controller.signal.aborted) return;
+        if (readOnly && html.length > 4_000_000) throw new Error("看板资源过大。");
         await bridge.connect(new PostMessageTransport(frameWindow, frameWindow));
         if (!controller.signal.aborted) frame.srcdoc = sandboxDocument(html);
       })
       .catch(fail);
 
     return () => {
+      clearTimeout(timeout);
       controller.abort();
       void bridge.close().catch(() => {});
     };
-  }, [payload, onSelectionCount]);
+  }, [payload, onSelectionCount, readOnly]);
 
   return (
     <>

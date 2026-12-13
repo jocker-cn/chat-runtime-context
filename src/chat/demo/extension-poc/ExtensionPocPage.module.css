@@ -210,6 +210,9 @@
 
 .chatHeader h2 {
   margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chatSettings {
@@ -563,6 +566,7 @@
 .page :global(.api-request-result),
 .page :global(.message-card-tool) { background: var(--ui-code-bg); color: var(--ui-code-text); }
 .page :global(.markdown-message pre code) { background: transparent; }
+.page :global(.markdown-message table) { min-width: 0; }
 .page :global(.markdown-message th),
 .page :global(.markdown-message td),
 .page :global(.api-request-action) { border-color: var(--ui-border); }

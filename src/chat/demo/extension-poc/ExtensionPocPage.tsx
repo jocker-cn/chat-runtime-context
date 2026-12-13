@@ -6,14 +6,16 @@ import {
 } from "../../../core";
 import {demoRenderer, type DemoChatExtensions} from "../demoRenderer";
 import {getDemoMessageText, type DemoMessage} from "../demoMessage";
-import {createExtensionPocRuntime, readChatHistory, type ChatSubmission} from "./extensionPocRuntime";
+import {createExtensionPocRuntime, type ChatSubmission} from "./extensionPocRuntime";
 import {chatData} from "./chatHistory";
 import {
-    CommandComposer, compactMode, getPluginWorkspace, toCommandRequest, usePluginCatalog, type ComposerApi,
+    CommandComposer, CommandMessageContent, compactMode, getPluginWorkspace, stockCommands,
+    toCommandRequest, usePluginCatalog, type ComposerApi,
 } from "../../../features/plugin-command";
 import styles from "./ExtensionPocPage.module.css";
 import {PendoChatSidecar} from "./analytics/sidecars";
 import {workflowModeExtension, type WorkflowMode} from "./WorkflowStatusCard";
+import {useChatWorkbench} from "./workbench/chatWorkbench";
 import {ResponsiveSidePanel} from "./ResponsiveSidePanel";
 
 const workflowModes = [
@@ -58,7 +60,7 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
         let active = true;
         const save = () => {
             if (!history) return;
-            const messages = readChatHistory(controller.runtime);
+            const messages = controller.readHistory();
             const next = JSON.stringify(messages);
             if (next === last) return;
             last = next;
@@ -82,38 +84,50 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
     }, [controller, history, sessionId]);
 
     const [compact, setCompact] = useState(false);
-    const internal = useMemo(() => [compactMode(setCompact)], []);
+    const internal = useMemo(() => [compactMode(setCompact), stockCommands], []);
     const catalog = usePluginCatalog(getPluginWorkspace(), internal);
     const composer = useRef<ComposerApi>(null);
     const [secondaryEnabled, setSecondaryEnabled] = useState(true);
     const [reference, setReference] = useState<{ id: string; text: string }>();
     const [formError, setFormError] = useState("");
     const viewportRef = useRef<HTMLDivElement>(null);
+    const {store: workbench, messages, dock} = useChatWorkbench(controller, composer, viewportRef, setFormError);
     const viewportAdapter = useMemo(() => createSessionViewportAdapter(() => viewportRef.current), []);
-    const navigation = useChatTurnNavigation({
-        runtime: controller.runtime, viewportAdapter, getPreview: getNavigationPreview,
-    });
+    const getPreview = useCallback(({inputMessage, selectedMessages}: {
+        inputMessage: DemoMessage;
+        selectedMessages?: readonly DemoMessage[];
+    }) => {
+        const title = getDemoMessageText(inputMessage);
+        const response = selectedMessages?.find((message) => message.role === "assistant");
+        return {title, body: response ? controller.readText(response) : undefined, ariaLabel: `预览：${title}`};
+    }, [controller]);
+    const navigation = useChatTurnNavigation({runtime: controller.runtime, viewportAdapter, getPreview});
     useEffect(() => {
         controller.setSecondaryAgentEnabled(secondaryEnabled);
     }, [controller, secondaryEnabled]);
     const sessionExtensions = useMemo<DemoChatExtensions>(() => Object.assign(createChatExtensionStore(), {
         allowMessageEditing: true,
+        workbench: messages,
+        readMessageText: controller.readText,
         getWorkflowMode,
         responseTraces: controller.responseTraces,
         resolveResponseTrace: controller.resolveResponseTrace,
         resolveMessageById: (id: string) => findChatMessageById(controller.runtime, id),
+        renderUserContent: (message: DemoMessage) => (
+            <CommandMessageContent draft={message.commandDraft} text={getDemoMessageText(message)}/>
+        ),
         editCommandDraft: (message: DemoMessage) => {
             if (!composer.current || !message.commandDraft) return;
             if (composer.current.getDraft().length && !window.confirm("用这条消息替换当前草稿？")) return;
             const original = message.referencedMessageId && findChatMessageById(controller.runtime, message.referencedMessageId);
-            setReference(original ? {id: original.id, text: getDemoMessageText(original)} : undefined);
+            setReference(original ? {id: original.id, text: controller.readText(original)} : undefined);
             composer.current.restoreDraft(message.commandDraft);
         },
-        chatFromHere: (message: DemoMessage) => setReference({id: message.id, text: getDemoMessageText(message)}),
+        chatFromHere: (message: DemoMessage) => setReference({id: message.id, text: controller.readText(message)}),
         navigateToMessage: (id: string) => {
             setFormError(revealReferencedMessage(viewportRef.current, id) ? "" : "原消息已删除或当前分支不可见。");
         },
-    }), [controller]);
+    }), [controller, messages]);
     const readWorkflowMode = () => sessionExtensions.getWorkflowMode?.();
     const workflowMode = useSyncExternalStore(
         useCallback((notify: () => void) => sessionExtensions.subscribe(...workflowModeExtension, notify), [sessionExtensions]),
@@ -142,7 +156,7 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
         <section className={styles.chatColumn} data-compact={compact} aria-label={`聊天：${title}`}>
             <PendoChatSidecar runtime={controller.runtime} queue={controller.queue} secondaryEnabled={secondaryEnabled}/>
             <ResponsiveSidePanel
-                title="聊天设置"
+                title="聊天设置" workbench={workbench} dock={dock}
                 header={<div className={styles.chatHeader}><h2>{title}</h2></div>}
                 panel={(
                     <div className={styles.chatSettings}>
@@ -206,15 +220,6 @@ export function ExtensionPocPage({sessionId}: { sessionId: string }) {
 
 function getWorkflowMode(this: ChatExtensionStore): WorkflowMode {
     return this.get<WorkflowMode>(...workflowModeExtension) ?? "icons";
-}
-
-function getNavigationPreview({inputMessage, selectedMessages}: {
-    inputMessage: DemoMessage;
-    selectedMessages?: readonly DemoMessage[];
-}) {
-    const title = getDemoMessageText(inputMessage);
-    const response = selectedMessages?.find((message) => message.role === "assistant");
-    return {title, body: response ? getDemoMessageText(response) : undefined, ariaLabel: `预览：${title}`};
 }
 
 function createSessionViewportAdapter(getViewport: () => HTMLElement | null): ChatViewportAdapter {

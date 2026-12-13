@@ -1,0 +1,132 @@
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  max-height: max(340px, calc(85dvh - 106px));
+  min-width: 0;
+}
+.picker small { color: var(--ui-text-muted); font-size: var(--ui-text-md); }
+.picker button { padding: var(--ui-space-1) var(--ui-space-3); }
+.picker button:not(:disabled):hover { background: var(--ui-hover); }
+.picker button[aria-pressed=true], .indicator > button[data-active=true] {
+  background: var(--ui-reference);
+  color: var(--ui-reference-text);
+}
+.picker button[aria-pressed=true]:hover { background: var(--ui-reference-hover); }
+.picker footer, .preview > div {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+.picker footer {
+  border-top: 1px solid var(--ui-border);
+  padding-top: var(--ui-space-3);
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.picker footer small { margin-right: auto; }
+.picker footer button {
+  padding: var(--ui-space-2) var(--ui-space-4);
+  border-radius: var(--ui-radius-pill);
+}
+.picker footer .confirm {
+  color: var(--ui-on-primary);
+  background: var(--ui-primary);
+  min-width: 78px;
+}
+.picker footer .confirm:not(:disabled):hover { background: var(--ui-primary); opacity: var(--ui-opacity-hover); }
+
+.preview {
+  width: 100%;
+  min-width: 0;
+  padding: var(--ui-space-3);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  border-radius: var(--ui-radius-lg);
+}
+.preview:focus-within { border-color: var(--ui-focus); }
+.preview textarea {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  resize: none;
+  font: inherit;
+  line-height: var(--ui-leading-relaxed);
+  color: inherit;
+  background: transparent;
+}
+.preview textarea:focus-visible { outline: none; }
+.preview > div { justify-content: space-between; }
+.preview button { font-size: var(--ui-text-md); color: var(--ui-text-secondary); }
+.groups {
+  display: grid;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  align-items: start;
+  padding: 0 var(--ui-space-1) var(--ui-space-2);
+}
+.groups {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--ui-space-4);
+  font-size: var(--ui-text-md);
+}
+.groups h4 {
+  margin: 0 0 var(--ui-space-3);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-text-base);
+  font-weight: var(--ui-weight-semibold);
+}
+.indicator { position: relative; width: fit-content; max-width: 100%; }
+.indicator + .indicator { margin-top: var(--ui-space-2); }
+.indicator > button {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  gap: var(--ui-space-2);
+  border: 1px solid var(--ui-border);
+  padding: var(--ui-space-1) var(--ui-space-2);
+  white-space: nowrap;
+}
+.indicator > button > span { overflow: hidden; text-overflow: ellipsis; }
+.indicator > button::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-bottom: 1px solid currentColor;
+  border-right: 1px solid currentColor;
+  transform: translateY(-1px) rotate(45deg);
+}
+.indicator > button[aria-expanded=true] { background: var(--ui-hover); }
+.indicator > button[aria-expanded=true]::after { transform: translateY(1px) rotate(225deg); }
+.indicator > button[data-active=true] { border-color: var(--ui-reference-border); }
+.options {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + var(--ui-space-1));
+  width: max-content;
+  min-width: 100%;
+  overflow: auto;
+  padding: var(--ui-space-1);
+  border-radius: var(--ui-radius-md);
+  border: 1px solid var(--ui-border);
+  box-shadow: var(--ui-shadow-overlay);
+  background: var(--ui-surface);
+}
+.options[data-up=true] { top: auto; bottom: calc(100% + var(--ui-space-1)); }
+.options button { display: block; text-align: left; width: 100%; padding: var(--ui-space-2); }
+
+.list { height: 560px; }
+@media (max-width: 850px) {
+  .groups { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 570px) {
+  .groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .picker footer button { padding: var(--ui-space-2); }
+  .picker footer { gap: var(--ui-space-1); }
+  .picker footer small { font-size: var(--ui-text-sm); }
+  .picker footer .confirm { min-width: 62px; }
+  .preview textarea { height: 3.6em; }
+}

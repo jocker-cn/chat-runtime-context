@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   createFrameRenderer,
   useChatExtensions,
@@ -12,17 +12,27 @@ import {
   isDemoAiErrorMessage,
   type DemoMessage,
 } from "./demoMessage";
-import { MarkdownMessage } from "./MarkdownMessage";
+import { MarkdownMessage, type MarkdownBlock } from "./MarkdownMessage";
 import { isThinkingActivityMessage } from "./thinkingActivity";
 import { ApiRequestAction } from "./ApiRequestAction";
 import { MessageContentEditor } from "./MessageContentEditor";
-import { MCP_APP_ACTIVITY_TYPE } from "./mcpAppActivity";
+import { MCP_APP_ACTIVITY_TYPE, type McpAppPayload } from "./mcpAppActivity";
 import { McpAppCard } from "./extension-poc/McpAppCard";
 import { WorkflowStatusCard, WorkflowThinkingCard, type WorkflowMode } from "./extension-poc/WorkflowStatusCard";
 import { isWorkflowActivity } from "./workflowActivity";
 import { ResponseTraceDialog, useResponseTrace, type ResponseTraceStore } from "../../features/ai-response-trace";
 
+export interface ReplySource { branchId: string; messageId: string; content: string }
+
+export interface MessageWorkbench {
+  openReply(source: ReplySource): void;
+  renderBlock(source: ReplySource, block: MarkdownBlock): ReactNode;
+  openDashboard(source: Omit<ReplySource, "content">, payload: McpAppPayload): void;
+}
+
 export interface DemoChatExtensions extends ChatExtensionStore {
+  workbench?: MessageWorkbench;
+  readMessageText?(message: DemoMessage): string;
   getWorkflowMode?(this: ChatExtensionStore): WorkflowMode;
   retryUserError?: (
     message: DemoMessage,
@@ -34,6 +44,7 @@ export interface DemoChatExtensions extends ChatExtensionStore {
   ) => void;
   resolveMessageById?: (messageId: string) => DemoMessage | undefined;
   navigateToMessage?: (messageId: string) => void;
+  renderUserContent?(message: DemoMessage): ReactNode;
   editCommandDraft?(message: DemoMessage): void;
   allowMessageEditing?: boolean;
   responseTraces?: ResponseTraceStore;
@@ -48,7 +59,7 @@ export const demoRenderer = createFrameRenderer<DemoMessage>({
     activity: [
       {
         condition: (message) => message.role === "activity" && message.activityType === MCP_APP_ACTIVITY_TYPE,
-        card: McpAppCard,
+        card: AppMessageCard,
       },
       { condition: isWorkflowActivity, card: WorkflowStatusCard },
       {
@@ -65,13 +76,19 @@ export const demoRenderer = createFrameRenderer<DemoMessage>({
   fallback: FallbackMessageCard,
 });
 
+function AppMessageCard({ message, context }: FrameCardProps<DemoMessage>) {
+  const { workbench } = useChatExtensions<DemoChatExtensions>();
+  return <McpAppCard message={message} onOpenDashboard={workbench && ((payload) =>
+    workbench.openDashboard({ messageId: message.id, branchId: context.branchId }, payload))}/>;
+}
+
 function UserMessageCard({
   message,
   context,
 }: FrameCardProps<DemoMessage>) {
   const contentId = useId();
   const isError = message.status?.trim()?.toLowerCase() === "error";
-  const { retryUserError, resolveMessageById, navigateToMessage, editCommandDraft } = useChatExtensions<DemoChatExtensions>();
+  const { retryUserError, readMessageText = getDemoMessageText, resolveMessageById, navigateToMessage, renderUserContent, editCommandDraft } = useChatExtensions<DemoChatExtensions>();
   const referencedMessage = useMemo(() => {
     if (!message.referencedMessageId || !resolveMessageById) {
       return undefined;
@@ -80,7 +97,7 @@ function UserMessageCard({
     return resolveMessageById(message.referencedMessageId);
   }, [resolveMessageById, message.referencedMessageId]);
   const referencedText = referencedMessage
-    ? getDemoMessageText(referencedMessage)
+    ? readMessageText(referencedMessage)
     : undefined;
 
   return (
@@ -110,7 +127,7 @@ function UserMessageCard({
           {referencedText}
         </div>
       ) : null}
-      <div id={contentId}>{getDemoMessageText(message)}</div>
+      <div id={contentId}>{renderUserContent?.(message) ?? getDemoMessageText(message)}</div>
       {message.commandDraft && editCommandDraft && (
         <div className="message-card-actions">
           <button type="button" onClick={() => editCommandDraft(message)}>重新编辑</button>
@@ -168,7 +185,7 @@ function AssistantMessageCard({
   context,
 }: FrameCardProps<DemoMessage>) {
   const selectBranch = useSelectBranch();
-  const { chatFromHere, allowMessageEditing, responseTraces, resolveResponseTrace } = useChatExtensions<DemoChatExtensions>();
+  const { chatFromHere, allowMessageEditing, workbench, readMessageText = getDemoMessageText, responseTraces, resolveResponseTrace } = useChatExtensions<DemoChatExtensions>();
   const trace = useResponseTrace(responseTraces, resolveResponseTrace?.({ sourceId: context.sourceId, messageId: message.id }));
   const [traceOpen, setTraceOpen] = useState(false);
   const isSelected = context.isSelectedBranch;
@@ -179,7 +196,8 @@ function AssistantMessageCard({
   const restoreFocus = useRef(false);
   const canEdit = allowMessageEditing && typeof message.content === "string" &&
     (context.branchStatus === "completed" || context.branchStatus === "cancelled" || context.branchStatus === "error");
-  const displayContent = savedContent ?? getDemoMessageText(message);
+  const displayContent = savedContent ?? readMessageText(message);
+  const source = { messageId: message.id, branchId: context.branchId, content: displayContent };
   useLayoutEffect(() => {
     if (!editing && restoreFocus.current) {
       restoreFocus.current = false;
@@ -206,13 +224,17 @@ function AssistantMessageCard({
             finishEditing();
           }}
           onCancel={finishEditing}
-        /> : <MarkdownMessage content={displayContent} actions={message.actions} />}
+        /> : <MarkdownMessage content={displayContent} actions={message.actions}
+          renderBlock={workbench && ((block) => block.kind === "table" && context.branchStatus === "running"
+            ? null : workbench.renderBlock(source, block))} />}
       </div>
       <div hidden={editing}>
         <ApiRequestAction />
         <div className="message-card-actions">
           {responseTraces && <button type="button" disabled={!trace || !["completed", "cancelled", "error"].includes(context.branchStatus ?? "")}
             onClick={() => setTraceOpen(true)}>查看响应过程</button>}
+          {workbench && displayContent && context.branchStatus !== "running" &&
+            <button type="button" onClick={() => workbench.openReply(source)}>在工作台阅读</button>}
           {canEdit ? (
             <button ref={editButtonRef} type="button" aria-label="编辑消息"
               onClick={() => setEditing(true)}>

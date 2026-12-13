@@ -4,6 +4,8 @@ import type {
   CommandDraft, CommandReference, PluginManifest, Prepared,
 } from "../../../src/features/plugin-command/contract";
 import { prepareSubmission } from "../../../src/features/plugin-command/submission";
+import { stockCommands } from "../../../src/features/plugin-command/plugins/stocks";
+import { groups, toggleCondition } from "../../../src/features/plugin-command/plugins/stocks/conditions";
 import { fundBinding, research } from "../../../src/features/plugin-command/plugins/research";
 
 const compact: PluginManifest = {
@@ -128,5 +130,41 @@ describe("prepareSubmission", () => {
     const draft: CommandDraft = [text, { ...ref, kind: "ref" }];
     expect((await prepareSubmission(catalog, draft, signal)).parts).toEqual([{ kind: "text", text: " 比较 2026" }]);
     for (let i = 0; i < 3; i++) await expect(prepareSubmission(catalog, draft, signal)).rejects.toMatchObject({ refId: "r1" });
+  });
+});
+
+describe("built-in stocks", () => {
+  it("keeps symbol identifiers as text, including in mixed submissions, and rejects mismatched labels", async () => {
+    const catalog = new CommandCatalog({ internal: [stockCommands] });
+    catalog.register(research, { screen: fundBinding });
+    expect(catalog.search({ trigger: "/", query: "选股" }).map((entry) => entry.command.name)).toEqual(["Stock Screener"]);
+    expect(catalog.search({ trigger: "@", query: "股票列表" }).map((entry) => entry.command.name)).toEqual(["Stock list"]);
+    const stock = { kind: "ref" as const, pluginId: "stocks", commandId: "list", revision: 1, refId: "s1",
+      value: "000001", label: "[平安银行....000001]" };
+    const marker = "[stock:000001]";
+    expect((await prepareSubmission(catalog, [stock], signal)).text).toBe(marker);
+    const mixed = await prepareSubmission(catalog, [risk, text, stock], signal);
+    expect(mixed.parts).toEqual([
+      { kind: "reference", pluginId: "research", commandId: "check", revision: 7, refId: "r1" },
+      { kind: "text", text: text.text + marker },
+    ]);
+    for (const value of ["600519", "123456", "1", "000001]extra", 1]) {
+      await expect(prepareSubmission(catalog, [{ ...stock, value }], signal)).rejects.toMatchObject({ refId: "s1" });
+    }
+  });
+
+  it("makes every indicator reversible and preserves handwritten clauses while changing ranges", () => {
+    const manual = "沪深A股；非ST";
+    for (const group of groups) {
+      for (const item of group.indicators) {
+        for (const { text } of item.options) {
+          const query = toggleCondition(manual, item, text);
+          expect(query).toBe(`${manual}，${text}`);
+          expect(toggleCondition(query, item, text)).toBe(manual);
+          if (item.exclusive) expect(toggleCondition(query, item, item.options[0]!.text)).toBe(
+            text === item.options[0]!.text ? manual : `${manual}，${item.options[0]!.text}`);
+        }
+      }
+    }
   });
 });

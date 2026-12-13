@@ -1,7 +1,7 @@
 import { Component, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { RegisteredCommand } from "../catalog";
-import type { Choice, CommandReference } from "../contract";
+import type { CommandReference, PickerResult } from "../contract";
 import styles from "./Composer.module.css";
 
 export interface PickerSession {
@@ -14,7 +14,7 @@ export interface PickerSession {
 export function PickerDialog({ session, error, confirm, cancel }: {
   session: PickerSession;
   error?: string;
-  confirm(choice: Choice): void;
+  confirm(result: PickerResult): void;
   cancel(): void;
 }) {
   const title = useId();
@@ -28,7 +28,7 @@ export function PickerDialog({ session, error, confirm, cancel }: {
     return () => element.close?.();
   }, []);
   return createPortal(
-    <dialog className={styles.dialog} aria-labelledby={title} ref={dialog}
+    <dialog className={styles.dialog} data-size={entry.binding.pickerSize} aria-labelledby={title} ref={dialog}
       onCancel={(event) => { event.preventDefault(); cancel(); }}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); cancel(); }

@@ -45,8 +45,10 @@ export async function prepareSubmission(
 ): Promise<CommandSubmission> {
   signal.throwIfAborted();
   const draft = structuredClone(snapshot);
-  if (!draft.some((part) => part.kind === "text" && part.text.trim())) throw new SubmissionError("请补充要发送的问题。");
   const entries = validateDraft(catalog, draft);
+  if (!draft.some((part) => part.kind === "text" ? part.text.trim() : entries.get(part.refId)?.binding.formatText)) {
+    throw new SubmissionError("请补充要发送的问题。");
+  }
   const view: DraftView = Object.freeze(draft.map((part) => Object.freeze(part.kind === "text" ? part : {
     kind: "ref" as const, refId: part.refId, label: part.label,
   })));
@@ -65,7 +67,7 @@ export async function prepareSubmission(
     const target = { ...commandKey(entry), refId: part.refId };
     try {
       if (catalog.require(part) !== entry || command.select === "action") throw new Error("命令已变化，请重新选择。");
-      if (command.submit === "text") { append(part.label); continue; }
+      if (command.submit === "text") { append(binding.formatText?.(part.value) ?? part.label); continue; }
       if (command.submit === "reference") {
         parts.push({ kind: "reference", ...target });
       } else {

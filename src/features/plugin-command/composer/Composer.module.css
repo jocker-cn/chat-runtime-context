@@ -41,9 +41,13 @@
   overflow: auto;
   white-space: pre-wrap;
 }
-.input p, .input pre { margin: 0; }
+.input p, .input pre, .message { margin: 0; }
 .placeholder { position: absolute; color: var(--ui-text-muted); pointer-events: none; }
-.input [data-command-ref] {
+.message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.input [data-command-ref], .message [data-command-ref] {
   display: inline-flex;
   vertical-align: middle;
   align-items: center;
@@ -58,7 +62,9 @@
   font-weight: var(--ui-weight-medium);
   max-width: 100%;
 }
-.composer .input [data-command-ref] > :first-child {
+.message [data-command-ref] { padding-right: var(--ui-space-2); }
+.composer .input [data-command-ref] > :first-child,
+.message [data-command-ref] > :first-child {
   border: 0;
   background: transparent;
   padding: 0;
@@ -243,6 +249,7 @@
   padding: 0;
   box-shadow: var(--ui-shadow-dialog);
 }
+.dialog[data-size="wide"] { width: min(954px, calc(100% - var(--ui-space-6))); }
 .dialog::backdrop { background: var(--ui-backdrop); }
 .dialog > div { padding: var(--ui-space-5); }
 .dialog header { justify-content: space-between; margin-bottom: var(--ui-space-4); }

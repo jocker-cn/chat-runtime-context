@@ -1,0 +1,73 @@
+.selector {
+  container: stock-list / inline-size;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  gap: var(--ui-space-3);
+}
+.selector small { color: var(--ui-text-muted); font-size: var(--ui-text-md); }
+.selector button {
+  border: 0;
+  border-radius: var(--ui-radius-md);
+  padding: var(--ui-space-1) var(--ui-space-3);
+  font: inherit;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+}
+.selector button:hover { background: var(--ui-hover); }
+.selector button[aria-pressed=true], .selection button { background: var(--ui-reference); color: var(--ui-reference-text); }
+.selector button[aria-pressed=true]:hover, .selection button:hover { background: var(--ui-reference-hover); }
+.tools, .markets, .selection { display: flex; align-items: center; gap: var(--ui-space-2); }
+.tools input { box-sizing: border-box; width: 100%; min-width: 0; font: inherit; color: inherit;
+  background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-lg); }
+.rows {
+  display: grid;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  align-items: start;
+  padding: 0 var(--ui-space-1) var(--ui-space-2);
+}
+.tools { flex-wrap: wrap; justify-content: space-between; }
+.tools input { padding: var(--ui-space-2) var(--ui-space-3); flex: 1 1 210px; }
+.markets { flex-wrap: wrap; gap: var(--ui-space-1); }
+.markets button { font-size: var(--ui-text-md); border-radius: var(--ui-radius-pill); }
+.rows {
+  flex: 1;
+  align-content: start;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ui-space-1) var(--ui-space-4);
+}
+.rows label {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3);
+  border-radius: var(--ui-radius-md);
+  cursor: pointer;
+}
+.rows label:hover { background: var(--ui-hover); }
+.rows label:has(:checked) { background: var(--ui-reference); color: var(--ui-reference-text); }
+.rows input { margin: 0; accent-color: var(--ui-reference-text); }
+.rows small { margin-left: auto; font-variant-numeric: tabular-nums; }
+.rows p { grid-column: 1 / -1; text-align: center; color: var(--ui-text-muted); }
+.selection {
+  flex-wrap: wrap;
+  overflow: auto;
+  max-height: 12dvh;
+  padding: var(--ui-space-1);
+  font-size: var(--ui-text-md);
+  flex-shrink: 0;
+}
+
+@container stock-list (max-width: 720px) {
+  .rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container stock-list (max-width: 480px) {
+  .rows { grid-template-columns: minmax(0, 1fr); }
+  .markets { width: 100%; justify-content: space-between; gap: 0; }
+  .markets button { padding: var(--ui-space-2) var(--ui-space-1); font-size: var(--ui-text-sm); }
+}

@@ -1,0 +1,197 @@
+.shell {
+  container: workbench / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: var(--ui-text-base)/var(--ui-leading-base) var(--ui-font);
+  isolation: isolate;
+  overflow: hidden;
+}
+.shell[hidden], .body[hidden] { display: none; }
+.shell svg { flex: none; }
+.shell :where(button) {
+  cursor: pointer;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font: inherit;
+}
+.shell :where(button:disabled) { opacity: var(--ui-opacity-disabled); cursor: default; }
+.shell :where(button, a):focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+.top, .tab, .tab button, .icon, .strip, .search, .match, .actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-width: 0;
+}
+.top, .actions {
+  flex: none;
+  border-bottom: 1px solid var(--ui-border);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  background: var(--ui-surface);
+}
+.strip {
+  overflow: auto hidden;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.spacer { flex: 1; }
+.tab {
+  flex: 0 0 auto;
+  border-radius: var(--ui-radius-md);
+  color: var(--ui-text-secondary);
+  max-width: min(200px, 48cqw);
+  padding-right: var(--ui-space-1);
+}
+.tab:hover { background: var(--ui-surface-subtle); }
+.tab[data-active=true] { background: var(--ui-selected); color: var(--ui-text); }
+.tab > :first-child {
+  flex: 1;
+  gap: var(--ui-space-2);
+  font-size: var(--ui-text-md);
+  border-radius: var(--ui-radius-md);
+  padding: 0 var(--ui-space-1) 0 var(--ui-space-2);
+  height: 32px;
+}
+.tab span, .match strong, .match small, .shortcuts span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.icon, .dismiss {
+  flex: none;
+  height: 30px;
+  width: 30px;
+  justify-content: center;
+  border-radius: var(--ui-radius-md);
+}
+.dismiss { width: 21px; height: 21px; color: var(--ui-text-muted); }
+.icon:hover { background: var(--ui-hover); }
+.dismiss:hover { background: var(--ui-border); color: var(--ui-text); }
+.body, .view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.view {
+  position: relative;
+  contain: layout paint;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.actions { gap: var(--ui-space-2); flex-wrap: wrap; }
+.actions button, .empty button {
+  border-radius: var(--ui-radius-pill);
+  padding: var(--ui-space-1) var(--ui-space-3);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-text-md);
+  background: var(--ui-sidebar);
+}
+.actions button:hover:not(:disabled), .empty button:hover { background: var(--ui-hover); }
+.actions [data-primary=true] { margin-left: auto; background: var(--ui-primary); color: var(--ui-on-primary); }
+.actions [data-primary=true]:hover:not(:disabled) { background: var(--ui-primary); opacity: var(--ui-opacity-hover); }
+.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  flex-direction: column;
+  color: var(--ui-text-muted);
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-6);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.empty strong { color: var(--ui-text); }
+.empty button + button { margin-left: var(--ui-space-2); }
+.notice { color: var(--ui-danger); font-size: var(--ui-text-md); padding: 0 var(--ui-space-4); overflow-wrap: anywhere; }
+.start {
+  width: min(100%, 700px);
+  box-sizing: border-box;
+  padding: clamp(36px, 16dvh, 156px) clamp(var(--ui-space-4), 7cqw, 64px) var(--ui-space-6);
+  overflow: auto;
+  margin-inline: auto;
+  scrollbar-width: thin;
+}
+.search {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-pill);
+  padding: 0 var(--ui-space-4);
+  height: 46px;
+  gap: var(--ui-space-3);
+  color: var(--ui-text-muted);
+  box-shadow: var(--ui-shadow-composer);
+}
+.search:focus-within { border-color: var(--ui-border-strong); }
+.shell .search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text);
+  outline: 0;
+  padding: 0;
+  font: inherit;
+  height: 100%;
+}
+.search button { display: grid; place-items: center; }
+.start h3 {
+  color: var(--ui-text-muted);
+  margin: var(--ui-space-8) 0 var(--ui-space-3);
+  font-size: var(--ui-text-md);
+  font-weight: var(--ui-weight-medium);
+}
+.shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+  gap: var(--ui-space-2);
+}
+.shortcuts button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ui-space-4);
+  background: var(--ui-sidebar);
+  padding: var(--ui-space-4);
+  border-radius: var(--ui-radius-lg);
+  font-size: var(--ui-text-md);
+  min-width: 0;
+}
+.shortcuts span { max-width: 100%; }
+.shortcuts button:hover, .match:hover, .search:has(input:not(:placeholder-shown):focus) ~ :last-child .match[aria-selected=true] { background: var(--ui-hover); }
+.match {
+  gap: var(--ui-space-3);
+  border-radius: var(--ui-radius-md);
+  padding: var(--ui-space-3);
+  width: 100%;
+  text-align: left;
+  color: var(--ui-text-secondary);
+}
+.match span { display: grid; flex: 1; gap: var(--ui-space-0-5); min-width: 0; }
+.match strong { color: var(--ui-text); font-weight: var(--ui-weight-medium); }
+.match small, .muted { color: var(--ui-text-muted); font-size: var(--ui-text-md); }
+.match > svg:last-child { opacity: 0; }
+.match:hover > svg:last-child, .match:focus-visible > svg:last-child { opacity: 1; }
+.muted { text-align: center; margin-top: var(--ui-space-8); }
+@container workbench (max-width: 410px) {
+  .shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shortcuts button { gap: var(--ui-space-2); padding: var(--ui-space-3); }
+  .top { padding-inline: var(--ui-space-2); }
+  .start { padding-top: min(12dvh, 72px); }
+  .actions { padding-inline: var(--ui-space-2); gap: var(--ui-space-1); }
+}
+@container workbench (max-width: 280px) {
+  .top { gap: 0; }
+  .tab { max-width: 32cqw; }
+  .tab > button:first-child > svg { display: none; }
+  .icon { width: 25px; }
+}

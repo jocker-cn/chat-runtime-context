@@ -8,11 +8,11 @@ import { isHistoryTransaction } from "@tiptap/pm/history";
 import { CommandCatalog, createReference, type RegisteredCommand } from "../catalog";
 import {
   createId, type Choice, type CommandDraft, type CommandReference, type CommandSubmission,
-  type ComposerApi, type Trigger,
+  type ComposerApi, type PickerResult, type Trigger,
 } from "../contract";
 import { prepareSubmission, SubmissionError, validateDraft } from "../submission";
 import {
-  draftContent, findReference, mapAnchor, readDraft, readQuery, referenceNode, replaceRange,
+  appendText, draftContent, findReference, mapAnchor, readDraft, readQuery, referenceNode, replaceRange,
   type CommandRange, type Query,
 } from "./document";
 import { commandClipboard } from "./clipboard";
@@ -58,7 +58,7 @@ export function CommandComposer({ catalog, disabled = false, menuPlacement = "ab
   const action = useRef<AbortController>(undefined);
   const preparation = useRef<AbortController>(undefined);
   const retry = useRef<CommandSubmission>(undefined);
-  const clipboard = useMemo(commandClipboard, [catalog]);
+  const clipboard = useMemo(() => commandClipboard(catalog), [catalog]);
   const revision = useSyncExternalStore(catalog.subscribe, catalog.getSnapshot, catalog.getSnapshot);
 
   function change(write: () => void) {
@@ -166,18 +166,25 @@ export function CommandComposer({ catalog, disabled = false, menuPlacement = "ab
     }
   }, [editor, catalog, revision, picker, error]);
 
-  function insert(entry: RegisteredCommand, range: CommandRange, choice?: Choice, previous?: CommandReference) {
+  function insert(entry: RegisteredCommand, range: CommandRange, choice?: Choice | Choice[], previous?: CommandReference) {
     if (!editor || editor.isDestroyed || disabled || catalog.find(entry) !== entry) throw new Error("当前命令已不可用。");
-    const item = createReference(entry, previous?.refId ?? createId(), choice);
+    const choices = Array.isArray(choice) ? choice : [choice];
     const group = entry.command.select !== "action" && entry.command.exclusiveGroup;
+    if (!choices.length || (group && choices.length > 1)) throw new Error("请选择有效的引用。");
+    // Validate every choice before writing any of them. A multi-select is one undo step.
+    const refs = choices.map((value, index) => ({
+      kind: "ref" as const,
+      ...createReference(entry, index === 0 && previous ? previous.refId : createId(), value),
+    }));
+    const item = refs[0]!;
     const other = group && readDraft(editor.state.doc).find((part) => {
       if (part.kind !== "ref" || part.refId === item.refId) return false;
       const command = catalog.find(part)?.command;
       return command && command.select !== "action" && command.exclusiveGroup === group;
     });
-    if (other && other.kind === "ref" && !window.confirm(`用「${item.label}」替换「${other.label}」？`)) return "";
-    change(() => replaceRange(editor, range, item, other && other.kind === "ref" ? other.refId : undefined));
-    return item.refId;
+    if (other && other.kind === "ref" && !window.confirm(`用「${item.label}」替换「${other.label}」？`)) return [];
+    change(() => replaceRange(editor, range, refs, other && other.kind === "ref" ? other.refId : undefined));
+    return refs.map((ref) => ref.refId);
   }
 
   function remove(id: string) {
@@ -197,11 +204,23 @@ export function CommandComposer({ catalog, disabled = false, menuPlacement = "ab
   useImperativeHandle(ref, () => ({
     focus() { editor?.view.focus(); },
     insertText(text) {
-      if (editor && !disabled && text) change(() => editor.commands.insertContent(draftContent([{ kind: "text", text }])));
+      if (!text) return;
+      if (!editor || disabled || editor.isDestroyed || busy || activePicker.current || editor.view.composing) {
+        throw new Error("请在当前编辑操作完成后重试。");
+      }
+      const { to } = cursor(editor);
+      change(() => replaceRange(editor, { from: to, to }, [{ kind: "text", text }]));
     },
     insertReference(key, choice) {
       if (!editor) throw new Error("输入框尚未就绪。");
-      return insert(catalog.require(key), cursor(editor), choice);
+      return insert(catalog.require(key), cursor(editor), choice)[0] ?? "";
+    },
+    insertReferences(key, choices) {
+      if (!editor || editor.isDestroyed || disabled || busy || activePicker.current || editor.view.composing) {
+        throw new Error("请在当前编辑操作完成后重试。");
+      }
+      const { to } = cursor(editor);
+      return insert(catalog.require(key), { from: to, to }, [...choices]);
     },
     updateReference: update,
     removeReference: remove,
@@ -224,7 +243,7 @@ export function CommandComposer({ catalog, disabled = false, menuPlacement = "ab
     try {
       if (catalog.require(entry) !== entry) throw new Error("命令列表已变化，请重新选择。");
       if (entry.command.select === "reference") {
-        if (!insert(entry, range)) {
+        if (!insert(entry, range).length) {
           if (range.from !== range.to) change(() => replaceRange(editor, range));
           else editor.view.focus();
         }
@@ -252,7 +271,7 @@ export function CommandComposer({ catalog, disabled = false, menuPlacement = "ab
     } catch (reason) { setError({ message: message(reason) }); }
   }
 
-  function confirm(session: PickerSession, choice: Choice) {
+  function confirm(session: PickerSession, result: PickerResult) {
     if (!editor || activePicker.current !== session || session.controller.signal.aborted) return;
     try {
       const { anchor, previous } = session;
@@ -260,8 +279,17 @@ export function CommandComposer({ catalog, disabled = false, menuPlacement = "ab
       if (!range) { cancelPicker(session); return; }
       // The write is synchronous. Detach the bookmark before mapping our own replacement.
       activePicker.current = undefined;
-      const id = insert(session.entry, range, choice, previous);
-      if (!id) { activePicker.current = session; return; }
+      if ("kind" in result) {
+        const { command } = session.entry;
+        if (previous || command.select !== "picker" || command.submit !== "text" || !result.text.trim()
+          || disabled || editor.isDestroyed || catalog.require(session.entry) !== session.entry) {
+          throw new Error("无法追加文本，请重新选择。");
+        }
+        change(() => appendText(editor, result.text.trim()));
+      } else if (!insert(session.entry, range, result, previous).length) {
+        activePicker.current = session;
+        return;
+      }
       session.controller.abort();
       focusAfterPicker.current = true;
       setPicker(undefined);

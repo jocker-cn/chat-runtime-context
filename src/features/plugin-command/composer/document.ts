@@ -1,5 +1,5 @@
 import { Node, type Editor, type JSONContent } from "@tiptap/core";
-import type { Node as PMNode, ResolvedPos } from "@tiptap/pm/model";
+import { Fragment, type Node as PMNode, type ResolvedPos } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { closeHistory } from "@tiptap/pm/history";
 import type { CommandCatalog } from "../catalog";
@@ -29,6 +29,11 @@ export function readQuery(editor: Editor) {
   return selection.empty ? matchTrigger(selection.$from) : undefined;
 }
 
+export function referenceText(catalog: CommandCatalog, ref: CommandReference) {
+  const binding = catalog.find(ref)?.binding;
+  return binding?.formatText && binding.validate?.(ref.value, ref.label) ? binding.formatText(ref.value) : ref.label;
+}
+
 /** HTML is a display format, never a way to import executable command identity. */
 export function referenceNode(catalog: CommandCatalog) {
   return Node.create({
@@ -43,7 +48,7 @@ export function referenceNode(catalog: CommandCatalog) {
         .map((name) => [name, { default: null, rendered: false }]));
     },
     renderHTML: ({ node }) => ["span", {}, String(node.attrs.label)],
-    renderText: ({ node }) => String(node.attrs.label),
+    renderText: ({ node }) => referenceText(catalog, node.attrs as CommandReference),
     addNodeView() {
       return ({ node }) => {
         const ref = node.attrs as CommandReference;
@@ -130,15 +135,21 @@ export function mapAnchor(at: number, tr: Transaction) {
   return result.deletedAcross || result.deleted ? undefined : result.pos;
 }
 
-export function replaceRange(editor: Editor, range: CommandRange, ref?: CommandReference, removeId?: string) {
+export function appendText(editor: Editor, text: string) {
+  const end = TextSelection.atEnd(editor.state.doc).$to;
+  const separator = end.parentOffset && !/\s$/.test(end.nodeBefore?.text ?? "") ? " " : "";
+  replaceRange(editor, { from: end.pos, to: end.pos }, [{ kind: "text", text: separator + text }]);
+}
+
+export function replaceRange(editor: Editor, range: CommandRange, draft: CommandDraft = [], removeId?: string) {
   const tr = closeHistory(editor.state.tr);
   const old = removeId && findReference(editor, removeId);
   if (old) tr.delete(old.range.from, old.range.to);
   const from = tr.mapping.map(range.from);
   const to = tr.mapping.map(range.to);
-  if (ref) tr.replaceWith(from, to, editor.schema.nodes.commandReference!.create(ref));
-  else tr.delete(from, to);
-  tr.setSelection(TextSelection.near(tr.doc.resolve(from + (ref ? 1 : 0))));
+  const content = Fragment.fromArray(draftContent(draft).map((node) => editor.schema.nodeFromJSON(node)));
+  tr.replaceWith(from, to, content);
+  tr.setSelection(TextSelection.near(tr.doc.resolve(from + content.size)));
   editor.view.dispatch(tr.scrollIntoView());
   // Backspace immediately after insertion must be a separate undo step.
   editor.view.dispatch(closeHistory(editor.state.tr));

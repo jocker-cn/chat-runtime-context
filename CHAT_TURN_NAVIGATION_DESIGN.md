@@ -2,7 +2,7 @@
 
 > 状态：导航基础能力已实现；本文同时保留历史设计与后续扩展提案。
 >
-> 初始记录：2026-07-18；进度核对：2026-12-12。
+> 初始记录：2026-07-18；进度核对：2026-12-13。
 >
 > 当前业务入口：`/extension-poc`。实际公共 API 以代码为准，不把历史示例或后续提案视为已实现功能。
 
@@ -12,38 +12,37 @@
 | --- | --- | --- |
 | 对话导航轨 | 已实现 Turn 刻度、点击定位、悬浮/键盘焦点预览、可见 Turn 高亮与刻度区滚动；拖动浏览、具体虚拟列表及历史分页接入仍是后续能力 | 第 6、8、10、11 节；`src/core/chat/plugins/chat-turn-navigation/` |
 | 聊天工作台 | 已实现单 Session 生命周期、A/B 后续发送开关、引用和原消息定位 | 第 20.8、21.4 节 |
-| 统一 Plugin 与输入框 Command | 已实现统一注册、引用、选择器、即时操作与发送前处理。`/` 查内部功能，`@` 查全部可用命令 | [第 23 节](#23-统一-plugin-与输入框-command-设计) |
+| 统一 Plugin 与输入框 Command | 已实现统一注册、引用、选择器、即时操作与发送前处理。`/` 查内部功能，`@` 查全部可用命令。内置选股问句和股票列表已接入 | [第 23 节](#23-统一-plugin-与输入框-command-设计) |
 | 独立工具机制 | Registry、React 接入、列表、两级菜单与可选 Dialog 已实现；完整业务注册/执行迁移尚未完成 | 第 20.5～20.9 节 |
 | 正式配置与 Skill 包 | 已实现插件、Skill、MCP 服务目录与弹窗，后端通过 Redis 保存发布版本和会话消息。Agent 使用内置投研角色 | 第 21.1 节；`AGENT_SKILL_MCP_DESIGN.md` 第 14 节 |
 | 消息临时编辑 | 已实现当前消息内源码编辑/预览/保存/取消，刷新或卸载恢复原文；引用与 LLM 上下文继续使用原文 | 第 21.5 节 |
 | 可选 Pendo 接入 | 已实现通用 Provider、缓冲/清理、业务统计与主动对话事件接口；当前 demo 不自动上传正文 | 第 21.6 节 |
 | 单次 AI 响应过程查看 | 已实现独立录制、结束后弹窗、阶段/完整字段详情及 Card 可选入口；DeepSeek 最小工具闭环已通过真实联调。不做搜索和会话级轨迹平台 | 第 22 节 |
-| 远程 Workbench / Plugin Host | 保留设计，尚未完成远程加载与宿主执行闭环 | 第 19 节 |
+| 右侧 Workbench | 首版已接入 `/extension-poc`。资源注册、标签、选区、关联、隔离和消息图表可用 | [第 24 节](#24-右侧-workbench-首版设计)、第 19 节 |
 
 第 2～5、15～18 节中的产品观察、接口草案及阶段划分保留其原始设计背景；不要据此判断全部能力仍未实现。已落地行为与待办以本节、各节实施记录和当前代码共同核对。
 
 ### 0.1 输入框 Command 与右侧 Workbench 进度对照
 
-> 2026-12-12 核对 `/extension-poc`。**输入框 Command 已接通配置、发布、发送和后端解析。右侧业务 Workbench 仍在规划。** 当前可复用聊天设置侧栏和消息内应用。详情见[第 23 节](#23-统一-plugin-与输入框-command-设计)。
+> 2026-12-13 核对 `/extension-poc`。**输入框 Command 已接通配置、发布、发送和后端解析。右侧 Workbench 已独立实现。** 输入框见[第 23 节](#23-统一-plugin-与输入框-command-设计)，工作台见[第 24 节](#24-右侧-workbench-首版设计)。
 
 | 操作 | 已实现 | 范围 |
 | --- | --- | --- |
-| 打开菜单 | `/` 仅内部功能，`@` 搜索已启用的内部与外部命令。可用键盘确认或取消 | 选择器确认后才插入引用，可共存、移除和重新编辑 |
+| 打开菜单 | `/` 仅内部功能，`@` 搜索已启用的内部与外部命令。可用键盘确认或取消 | 确认后可追加正文或插入一到多个引用，取消不写入 |
+| 内置股票工具 | Stock Screener 按条件生成可编辑的问句。Stock list 支持搜索和多选 A 股 | 股票名单使用 60 只样本。问句和股票代码以正文发送，无实时行情请求 |
 | 插件管理 | 插件、Skill 资源库、MCP 服务各有目录和弹窗。插件按 Skill、MCP、Agent、其他分组添加资源 | 临时草稿保存在当前页面。后端保存发布版本，刷新目录同步变更 |
 | 发送 | 带版本的插件和命令 ID 随结构化消息提交。后端处理 Skill、基金、内置投研角色和显式 MCP 工具 | 基金目录使用示例数据。用户自定义 Agent 编排仍待实现 |
-| 历史 | Redis 保存会话、主分支可见消息及 A/B 独立的模型历史。重新编辑恢复引用 | 当前工作区为单用户 POC，历史分页和跨设备实时同步待实现 |
+| 历史 | Redis 保存会话、主分支可见消息及 A/B 独立的模型历史。已发用户消息按快照显示只读标签，重新编辑恢复可操作引用 | 当前工作区为单用户 POC，历史分页和跨设备实时同步待实现 |
 
-#### 右侧 Workbench 从打开内容到继续提问（第 19 节）
+#### 独立 Workbench 与聊天接入（第 24 节）
 
-按第 19.2 节的设计，用户从消息卡或工具打开右侧业务页，选中内容后点 `Add to AI`，回到输入框补充问题并发送。宿主用 `WorkbenchTarget` 确定要打开的内容，用 `ContextReference` 表达用户选中的内容。
+聊天页右上角的分栏按钮打开工作台。空会话可先点「季度订单量（示例）」试用选点、切换图形和加入输入框。
 
-| 环节 | 当前可复用部分 | 仍在计划中 |
+| 环节 | 已实现 | 边界 |
 | --- | --- | --- |
-| 并排工作区（19.2、20.8、21.4） | [聊天设置侧栏](src/chat/demo/extension-poc/ExtensionPocPage.tsx)支持宽屏并排、窄屏浮层，内容为工作流展示和 Agent B。左侧导航负责切换会话和配置页 | Workbench Shell 管理 Tab 的打开、切换、关闭、布局和恢复。按 Target 选择文件、浏览器、图表或业务插件等 Renderer |
-| 内容与选区（19.2、19.7） | [MCP App 卡片](src/chat/demo/extension-poc/McpAppCard.tsx)在消息内展示订单选择器，宿主显示选中数量。经营看板在弹窗打开。`Chat from here` 可引用并定位原消息 | Renderer 统一上报选区，宿主提供 `Add to AI`，把可序列化的业务引用带入草稿和后续请求 |
-| 远程插件（19.5～19.14） | [插件配置页](src/features/plugin-command/settings/PluginSettings.tsx)管理声明式资源和命令，未加载远程插件代码 | 按第 19.14 节分期。先校验清单、版本和来源，按需加载可信插件并完成注册、挂载和清理。再接 AI、选区和权限管理。最后补开发工具、诊断与隔离方案 |
-
-按第 19.13、20.5 和 21.4 节，工具可通过宿主 API 请求打开面板，面板可将选区交回输入框。发送沿用现有队列，插件不直接操作 Runtime。
+| 工作台 | [独立模块](src/features/workbench/index.ts)管理资源、视图、操作、标签、加载、历史和清理。支持并排、拖动调宽、展开、窄屏覆盖 | 每个实例独立，未接入 Chat 时也能运行。刷新不恢复标签 |
+| 内容 | 消息阅读、图表、经营看板、股票、运行日志、本地文本、网址 | 网页默认外开，已配置来源可尝试只读预览。远程 UI 模块发布仍按第 19 节规划 |
+| 聊天联动 | [会话接入](src/chat/demo/extension-poc/workbench/chatWorkbench.tsx)按来源打开内容，定位原消息，确认后写入选中的股票或数据点 | 打开、切换和重试都不执行模型或重新调用原工具。是否发送仍由用户决定 |
 
 ## 1. 结论
 
@@ -809,187 +808,54 @@ Preview 和 IntersectionObserver 可见态已经补齐；Scrub、具体虚拟列
 
 ## 19. 远程 Workbench UI 插件扩展方案
 
-> 补充日期：2026-09-01
->
-> 目标：允许独立业务 UI 在不进入宿主依赖、不重新构建宿主的前提下，运行时注册 Card/Workbench Renderer，并通过统一 SDK 与 AI、消息引用和宿主面板交互。
-
-这一能力与 Chat Turn Navigation 使用相同的设计原则：它属于可选 View 插件，不进入 Chat Runtime Core。Runtime 仍只负责消息、Turn、Branch 和生命周期；远程 UI 的发现、加载、权限、挂载与卸载由独立的 Workbench Plugin Host 负责。
+> 2026-09-01 初稿，2026-12-13 修订。原计划保留的多框架 UI、文件、浏览器、终端和远程部署能力仍然适用。工作台本体及首版范围见[第 24 节](#24-右侧-workbench-首版设计)。本节只讨论需要独立交付 UI 的扩展，尚未实现远程插件加载。
 
 ### 19.1 核心结论
 
-推荐采用以下组合：
+**工作台先定义资源协议，远程 UI 作为一种可选的展示方式接入。** 插件独立构建和发布，宿主只登记经过审核的版本、来源、资源类型及允许的交互。普通文件、网页、内置视图、工具结果都能在没有远程 SDK 的情况下打开。
 
-```text
-远程 ESM + Plugin Manifest + Plugin SDK + activate/dispose 生命周期
-```
-
-- 业务方在自己的项目中安装 Plugin SDK，不需要把业务插件安装到宿主项目。
-- 业务方可以使用 React、Vue、Svelte 或原生 DOM，最终独立构建为浏览器可加载的 ESM 静态资源。
-- 插件产物独立部署到 CDN/静态资源服务器，由后端或宿主配置 Manifest URL。
-- 宿主启动时只加载 Manifest；用户打开对应 Card/Tab 时才动态加载插件代码。
-- 插件通过标准生命周期主动注册 Renderer，通过受限 Plugin API 与 AI 和 Workbench 交互。
-- 宿主原生 File、Review、Terminal、Browser 等 Renderer 不需要远程化。
-- 任意不可信第三方代码仍使用 iframe 或更强隔离；远程 ESM 只适用于受信任插件。
+业务方可以使用 React、Vue、Svelte 或原生 DOM。需要动态加载的业务代码统一在隔离页面内运行，包含入口模块、依赖、样式、`activate` 和 `mount`。工作台所在页面只运行随宿主发布的受信代码。这样即使某个远程版本发生错误，也能由宿主销毁该页面、停用版本或回滚。
 
 ```mermaid
 flowchart LR
-  Config["运行时插件配置"] --> Manifest["Plugin Manifest"]
-  Manifest --> Registry["Workbench Plugin Registry"]
-  Registry -->|首次打开时| Loader["Remote ESM Loader"]
-  Loader --> Activate["plugin.activate(scopedApi)"]
-  Activate --> Renderer["Remote Renderer Registration"]
-  Renderer --> Mount["mount(container, target, api)"]
-  Mount --> Workbench["Workbench Tab / Card"]
-  Workbench --> Dispose["unmount / dispose"]
+  Manifest["校验发布清单"] --> Registry["登记允许的视图"]
+  Registry -->|"首次打开"| Host["宿主创建隔离页面"]
+  Host -->|"授予必要能力"| Bridge["页面内 SDK"]
+  Bridge -->|"报告状态与选区"| Host
+  Bridge --> Module["隔离页内加载并挂载"]
+  Host -->|"关闭"| Revoke["撤销通道并销毁页面"]
 ```
 
-### 19.2 右侧 Workbench 与四种非 iframe Renderer
+### 19.2 展示方式和运行位置
 
-Codex 风格的右侧区域不应该被设计成单一“插件网页容器”，而应该是宿主拥有的 Workbench Shell。顶部菜单、Tab 生命周期、当前激活项、恢复状态、尺寸布局和快捷键由宿主管理；File、Review、Terminal、Browser 和业务 UI 只是不同 Renderer。
+原方案对比了四种非 iframe 技术。它们可以用来组织视图内部的实现。**运行位置由宿主选择**，任何插件均不能靠清单自行申请在 Chat 页面执行代码。
 
-```text
-WorkbenchShell
-  ├─ TabBar / ActiveTab / Layout
-  ├─ FileRenderer
-  ├─ ReviewRenderer
-  ├─ TerminalRenderer
-  ├─ BrowserRenderer
-  ├─ DeclarativeRenderer
-  ├─ TrustedRemoteRenderer
-  ├─ WebComponentRenderer
-  └─ WorkerBackedRenderer
-```
+| 技术 | 适用场景 | 边界 |
+| --- | --- | --- |
+| 宿主声明式渲染 | 图表、表格、表单、Markdown、只读结果 | 优先。按白名单校验数据、大小和动作，宿主创建 UI，禁止 HTML、脚本和任意组件名直接执行 |
+| 独立框架与远程 ESM | 单独发布的复杂业务 UI | 在隔离页面内按版本加载入口。仅本地随宿主发布的组件可在宿主直接渲染 |
+| Web Component 与 Shadow DOM | 多技术栈、样式和结构封装 | 仍与所在页面共享 JavaScript 权限。远程组件在隔离页面注册，Shadow DOM 只用于样式封装 |
+| Worker 与宿主渲染 | 大数据计算、转换、检索 | 受控计算可取消、限量、超时终止。Worker 不直接操作 DOM，仍有网络等能力，不能承担任意第三方代码的完整隔离 |
 
-Card 或 Tool Message 不直接操作具体组件，只请求打开一个稳定 Target：
-
-```ts
-export type WorkbenchTarget =
-  | { type: "file"; path: string; line?: number }
-  | { type: "review"; turnId?: string }
-  | { type: "terminal"; sessionId: string }
-  | { type: "browser"; url?: string; tabId?: string }
-  | { type: "chart"; spec: ChartSpec }
-  | {
-      type: "plugin";
-      pluginId: string;
-      rendererType: string;
-      payload: unknown;
-    };
-```
-
-Workbench 根据 `target.type` 或 `pluginId + rendererType` 查询 Renderer Registry。这样顶部菜单、Tab 切换以及 `Add to AI` 与底层渲染技术解耦。
-
-#### 方案一：声明式 UI
-
-业务方不传入可执行组件，而是通过 SDK 返回受控 UI schema：
+声明式视图只描述允许的数据和动作。例如一份表格可声明列、行和「打开详情」，业务方无需把 React 组件交给宿主。
 
 ```ts
 interface PluginView {
-  type: "chart" | "table" | "form" | "markdown" | "layout";
-  title: string;
-  content: readonly ViewNode[];
-  actions?: readonly ViewAction[];
+  type: "chart" | "table" | "form" | "markdown" | "layout"
+  title: string
+  content: readonly ViewNode[]
+  actions?: readonly ViewAction[]
 }
 ```
 
-真正的 React 组件由宿主渲染。这种方案：
-
-- 与宿主主题、布局、Accessibility 和交互完全一致。
-- 宿主可以直接实现 selection、reference 和 `Add to AI`。
-- 不执行业务 DOM 代码，安全边界和兼容性最好。
-- 适合图表、表格、表单、Markdown、工具结果和文件摘要。
-- 限制是业务 UI 必须遵守宿主支持的 schema，不能任意实现视觉和交互。
-
-声明式 UI 应作为开放插件的默认 UI 能力。
-
-#### 方案二：受信任的远程 Framework Renderer
-
-受信任的内部业务可以通过远程 ESM 注册 `mount()` Renderer，在 mount 内使用 React、Vue 或其他框架。它具备最完整的 UI 自由度，性能和交互也最接近宿主原生组件。
-
-这一方案对应本章后续的 Remote ESM 加载流程。它不是把插件 npm 包安装进宿主，而是运行时加载业务方独立部署的 entry。
-
-限制是远程代码与宿主运行在同一个 JavaScript 环境，拥有与宿主接近的执行权限，因此必须进行来源、版本、权限和发布审核，只适合受信任插件。
-
-#### 方案三：Web Component + Shadow DOM
-
-业务方可以把 UI 注册成 Custom Element，由宿主创建元素并传入 Target 与 Plugin API：
-
-```ts
-customElements.define("order-detail-view", OrderDetailElement);
-```
-
-Shadow DOM 可以降低样式泄漏和 DOM 结构冲突，且不要求双方使用相同框架。它适合技术栈不同、但仍属于受信任范围的团队。
-
-需要明确：
-
-- Shadow DOM 不是安全沙箱。
-- JavaScript 仍然可以访问 `window` 和宿主页面。
-- 全局 Portal、快捷键和主题传递仍需 SDK 约定。
-- Custom Element 名称全局唯一，版本并存需要额外命名或加载策略。
-
-#### 方案四：Worker + 宿主渲染
-
-插件的状态计算、数据转换和业务逻辑运行在 Web Worker；Worker 不能直接操作 DOM，只能向宿主发送 UI schema、state patch、action 和 AI context：
-
-```text
-Plugin Worker
-  ├─ business state
-  ├─ data transformation
-  └─ action handling
-          │
-          │ schema / patch / event
-          ▼
-Host Declarative Renderer
-```
-
-这种方案可以减少业务逻辑阻塞主线程，并比远程 Framework Renderer 更容易控制 UI 权限。它适合计算较重、需要开放给更多业务方，但 UI 又能接受声明式协议的插件。
-
-Worker 同样不是任意代码的完整安全沙箱，仍需要超时、资源、网络和消息大小限制；但因为它不能直接操作 DOM，风险面明显小于远程 ESM Renderer。
-
-#### 四种方案的选择
-
-| 方案 | UI 自由度 | DOM 隔离 | 安全边界 | 框架耦合 | 推荐场景 |
-| --- | --- | --- | --- | --- | --- |
-| 声明式 UI | 中 | 宿主控制 | 最好 | 无 | 开放插件、图表、表格、表单 |
-| 远程 Framework Renderer | 最高 | 无 | 受信任代码 | mount 协议下较低 | 内部复杂业务 UI |
-| Web Component + Shadow DOM | 高 | 样式/结构隔离 | 受信任代码 | 无 | 多技术栈内部团队 |
-| Worker + 宿主渲染 | 中 | 不能直接操作 DOM | 较好 | 无 | 重计算、开放业务逻辑插件 |
-
-推荐优先级：
-
-1. 能表达成 schema 的 UI 使用声明式 Renderer。
-2. 复杂且受信任的内部 UI 使用远程 Framework Renderer。
-3. 跨框架、需要样式封装的可信 UI 使用 Web Component。
-4. 逻辑复杂但 UI 可以受控时使用 Worker + 声明式 Renderer。
-5. 只有必须运行任意且不可信的第三方 UI 时，才回退到 iframe 或桌面独立进程。
-
-#### 统一的 AI 引用能力
-
-四种 Renderer 必须使用同一套 Workbench 协议，不能分别实现 AI 联动：
-
-```ts
-interface WorkbenchRendererHandle {
-  getSelection?(): ContextReference | null;
-  subscribeSelection?(
-    listener: (reference: ContextReference | null) => void,
-  ): () => void;
-  dispose(): void;
-}
-```
-
-- 声明式 Renderer 由宿主直接产生 `ContextReference`。
-- 远程 Framework Renderer 和 Web Component 通过 scoped Plugin API 上报 selection。
-- Worker 通过结构化消息上报 selection/context。
-- Workbench 顶部统一显示 `Add to AI`，再把当前 reference 交给正常的消息/context 流程。
-
-因此，能否实现 Codex 风格的联动主要取决于统一 Workbench Target、Renderer 和 ContextReference 协议，而不是是否使用 iframe。
+**已有网站和 MCP App 是两类接入。** 网站只提供 URL 时，按第 24.6 节决定预览或外开。MCP App 的 UI 资源、工具结果与选区使用 [MCP Apps 的消息协议](https://modelcontextprotocol.io/extensions/apps/overview)。两者均无需打包成远程 ESM。业务视图根据需要上报选区，宿主按能力展示操作。只有接入聊天的宿主才需要「加入输入框」。
 
 ### 19.3 标准边界
 
 以下部分使用 Web 平台标准：
 
 - ESM `import` / `export`。
-- 动态 `import(url)`。
+- 在独立隔离页面内动态 `import(url)`。
 - HTTPS、CORS 和浏览器缓存。
 - 可选的 Import Maps、Shadow DOM 和 Web Components。
 
@@ -999,7 +865,7 @@ interface WorkbenchRendererHandle {
 - `activate()` / `dispose()` 生命周期。
 - Renderer 注册与 `mount()` / `unmount()` 契约。
 - Plugin API、权限和事件协议。
-- AI context、selection、reference 和 message payload 约定。
+- 选区、来源、打开请求和消息格式。
 - `apiVersion` 兼容、禁用、升级与回滚规则。
 
 实现可以借鉴 single-spa Parcel 的生命周期和 Module Federation 的远程加载设计，但第一版不需要引入完整微前端框架。
@@ -1065,14 +931,14 @@ export default definePlugin({
 });
 ```
 
-宿主必须显式调用 `activate()`，不要依赖远程模块加载时修改全局变量的副作用。这样才能统一处理权限注入、错误、重复加载和卸载。
+隔离页面的加载器显式调用 `activate()`，管理注册、错误和卸载。主页面只接收校验后的状态事件。
 
 ### 19.6 Framework-neutral Renderer
 
 Renderer 不直接要求 React Component，而是使用与框架无关的 mount 协议：
 
 ```ts
-export interface RemoteRenderer<TTarget = unknown> {
+export interface RemoteRenderer<TTarget = WorkbenchTarget> {
   readonly type: string;
 
   mount(options: {
@@ -1083,7 +949,7 @@ export interface RemoteRenderer<TTarget = unknown> {
 }
 ```
 
-业务方可以在 `mount()` 内部自行创建 React root、Vue app 或其他 UI 实例。关闭 Card/Tab、切换插件版本或销毁 Workbench 时，宿主调用返回的 cleanup。
+这里的 `container` 属于隔离页面。业务方可以在 `mount()` 内自行创建 React root、Vue app 或其他 UI 实例。关闭 Card/Tab、切换版本或销毁 Workbench 时，隔离页调用返回的清理函数，外层独立回收容器。
 
 React 插件示例：
 
@@ -1095,8 +961,8 @@ export function mountOrderPanel({ container, target, api }) {
 
   root.render(
     <OrderPanel
-      orderId={target.orderId}
-      onAddReference={(reference) => api.ai.addContext(reference)}
+      orderId={target.id}
+      onSelectionChange={(ids) => api.ui.setSelection({ kind: "order", ids })}
     />,
   );
 
@@ -1108,39 +974,26 @@ export function mountOrderPanel({ container, target, api }) {
 
 ### 19.7 Plugin API
 
-建议按照能力域划分 API，并为每个插件创建受权限限制的实例：
+`activate` 和 `mount` 获得的对象只在当前隔离页面内有效。下例省略主题和语言等展示能力。类型定义见第 24.3 节。
 
 ```ts
-export interface PluginAPI {
+interface PluginAPI {
   readonly ui: {
-    registerRenderer(renderer: RemoteRenderer): () => void;
-    open(target: WorkbenchTarget): void;
-    close(tabId?: string): void;
-    setSelection(reference: ContextReference | null): void;
-  };
+    registerRenderer(renderer: RemoteRenderer): () => void
+  }
+}
 
-  readonly ai: {
-    addContext(context: AIContext): void;
-    sendMessage(message: PluginMessage): Promise<void>;
-    subscribe(listener: AIEventListener): () => void;
-  };
-
-  readonly host: {
-    getTheme(): ThemeSnapshot;
-    getLocale(): string;
-    getPluginConfig<T>(): T;
-    subscribeTheme(listener: ThemeListener): () => void;
-  };
+interface RendererPluginAPI {
+  readonly ui: {
+    setSelection(selection: WorkbenchSelection | null): void
+    requestOpen(target: WorkbenchTarget): void
+  }
 }
 ```
 
-需要统一约定：
-
-- 插件上报给 AI 的 context/reference 必须是可序列化数据，不能直接传 DOM 或 React state。
-- 插件主动发送消息时仍进入宿主正常发送流程，插件本身不操作 Message Queue。
-- AI 订阅返回的是稳定的公共事件，不暴露 Agent Adapter 内部事件。
-- 所有 subscription 和 Renderer registration 都必须返回 cleanup。
-- `activate()` 取得的 API 已经绑定 plugin id 和 permissions，插件不能伪造身份。
+- `registerRenderer` 在隔离页内关联视图名与挂载函数。宿主只接收声明及就绪状态，函数、DOM 和框架实例都留在页内。
+- 每次挂载由宿主绑定实例、来源、版本和权限。上报选区不会触发写入，打开请求也必须经过宿主检查。子页不能指定自己的权限、当前会话、目标标签或执行脚本。
+- 移除原草案中默认提供的直接发消息、订阅聊天和修改草稿能力。应用需要联动时由外部适配器提供受控动作。关闭后即使插件的清理函数失败，宿主仍会从外部撤销连接。
 
 ### 19.8 Manifest 与运行时配置
 
@@ -1156,9 +1009,8 @@ Manifest 建议使用版本化、可缓存的静态 JSON：
   "renderers": ["order-detail"],
   "permissions": [
     "ui.registerRenderer",
-    "ui.open",
-    "ai.addContext",
-    "ai.sendMessage"
+    "ui.requestOpen",
+    "ui.setSelection"
   ]
 }
 ```
@@ -1178,10 +1030,10 @@ interface RemotePluginConfig {
 1. 获取并校验 Manifest。
 2. 检查 plugin id、`apiVersion`、来源和权限。
 3. 将 Manifest 中的 Renderer type 登记为 lazy placeholder。
-4. 用户首次打开对应 Renderer 时执行动态 `import(entryUrl)`。
+4. 用户首次打开对应 Renderer 时，宿主创建隔离页面。页面内的加载器在握手通过后执行 `import(entryUrl)`。
 5. 创建 scoped Plugin API 并调用 `activate()`。
 6. 确认插件实际注册了声明的 Renderer。
-7. 缓存加载 Promise，避免并发重复加载。
+7. 仅在同一隔离实例中按版本缓存加载 Promise，避免并发重复加载。
 8. 禁用、升级或销毁时执行 Renderer cleanup 和 plugin dispose。
 
 ### 19.9 构建与部署
@@ -1227,7 +1079,7 @@ https://plugins.example.com/order-plugin/
 
 ### 19.10 依赖与体积策略
 
-第一版允许插件把 React 和自身依赖打进远程产物：
+引入隔离加载器后，插件可以把 React 和依赖打进远程产物。
 
 - 不增加宿主首屏 bundle。
 - 只有实际打开插件时才产生下载和内存成本。
@@ -1236,7 +1088,7 @@ https://plugins.example.com/order-plugin/
 配套策略：
 
 - 按需加载并缓存同一版本的 import Promise。
-- Card hover、即将打开或浏览器 idle 时可选预加载。
+- 预加载仅用于已通过授权的静态资源，悬浮和搜索不会启动远程页面或插件。
 - 插件关闭时必须 unmount，但已下载模块通常保留浏览器缓存。
 - 大型编辑器、图表和数据资源由插件内部继续 lazy load。
 
@@ -1244,7 +1096,7 @@ https://plugins.example.com/order-plugin/
 
 ### 19.11 样式、Portal 与宿主联动
 
-受信任插件可以挂载到宿主创建的 Shadow Root，以减少 CSS 冲突：
+隔离页面内的宿主节点可以创建 Shadow Root 来减少 CSS 冲突。
 
 ```ts
 const shadowRoot = host.attachShadow({ mode: "open" });
@@ -1256,89 +1108,31 @@ shadowRoot.appendChild(mountPoint);
 
 - Shadow DOM 只是样式和 DOM 封装，不是安全边界。
 - 插件需要从 SDK 获取 theme tokens，不能假设宿主 CSS 可以穿透 Shadow Root。
-- Modal、Tooltip、Dropdown 等 Portal 应通过 Plugin API 请求宿主渲染，或者明确挂载到插件自己的 Shadow Root。
-- 选中内容和 `Add to AI` 统一转换为 `ContextReference`，Workbench 不读取插件内部 DOM。
+- 插件的弹窗、提示和菜单挂载在隔离页内。工作台的关闭、重试和授权操作由外部宿主渲染。
+- 插件主动报告 `WorkbenchSelection`。Workbench 不读取插件内部 DOM。外部宿主按需注册选区操作。
 
 ### 19.12 安全边界
 
-远程 `import()` 的模块与宿主拥有相同的 JavaScript 执行权限。即使使用 Shadow DOM，也可以访问 `window`、DOM、Cookie、Storage 和网络。因此远程 ESM 必须限定为受信任业务插件，并至少具备：
+远程模块与加载它的页面共享 JavaScript 权限。把 `import(entryUrl)` 放在 Chat 页会让远程模块能够访问页面对象。只给它一个小 API 或改用 Shadow DOM 都无法消除这种权限。首版使用[第 24 节](#24-右侧-workbench-首版设计)的隔离与故障恢复约束。
 
-- HTTPS 和来源 allowlist。
-- 固定、不可覆盖的版本 URL。
-- Manifest 与 `apiVersion` 校验。
-- 权限声明和 scoped API。
-- 发布审核或签名/完整性校验。
-- 加载失败、渲染错误和异步 rejection 隔离。
-- 加载超时、禁用和版本回滚机制。
-- Renderer 与订阅泄漏监控。
-
-浏览器中不存在“允许任意第三方代码直接操作宿主 DOM，同时又具有完整安全隔离”的方案。不可信 UI 必须使用 iframe、Worker + 声明式宿主渲染，或桌面端独立进程。
+- 发布时校验 HTTPS 来源、固定版本、完整性、依赖来源、`apiVersion` 和权限。启用、停用和回滚由宿主控制。运行时按当前用户授权再收窄权限。
+- 只在隔离环境启动插件加载器。注册、就绪和选区事件均受来源与实例校验，能力按标签授予。业务视图不能直接访问 Chat 的 DOM、凭据、Store、Runtime 或发送队列。
+- 监听初始化超时、脚本失败、断连和资源占用。销毁不依赖远端回复。无法满足隔离等级时退回只读数据、外部打开或拒绝加载。
 
 ### 19.13 与 Runtime Core 的边界
 
-这一方案不应该修改：
-
-- `ChatRuntimeSnapshot`。
-- `BranchMessageHub`。
-- `FrameSlot`。
-- Agent Adapter 协议。
-- Message Queue 内部实现。
-
-建议新增独立层：
-
-```text
-src/plugins/workbench-host/
-  contracts.ts
-  PluginManifest.ts
-  RemotePluginLoader.ts
-  PluginRegistry.ts
-  createScopedPluginAPI.ts
-  RemoteRendererHost.tsx
-  index.ts
-```
-
-Workbench Plugin Host 可以订阅 Runtime 的公共状态并向插件投影稳定事件，但插件不能反向写入 Runtime 内部状态。发送消息、添加上下文和打开面板都通过已有公共能力或业务层 Controller 完成。
+`ChatRuntimeSnapshot`、`BranchMessageHub`、`FrameSlot`、Agent Adapter 协议和 Message Queue 保持原样。独立 Workbench 不订阅它们。需要的消息定位和引用写入由聊天接入层提供。远程加载能力将来作为工作台的资源提供方接入，不单独维护一套标签、焦点或历史。
 
 ### 19.14 分阶段实施建议
 
-本节阶段聚焦远程 Workbench Plugin Host；用户配置、Agent/Skill/MCP 目录和 Composer `/` 入口作为同一扩展体系的上层阶段，见第 20.4 节。两条实施线共用 Plugin Manifest 与权限边界，但不要求 UI POC 等待远程加载器完成。
-
-第一阶段：
-
-- 定义 `plugin.json`、`apiVersion` 和 Plugin SDK types。
-- 实现 Remote ESM loader、加载 Promise 缓存和 `activate/dispose`。
-- 实现 `registerRenderer()` 与 framework-neutral `mount()`。
-- 支持 runtime config、来源 allowlist 和 Error Boundary。
-- 提供一个独立部署的最小 React 示例插件。
-
-第二阶段：
-
-- `ai.addContext()`、`ai.sendMessage()` 和 AI event subscription。
-- selection/reference 与 `Add to AI`。
-- 主题、语言、宿主 Overlay/Portal 能力。
-- 插件权限、禁用、升级和回滚。
-
-第三阶段：
-
-- SDK CLI、Manifest schema 校验和本地联调服务。
-- 预加载、性能观测和插件资源诊断。
-- 根据真实体积数据决定是否引入 Module Federation/Import Maps。
-- 为不可信插件补充 iframe 或 Worker + 声明式 UI Renderer。
+1. 第 24 节的独立工作台已完成，独立挂载、视图失败与聊天侧故障恢复均有测试。
+2. 首版已接入有限的网页预览和 MCP 经营看板。扩大可用范围前逐个核对来源、权限、生命周期和降级路径。端点注册不授予 UI 执行权限。
+3. 有独立部署需要时，再按本节引入版本化清单、隔离页内的 SDK、加载器、注册和卸载。用一个独立发布的示例验证禁用、更新和回滚。
+4. 按真实数据决定是否需要 SDK CLI、联调工具、性能监控、预加载和共享依赖。业务命令与 UI 可来自同一插件，但注册、权限和生命周期分别管理。
 
 ### 19.15 最终建议
 
-第一版保持加载协议简单：
-
-```text
-Runtime Config
-  + Versioned Manifest
-  + Remote ESM import
-  + activate/dispose
-  + registerRenderer/mount
-  + Scoped Plugin API
-```
-
-业务方仍然可以使用完整的 SDK 主动注册组件、上报 AI context、发送消息和监听公共状态，但其 UI 构建、依赖和部署完全独立。未来如果将 ESM loader 替换为 Module Federation，上层 Manifest、Plugin SDK、Renderer 和 AI 交互协议可以保持不变。
+统一资源定位、交互与关联。每种内容按实际风险选择运行环境。工作台向宿主暴露稳定的小接口，后续替换远程模块构建或加载方式时，不改变宿主打开资源和处理选区的方式。
 
 ## 20. 统一扩展目录、可配置 Agent 与 Composer 调用
 
@@ -1760,9 +1554,11 @@ completed（整个循环结束后一次）
 | --- | --- | --- | --- |
 | `@风险检查` | 插入引用，不弹窗、不自动预览 | `[风险检查]` | 带上版本化引用，不执行额外前端逻辑 |
 | `@基金筛选` | 打开选择器，确认前不插入任何工具节点 | 确认后才有 `[基金 A、基金 B]`，取消则没有 | 读取最终选中的 ID，生成后端参数 |
+| `/Stock Screener` | 打开条件选股，预览问句可手动修改 | 确认后把问句追加到已有正文末尾 | 作为普通文本发送 |
+| `/Stock list` | 按市场、代码或名称选股 | 每只股票生成独立引用，如 `[平安银行....000001]` | 在原位置写入 `[stock:000001]`，前导零保留 |
 | `/紧凑模式` | 切换显示密度并反馈当前状态 | 保留原正文，不插入引用 | 不参与发送 |
 
-三条路径都来自同一个注册表。**入口决定能找到什么，注册声明决定选中后做什么，发送只处理草稿里仍然存在的引用。**
+这些命令使用同一个注册表。**入口决定能找到什么，注册声明决定选中后做什么，发送只处理草稿里仍然存在的引用。**
 
 ### 23.1 对照 Codex 的产品流程与资源机制
 
@@ -1851,7 +1647,7 @@ type CommandBehavior =
 | `select` | 注册方提供什么 | 宿主负责什么 |
 | --- | --- | --- |
 | `reference` | 资源绑定与名称 | 在触发位置插入一个引用。无额外请求、弹窗、预览或自动发送。 |
-| `picker` | 选择组件、返回值校验器，可选再次编辑 | 关闭候选菜单，移除本次触发串并记住位置。只在确认且校验成功后插入一个结果引用。取消、Esc、遮罩关闭均不写入。 |
+| `picker` | 选择组件。生成引用时需提供值校验器，可选再次编辑 | 关闭候选菜单，移除本次触发串并记住位置。确认后追加普通文本或一次写入全部通过校验的结果引用。取消、Esc、遮罩关闭均不写入。 |
 | `action` | `run`，例如切换紧凑模式或打开设置 | 调用一次并显示反馈。保留其余草稿，不产生引用，不允许配置发送钩子。需要确认的外部操作在实际执行前另行确认。 |
 
 选择器只接收本次交互所需参数。宿主提供对话框、关闭、焦点恢复与取消信号。业务组件自行管理检索、分页、选中项和错误，不接触 Tiptap。首次打开没有 `initial`，再次编辑传入原值副本。确认、取消只能有一个生效。校验失败时保留弹窗内的选择并显示原因。列表翻页或搜索后，已勾选项按 ID 保留。
@@ -1864,7 +1660,7 @@ type Choice<T> = { label: string; value: T }
 type PickerProps<T> = {
   initial?: Readonly<T>
   signal: AbortSignal
-  confirm(choice: Choice<T>): void
+  confirm(result: { kind: "text"; text: string } | Choice<T> | Choice<T>[]): void
   cancel(): void
 }
 
@@ -1914,7 +1710,7 @@ const unregister = catalog.register(research, {
 | `submit` | 适用场景 | 发往后端的内容 |
 | --- | --- | --- |
 | `reference` | 选中固定资源即可，例如 Skill | 宿主生成的版本化目标。后端解析目标，无需发送 Skill 正文或 Agent Prompt。 |
-| `text` | 只需要可见文本，例如业务术语 | 仅发送已确认的完整展示文字，不带命令身份、隐藏值或执行请求。 |
+| `text` | 选股问句、股票代码等纯文本 | 默认使用正文或标签。绑定提供 `formatText(value)` 时，复制和发送统一使用它返回的文本。不会生成执行请求。 |
 | `prepare` | 需要根据最终选择或上下文处理内容 | 仅在发送时调用 `prepareSubmit`。可返回结构化意图、替换本段的文本或阻止发送的错误。 |
 
 `picker` 返回业务值时必须选择 `prepare` 或明确选择 `text`，避免误用静态引用丢失选项。静态引用也可选择 `prepare`，此时 `value` 为 `null`，处理器可读取获准提供的草稿。真正的业务写操作留给最终执行方，预处理不得提前产生订单、订阅等副作用。
@@ -1975,13 +1771,15 @@ const unregister = catalog.register(research, {
 - 普通引用原位插入。支持一条消息混用多个插件和多次同名选择。编辑某个基金引用只更新它自己的 `refId`，取消编辑保留原值。未声明 `editable` 的引用仅可选中和删除，不弹窗、不重放命令。
 - 首次弹窗只清除本次查询，并在编辑器内部保留临时书签。用 [ProseMirror 位置映射](https://github.com/ProseMirror/prosemirror-transform/blob/master/src/map.ts)随事务更新书签。确认时核对当前草稿、调用实例和锚点，成功后一次事务写回并恢复焦点。锚点被删、旧弹窗被替换、会话切换或卸载时取消本次调用，晚到回调不得写到新位置。
 - Backspace 整体删掉引用，撤销或重做同时恢复标签和绑定。外部粘贴按普通文字处理，不能从 HTML 属性或同名文本推断执行身份。可信的内部复制生成新的 `refId`。恢复历史或切回草稿时只重建节点和可用状态，不触发选择、预处理或执行。
-- 发送按文档树依次读取文字、换行与节点，不能只取纯文本或最后一个引用。普通消息照常发送。建议初版保留非空正文要求，只有引用时提示补充问题。业务若支持无正文运行，应单独声明并让用户明确确认。
+- 发送按文档树依次读取文字、换行与节点，不能只取纯文本或最后一个引用。普通消息照常发送。只有工具引用时提示补充问题。声明了 `formatText` 的股票引用会产生正文，可单独发送。
 
 ### 23.5 评审与验收
 
 | 需要验证的实际情形 | 期望行为 |
 | --- | --- |
 | 同时注册内部紧凑模式和投研插件，再新增一种业务类型 | `/` 只看到内部功能，`@` 可搜索二者。新类型复用三种交互之一，不改编辑器。 |
+| 选择多个条件后手工补充问句，再改一个数值区间 | 替换原区间，保留其余内容，确认后可直接改写正文。 |
+| 选择多只股票，移除一只，再发送并重新编辑 | 撤销可整批恢复。两路请求按顺序保留剩余代码，重新编辑恢复带名称的引用。 |
 | `@风险检查` 后接 `@基金筛选`，取消一次再确认两只基金 | Skill 直接引用，取消不留工具节点，确认后两个引用共存。发出前没有业务执行。 |
 | 选中基金 A、B，编辑改成 B、C，再删除另一处同名引用 | 最终只处理仍存在的引用和 B、C。手打的同名文字保持普通正文。 |
 | 同时选中两个互斥 Agent，或两家插件都有「风险检查」 | 互斥项明确提示，同名项按来源区分，绝不依靠展示名决定执行目标。 |
@@ -1995,7 +1793,21 @@ const unregister = catalog.register(research, {
 
 - [插件模块](src/features/plugin-command/index.ts)独立于 demo。宿主创建 `CommandCatalog`，只在初始化时提供内部命令。外部配置通过 `PluginWorkspace` 获取并注册。`CommandComposer` 通过 `ComposerApi` 暴露草稿、焦点和引用操作，插件拿不到 Tiptap 实例。聊天页只负责运行时、排队与发送。
 - `GET /api/workspace/catalog` 返回启用状态、插件清单、Skill 摘要和 MCP 服务。进入设置后可搜索、刷新、新增、编辑、停用或删除。内置资源只能停用。`POST /plugins`、`POST /skills`、`POST /mcp` 均相对于 `/api/workspace`。传入上次读取的 revision，新建传 0。后端校验并原子写入新版本，冲突返回 409。成功后同步当前聊天菜单，未发布草稿不注册。
-- 引用消息携带 `submissionId` 和有序 `parts`。直接引用 Skill 或 MCP 服务时使用 `skill:<id>`、`mcp:<id>`，组合插件保留自身标识和固定资源版本。后端再次验证可用性与动作类型，手动输入同名文本不会触发命令。`/` 紧凑模式在本地执行。
+- 含后端待解析引用或意图的消息携带 `submissionId` 和有序 `parts`。直接引用 Skill 或 MCP 服务时使用 `skill:<id>`、`mcp:<id>`，组合插件保留自身标识和固定资源版本。后端再次验证可用性与动作类型，手动输入同名文本不会触发命令。`/` 紧凑模式在本地执行。
+
+#### 开发者添加内置功能
+
+[股票插件](src/features/plugin-command/plugins/stocks/index.ts)在 `manifest.commands` 定义稳定 ID、名称、别名、操作方式和资源，`bindings` 按 ID 绑定组件。通过功能模块的 [index.ts](src/features/plugin-command/index.ts) 导出，宿主 [ExtensionPocPage](src/chat/demo/extension-poc/ExtensionPocPage.tsx) 在 `usePluginCatalog` 的 `internal` 列表注册。通过 `/` 或 `@` 均可搜索。后台发布的插件不能覆盖该命名空间。
+
+- Stock Screener 参考[同花顺问财的条件选股](https://www.iwencai.com/screener)，把 66 个指标分成技术面、行情面、基本面、财务面、阶段表现、特色数据。选择下拉项会拼接问句，再选同一项可移除，数值区间同组替换。确认时返回 `{ kind: "text", text }`，只在草稿末尾追加文本。筛选条件由[本地规则](src/features/plugin-command/plugins/stocks/conditions.ts)生成，确认不会自动发消息或请求行情。
+- Stock list 返回按勾选顺序排列的 `Choice[]`。每个 `value` 为六位代码字符串，`validate(value, label)` 核对名称和代码。校验完成后用同一事务插入，每只保留独立的 `refId`。`formatText` 保证纯文本复制和消息正文中的代码一致。与 Skill 等混用时，代码仍在有序 `parts` 的文本段中。历史中的 `commandDraft` 用于显示与重新编辑，模型只读取消息文本。
+- 已用浏览器验证单项编辑、批量撤销、搜索、多选、复制和刷新后重新编辑。A/B 请求和 Redis 模型历史均验证了 `[stock:000001][stock:600519]`。静态名单仅用于交互，不提供证券行情。
+
+#### 用户消息回显
+
+[用户消息正文](src/features/plugin-command/CommandMessageContent.tsx)根据发送时保存的 `commandDraft` 逐项还原文字、换行和引用标签，沿用输入框样式。标签只读，不提供单项编辑和删除。点击整条消息的「重新编辑」才恢复可操作的草稿。当前目录中的改名、停用和版本更新不影响历史标签，重新发送时再按第 23.3 节校验。没有可用快照时显示原文，不从手打标记推断命令。
+
+例如，输入框与已发消息都显示 `[平安银行....000001]`。请求正文和模型历史仍为 `[stock:000001]`。消息回显不创建 Tiptap 实例，也不调用插件。
 
 #### Skill 文件包
 
@@ -2007,7 +1819,7 @@ const unregister = catalog.register(research, {
 
 - 进入「MCP 服务」新增，或从「新建插件 → MCP → 新增 MCP 服务」进入。填写免认证的 Streamable HTTP 端点，测试连接并勾选需要的工具。内嵌弹窗的「发布并添加」会保留原插件草稿。服务发布与插件发布彼此独立。
 - `POST /mcp/test` 只初始化和枚举模型可见工具，发布时复核勾选范围。打开输入框选择器时，`GET /mcp/{id}/tools?revision=…` 返回仍然可用的已选工具。提交时只传 `toolName`，服务地址由后端解析。服务更新后需在关联插件显式确认新版本。
-- 显式选择工具时，后端只向模型提供本次选中的 MCP 工具，工具参数由模型按 schema 生成。A/B 对比时仅 A 能调用所选工具，B 分析问题。调用结果通过已有工具事件和模型续答返回。普通对话仍可使用已启用的内置工作区服务。自定义端点不向内置 MCP App 桥注入网页。
+- 显式选择工具时，后端只向模型提供本次选中的 MCP 工具，工具参数由模型按 schema 生成。A/B 对比时仅 A 能调用所选工具，B 分析问题。调用结果通过已有工具事件和模型续答返回。普通对话仍可使用已启用的内置工作区服务。仅当服务地址与 `copilot.mcp.url` 完全相同时，允许通过内置 MCP App 桥展示卡片。旧工作区在读取目录时会升级内置服务命令，保留原有启停状态和历史版本。
 - 支持公网标准 HTTPS，受信的内网或 HTTP 端点由部署者通过 `copilot.mcp.allowed-urls` 明确配置。OAuth、密钥托管、stdio 和有副作用操作的单独审批仍待设计。
 
 #### 会话与 Redis
@@ -2015,3 +1827,305 @@ const unregister = catalog.register(research, {
 - `GET/POST /api/workspace/sessions` 查询和新建会话。`GET /sessions/{id}` 与 `GET/PUT /sessions/{id}/messages` 分离目录和可见历史，`PUT /sessions/{id}/title` 更新标题。每个会话按顺序保存，未加载完成时不回写，版本冲突保护其他页面的新消息。
 - [页面数据访问](src/chat/demo/extension-poc/chatHistory.ts)只收发普通数据。聊天页恢复 Agent A 主历史，包括命令快照、引用与工具卡片。切换设置保留当前聊天，切换会话释放旧 Runtime。模型按 `threadId` 独立追加消息，默认读取最近 10 条。
 - 后端通过 Spring Data Redis 的 `StringRedisTemplate` 保存工作区、版本、消息列表和提交去重键。资源与会话不设置过期时间，去重窗口 24 小时。持久化级别取决于 Redis 的部署配置。当前未启用语义检索或独立的 Spring AI 记忆仓库。
+
+### 23.7 资源与输入框的后续优化
+
+> 2026-12-13 核对。保留注册、选择、发送三段流程，已补上批量插入。
+
+| 优先级 | 当前具体问题 | 建议与验收 |
+| --- | --- | --- |
+| 已实现 | [输入框](src/features/plugin-command/composer/CommandComposer.tsx)支持外部批量插入 | 沿用校验、互斥组、光标和撤销逻辑。任一项失效时草稿保持原样，成功后一次撤销整批 |
+| 随下一种资源做 | [资源配置](src/features/plugin-command/settings/ResourceEditor.tsx)和[资源实现](src/features/plugin-command/plugins/providers.ts)分别判断分类、默认命令、允许的行为与绑定 | 每种资源在同一处声明分类、可选交互、发送方式和校验。配置表单与安装校验共享声明，后端保留独立鉴权与参数校验。新增资源不需要修改 Tiptap。 |
+| 补齐发送规则 | [发送准备](src/features/plugin-command/submission.ts)根据是否有 `formatText` 判断引用能否单独发送，格式化和发送资格因此耦合 | 独立声明「可单独发送」。股票可以直接发，Skill 仍需问题。改变复制格式不会改变发送资格。失效引用保留原标签，提示用户重新选择，禁止自动改用新版。 |
+
+### 23.8 输入框接收选择的约定
+
+外部调用方只提交已确认的选择。[ComposerApi](src/features/plugin-command/contract.ts) 已提供以下方法，输入框负责生成 `refId` 和执行一次原子写入。调用方不能替换整份草稿或触发发送。
+
+```ts
+insertReferences(key: CommandKey, choices: readonly Choice[]): readonly string[]
+```
+
+写入前校验当前注册版本和全部选项。输入框有选区时保留选中文字，在选区末尾插入。已有草稿不清空。输入框将新引用的 ID 返回给调用方。单项调用仍可使用 `insertReference`。
+
+## 24. 右侧 Workbench 首版设计
+
+> 2026-12-13 首版已接入 `/extension-poc`。第 24.1 节保留产品研究，第 24.2～24.4 节说明公共接口，第 24.5～24.6 节区分浏览器能力和隔离保证，第 24.7 节给出图表和聊天接入方式。
+
+**决策**　先让没有聊天的页面也能独立打开、切换、关联和关闭资源。聊天页只提供当前可用的资源、来源定位和「加入输入框」等操作。关闭工作台不得停止对话，打开资源也不等于把内容发给模型。
+
+### 24.1 Codex 如何组织工作区
+
+#### 桌面端能确认的行为
+
+| 观察点 | 证据 | 对我们有用的设计 |
+| --- | --- | --- |
+| 新标签页 | 本次截图中，顶部有标签、展开和收起。中间可搜索文件或输入 URL，下面有 Side chat、Terminal、Page、Files 和建议项。[浏览器指南](https://learn.chatgpt.com/docs/browser?surface=app)也确认新标签页和聊天链接均可打开网页 | 新标签页是资源入口。搜索、快捷项、推荐、消息卡片均可产生同一种打开请求。推荐算法未公开 |
+| 布局和标签 | [桌面端快捷键](https://learn.chatgpt.com/docs/reference/commands)支持全屏、并排、隐藏、切换及重开标签。[更新日志](https://learn.chatgpt.com/docs/changelog?type=chatgpt-desktop-app)的 26.409 和 26.410 还记录了拖动排序、文件预览和会话内终端标签 | 分开保存布局、标签实例和资源状态。收起后再展开应回到原来的位置 |
+| 文档和网页 | [Page](https://learn.chatgpt.com/docs/space/pages)是可以编辑、引用和评论的文档。[内置浏览器](https://learn.chatgpt.com/docs/browser?surface=app)使用独立于日常浏览器的配置，支持本地网页、元素评论和受控操作 | Page 以文档 ID 定位，网页以 URL 或已有浏览器标签定位。访问页面、读取选区和操作页面需要不同能力 |
+| 侧聊和终端 | [Side chat](https://learn.chatgpt.com/docs/app/slash-commands)可以与主会话并行。[Terminal](https://learn.chatgpt.com/docs/integrated-terminal)关联当前项目或 worktree，可执行脚本，当前输出可供助手读取 | 资源有自己的会话或进程。切换显示位置、读取输出、执行命令要分开授权 |
+| 从内容回到对话 | [浏览器评论](https://learn.chatgpt.com/docs/browser?surface=app)允许标记元素后再发送反馈。[更新日志](https://learn.chatgpt.com/docs/changelog)也记录了从 diff 在对应行打开文件、发送后预览所选文字 | 传递目标和具体位置，在用户确认时再生成引用。选区变化本身没有写入或发送权限 |
+
+**当前桌面客户端可见的打开接口**　`open_in_codex` 接受一个带类型的 `target`，默认发往发起请求的窗口和会话。可选的 `threadId` 负责投递范围。下面列出关键字段，省略了无关选项。该接口体现当前客户端对助手开放的能力，公开文档没有承诺它是面向第三方的稳定 SDK。
+
+| 目标 | 定位字段 | 区分的概念 |
+| --- | --- | --- |
+| `file`、`library-file` | `path` 与可选 `line`，或 `libraryFileId` | 同一文件可以从不同行打开。资料库文件有自己的 ID |
+| `page` | `pageId` | 可协作的文档与访问它的网页地址分开 |
+| `browser` | `url` 或已有 `tabId` | 新建一次浏览与找回某个已有浏览状态分开 |
+| `terminal` | 可选 `sessionId` | 终端会话、面板标签、模型一次命令的进程 ID 分开 |
+| `review` | 可选 `path`、比较视图或基准分支 | 同一文件可同时作为源码和差异视图打开 |
+
+例如，在当前会话请求展示一个文件中的第 48 行，输入只需要以下信息。`placement` 属于展示位置，`line` 属于阅读位置，都不决定文件身份。
+
+```json
+{ "placement": "right", "target": { "type": "file", "path": "docs/guide.md", "line": 48 } }
+```
+
+接口只负责请求展示。读取文件、操作浏览器或读取当前终端输出是其他能力。截图中的 Side chat 有独立入口，本次打开接口没有对应的 `target`。**新标签页上的每个入口不必都对应一种视图**，例如 Files 可以先打开选择器，再把用户选中的文件交给阅读器。
+
+#### 公开源码如何实现类似交互
+
+[OpenAI 的架构说明](https://openai.com/index/unlocking-the-codex-harness/)把会话运行与客户端展示分开。[App Server 协议](https://learn.chatgpt.com/docs/app-server)提供线程、轮次、文件和执行等能力。下面逐条引用的是 **Codex 开源终端客户端（TUI）**。它提供了可核对的实现参考，不能据此断言桌面端采用同一套代码、进程划分或插件注册表。
+
+| 公开实现 | 可复用的判断 |
+| --- | --- |
+| [打开请求](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/tui/src/open_in_codex.rs#L79-L124)校验路径和行号，限制待处理数量，在所属线程下解析路径，投递打开事件后返回 `queued` | 请求被接收和视图已可用是两个状态。不要用一个成功布尔值表示整个过程 |
+| [侧栏状态](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/tui/src/app/sidebar.rs#L82-L116)分别保存内容、`tabs`、`visits`、焦点、隐藏状态和待处理文档 | 拖动标签改变排列，切换标签改变最近访问，隐藏保留可恢复内容。后台完成的请求不能抢焦点 |
+| [文档打开逻辑](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/tui/src/app/sidebar_document.rs#L777-L871)按后端和路径查找已打开文档，区分用户与模型来源、实时阅读与快照，能复用时只移动定位点 | 资源身份、查看位置、访问权限独立。一个低权限请求不能通过复用已打开的高权限标签获得额外数据 |
+| [文档状态](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/tui/src/app/sidebar_document.rs#L267-L369)在本页处理加载、显示和错误。[文件监听](https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/tui/src/app/sidebar_document/watch.rs)随对应视图释放 | 每个标签独立加载、隔离错误、取消和清理，外层不重建会话 |
+| [主分支的链接返回逻辑](https://github.com/openai/codex/blob/main/codex-rs/tui/src/app/sidebar_visibility.rs#L34-L165)还记录跳转来源、焦点和阅读位置，处理重复跳转 | 标签顺序、最近访问顺序和链接返回路径解决三种不同的导航需求。来源关联另存，不随导航栈一起清空 |
+
+**我们的取舍**　Codex 的文件打开路径明确带有线程归属。我们把这个约束留在接入层，由外部绑定工作台实例与当前作用域。下面的统一资源注册是本项目的设计选择。公开的目标类型和 TUI 分支逻辑不能证明桌面端内部存在一个可安装任意组件的通用注册表。
+
+### 24.2 独立模块与新标签页
+
+[src/features/workbench/](src/features/workbench/index.ts) 独立维护标签、搜索、视图选择、交互分发和清理。不导入 `chat`、`plugin-command`、Tiptap、MCP 客户端或具体业务目录。可单独挂载一个空工作台，未提供资源时仍能看到新标签页和空状态。
+
+```mermaid
+flowchart TB
+  Entry["新标签页 · 搜索 · 推荐"] --> Open["统一打开请求"]
+  External["外部入口，例如消息卡"] --> Open
+  Open --> Provider["提供方检查访问范围"]
+  Provider --> Tabs["工作台复用或分配标签"]
+  Tabs --> View["解析资源并在允许的环境展示"]
+  View -->|"报告选区或关联目标"| Tabs
+  Tabs -->|"用户确认"| Actions["可选的宿主操作"]
+  Actions --> Locate["定位来源"]
+  Actions --> Draft["加入输入框"]
+```
+
+| 工作台负责 | 接入方负责 |
+| --- | --- |
+| 新建、排列、复用、激活、隐藏、关闭标签与恢复焦点 | 提供可见的快捷入口、资源搜索、规范化 ID、内容读取与鉴权 |
+| 显示加载、内容、错误和重试，约束视图权限和生命周期 | 提供领域视图和选区校验，例如文档行号、股票代码或订单 ID |
+| 管理当前选区、链接跳转、返回和可用操作 | 决定是否有「定位原消息」「加入输入框」「另开侧聊」，以及操作如何生效 |
+| 管理本实例内部的状态 | 决定工作台出现在哪个位置、归哪个作用域、何时销毁实例 |
+
+**新标签页的交互**
+
+- 顶部保留新建、标签、关闭、展开与收起。新标签页优先聚焦搜索。使用快捷入口或推荐打开资源时，优先占用当前空白标签。若目标已打开则切换过去，避免遗留多余空标签。
+- 搜索聚合已注册且有权限的资源。可识别的 URL 显示明确的打开方式，按 Enter 才导航。输入过程中不把查询发给未知站点。取消旧搜索，一个来源超时不阻塞其他结果。
+- 快捷入口根据当前宿主能力生成。可用资源少时直接列出，不展示空分类。推荐区提供本会话近期回复、打开过的图表和带标记的示例图表，不预加载网页、不自动打开、不启动终端。权限变化后重新过滤。
+- 当前快捷入口有会话回复、本地文件、股票列表和运行日志。输入网址可以打开网页资源。搜索框用方向键和 Enter 选择。标签用左右键切换、Shift 加左右键调序、Delete 关闭。工作台内按 Esc 收起，搜索有内容时先清空。
+
+### 24.3 资源接入和展示
+
+[WorkbenchStore](src/features/workbench/WorkbenchStore.ts) 按实例保存注册项与标签，配合 [Workbench](src/features/workbench/Workbench.tsx) 独立挂载。应用只从[公共入口](src/features/workbench/index.ts)导入，完整字段见[契约](src/features/workbench/contract.ts)。只有随宿主发布的接入代码能注册组件或动作。远程 UI 方案中的 `mount` 只适用于第 19 节隔离页内部。
+
+| 接口 | 职责 |
+| --- | --- |
+| `registerProvider` | 按 `type` 声明允许的 `views`、快捷项、搜索与可选地址识别。`canOpen` 检查可见性和权限，`resolve(target, signal)` 返回标题、图标和已批准的视图名 |
+| `registerView` | 把视图名绑定到本地 React 组件。组件拥有标签正文的全部布局，接收 `target`、`active`、`signal`、`selection`、`setSelection`、`requestOpen` 和 `fail`。内容由所属业务模块提供 |
+| `registerAction` | 宿主通过 `when` 和 `enabled` 决定动作是否显示和可用。`run(context, signal)` 在点击时重新验证选择，支持异步取消和成功后清空选择 |
+| `open` | 接受 `{ type, id, revision?, at? }`，可传 `{ source, mode, focus }`。同步返回标签 ID，解析与渲染随后完成。`mode: "new"` 强制新开，`focus: false` 不切换当前标签 |
+| `close`、`dispose` | 单页释放与整实例销毁。三种注册都返回可重复调用的注销函数。注销提供方时关闭其标签并撤销相关操作 |
+
+#### 给某种资源单独定义布局
+
+以下 TSX 可在前端项目根目录使用。外部为每个作用域创建一个实例，渲染 `panel`，离开该作用域时调用 `workbench.dispose()`。真实场景用已经获准访问的业务数据替换 `reports`。可以把报告详情做成分栏看板或可交互图表，外层标签栏与故障恢复保持一致。
+
+```tsx
+import { Workbench, WorkbenchStore } from "./src/features/workbench"
+
+const reports = new Map([["monthly", "月度报告"]])
+const workbench = new WorkbenchStore()
+
+workbench.registerView("report.detail", ({ target, setSelection }) => (
+  <article>
+    <h2>{reports.get(target.id)}</h2>
+    <button onClick={() => setSelection({ kind: "report", ids: [target.id] })}>
+      选中这份报告
+    </button>
+  </article>
+))
+workbench.registerProvider({
+  type: "report",
+  views: ["report.detail"],
+  shortcuts: [{ title: "月度报告", target: { type: "report", id: "monthly" } }],
+  canOpen: ({ id }) => reports.has(id),
+  resolve: ({ id }) => ({ title: reports.get(id)!, view: "report.detail" }),
+})
+workbench.registerAction({
+  id: "copy-title",
+  label: "复制标题",
+  when: ({ target }) => target.type === "report",
+  enabled: ({ target, selection }) => selection?.ids[0] === target.id,
+  run: async ({ target }) => {
+    const title = reports.get(target.id)
+    if (title) await navigator.clipboard.writeText(title)
+  },
+})
+
+export const panel = <Workbench workbench={workbench} />
+export const openReport = () => workbench.open({ type: "report", id: "monthly" })
+```
+
+提供方负责把 ID 规范化，作用域由宿主绑定。实例内的 `type + id + revision` 决定是否复用，`at` 只负责定位。若同一对象需要同时开两种独立视图，使用不同资源类型或显式新开，不能用不同权限的请求共享同一个标识。相同目标在解析中再次打开会复用请求。打开失败只影响该页，重试生成新的生命周期和 `AbortSignal`。解析超时为 15 秒，搜索等待上限为 4 秒。
+
+### 24.4 交互与关联
+
+工作台内部区分四个对象。资源可以长期存在，标签只活在当前实例里，选区随用户操作变化，来源关系用于回答「从哪里来」。
+
+| 概念 | 示例 | 生命周期 |
+| --- | --- | --- |
+| 资源 `target` | 文件 `docs/guide.md`、某次股票结果的快照 | 可按授权重新解析。标题和 URL 的显示文本不充当实例 ID |
+| 视图 `tabId` | 同一文档的阅读页和独立预览页 | 每次新建分配唯一 ID。关闭某个视图不删除资源 |
+| 选区 `selection` | 图表数据点的索引、按勾选顺序排列的两个代码 | 只属于当前视图的当前内容版本。重载后先失效，用户明确确认后才可生成可带走的引用 |
+| 关联 `source → target` | 说明文档指向明细、两条消息指向同一文件 | 由发起打开的宿主记录，可多对一。来源不可用时保留目标并提示，禁止跳到其他同名内容 |
+
+**交互**　受信视图通过回调报告失败、选区变化或请求打开关联目标。用户可执行的操作来自宿主注册，例如「在新标签打开」「定位来源」「加入输入框」。按钮由宿主绘制。宿主在显示和执行时核对来源、资源、选区类型、权限及当前版本。普通网页没有通道。远程视图不能调用任意宿主函数，也不能冒充用户点击按钮。
+
+**关联**　工作台维护目标间的导航和来源记录。外部来源可以登记为只支持定位的目标，由外部宿主处理。`source` 不授权读取原文，不能由子页面伪造。目标复用时保留多个来源，默认返回最近一次明确跳转的来源。失效来源不跳到同名内容。引用取当前选择的快照或受控 ID，之后改变选区或关闭标签不影响已有引用。
+
+例如，文件阅读器上报第 12～18 行的选区。单独运行时宿主可以只注册「复制选区」。聊天接入层另外注册「加入输入框」，点击时才用当前权限和版本获取相应行。两者接收同样的选区数据。外部宿主可以通过 `registerAction` 扩展操作，未提供的动作不展示。操作执行中禁止重复确认，切换来源或内容版本后取消过期操作。
+
+**三个容易混淆的顺序**
+
+- **标签排列**决定相邻切换顺序。拖动标签只改变排列。
+- **最近访问**决定关闭当前标签后默认切回哪一页。关闭后台标签不改变当前页。
+- **链接返回**记录用户从哪个位置跳来。A 文档第 48 行 → B 页面 → C 明细，点「返回」先回 B，再回 A 第 48 行。通过链接打开的新页直接关闭时优先恢复仍有效的来源。手动切换标签结束这次连续返回，保留可主动定位的来源。循环跳转不重复入栈。
+
+### 24.5 Terminal、Console 和网页
+
+| 用户要做的事 | 适合的资源 | Web 端能力 |
+| --- | --- | --- |
+| 看业务日志、工具进度和报错 | Console / 运行日志 | 消费当前应用主动提供的脱敏事件，按来源过滤，限制条数和大小。首版提供只读视图，不改写全局 `console`，不执行用户输入的脚本 |
+| 调试网页的 DOM、脚本或网络 | 浏览器开发者工具 | [Chrome Console](https://developer.chrome.com/docs/devtools/console/)用于日志和 JavaScript 调试。普通网页没有把原生 DevTools 面板嵌入自身或读取任意跨域页面控制台的标准接口。[DevTools 扩展](https://developer.chrome.com/docs/extensions/how-to/devtools/extend-devtools)和 [Codex 浏览器开发者模式](https://learn.chatgpt.com/docs/browser?surface=app)使用另外授予的调试能力 |
+| 运行项目脚本、Git、交互式 Shell | Terminal | 需要真实执行环境。前端可用 [xterm.js](https://xtermjs.org/docs/guides/security/)展示输入输出，执行侧由独立受控环境提供伪终端（PTY）。运行在哪一台机器、哪个目录、使用谁的权限都必须可见。连接服务器不会自动获得用户电脑上的 Shell |
+| 阅读项目文件或 Page | 文件阅读器、文档编辑器 | 由授权文件源或文档服务提供内容。路径只在其所属来源有意义。普通浏览器不能凭字符串路径浏览整台电脑 |
+| 打开网站 | 网页预览或外部浏览器 | 按第 24.6 节处理。普通网页预览不承诺具有 Codex 桌面浏览器的配置、登录能力、页面标注或调试权限 |
+
+Codex 的公开 [`command/exec` 协议定义](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/src/protocol/v2/command_exec.rs)和[服务端实现](https://github.com/openai/codex/blob/main/codex-rs/app-server/src/command_exec.rs)能验证 PTY、标准输入、输出增量、调整尺寸和终止这些机制。[App Server 文档](https://learn.chatgpt.com/docs/app-server)还说明命令可以独立于聊天轮次运行。公开材料不足以确定桌面可见终端使用哪条内部链路，不能把进程 ID 用作桌面终端会话 ID。
+
+**本项目已提供只读运行日志。** [运行日志](src/chat/demo/extension-poc/workbench/SessionViews.tsx)可按 Agent 筛选，会话内显示最近 30 轮分支状态及工具、MCP、插件的名称和进度。不回显原始输入、工具参数、结果或异常正文。切走标签时暂停监听工具变化。普通网页调试仍使用浏览器开发者工具。后续确需终端时，使用独立授权的执行环境、按用户和项目绑定的短期会话、输出限流及超时回收。连接挂起、重连和终止进程分别处理。关闭前明确是否结束进程，刷新不重跑命令。禁止给网页或 MCP 视图转发 Shell 输入。
+
+### 24.6 隔离与故障恢复
+
+**需要同时保护权限和可用性。** 本节包含首版实现与后续接入规范。已落地的浏览器路径是本地受信组件、无脚本网页预览和已有 MCP 经营看板的受限消息桥。远端内容不得读取或修改 Chat。某个标签的加载、渲染、交互或销毁失败时，其他标签和 Chat 仍应可用。浏览器中的内存耗尽、主线程卡死和整个进程崩溃另有边界。
+
+```text
+页面宿主（掌握窗口布局、强制关闭和重新打开）
+├─ Chat（Runtime、队列、流、消息、输入框和草稿）
+└─ Workbench 自己的错误边界
+   ├─ 标签管理、导航、权限判断与恢复操作
+   ├─ 标签 A 的错误边界 → 已审核的内置阅读器
+   └─ 标签 B 的错误边界 → 沙箱页面或受控的远程视图
+```
+
+- **壳层可丢弃。** 错误边界和异步加载占位只包右侧。Chat 和 Workbench 是兄弟区域。宿主始终保留一个不依赖工作台代码的关闭入口。工作台异常时只替换右侧，允许关闭或重新创建工作台。禁止重载整个页面、重建 Chat、清空输入框或停止 A/B 流。全屏与并排只改变布局。
+- **单页可恢复。** 各标签单独捕获渲染错误。事件、异步请求、消息解析和清理各自处理异常，[React 错误边界](https://react.dev/reference/react/Component#catching-rendering-errors-with-an-error-boundary)无法覆盖所有异步与事件回调。失败页提供重试、关闭或外开，重试只重建该视图，不重新执行原业务。短时间重复失败后停止自动重试。
+- **请求有归属。** 加载、选区、动作回复都绑定实例、`tabId`、本次加载序号和授权版本。关闭、导航、重试或撤权先使旧序号失效，再取消请求、终止计算、关闭消息端口、释放订阅并移除视图。晚到结果直接丢弃。用户已切换焦点时，后台成功只更新对应页。
+- **主页面不托管任意脚本。** 随宿主发布的内置视图限制数据量、渲染成本和样式范围。后续如需处理大量数据，可将聚合、降采样等计算交给可终止的 [Web Worker](https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Using_web_workers)，将结果传回主线程更新视图。当前 React 和 SVG 依赖页面 DOM。若要把绘制也移到 Worker，需要采用支持 [OffscreenCanvas](https://developer.mozilla.org/en-US/docs/Web/API/OffscreenCanvas) 的渲染方式。远端 HTML、脚本和独立部署的业务代码不得通过主页面的 `import()`、`eval` 或 HTML 注入执行。
+
+#### 按资源决定运行环境
+
+| 资源 | 运行位置 | 允许的交互与失败退路 |
+| --- | --- | --- |
+| 只读文件、声明式表格、内置股票列表 | 宿主内受审组件，逐标签错误边界 | 只接收经过校验的数据。富文本清洗，链接和动作按允许列表处理。格式不支持时显示安全摘要 |
+| 普通网址 | 默认在外部浏览器打开。经批准且允许嵌入的网站才可用受限 iframe 预览 | 不授予消息桥、应用身份、选区读取或自动化权限。保留外开入口。用户输入的 URL 不触发服务端代抓。禁止把当前聊天页递归嵌入自己 |
+| 可协作业务页面、MCP App | 独立来源的隔离页，最小化 iframe 权限，MCP App 沿用其协议 | 只开放当前视图获准的方法，初始化失败时降级为摘要。读取业务数据和调用工具各自鉴权，禁止默认转发 |
+| 需要强故障隔离的未知页面或可执行内容 | 当前 Web 页内不执行。可选择外开、受限的独立进程或服务端隔离环境 | 无合适环境时拒绝运行，保留安全文本或链接。即使外开也不向其传递聊天状态 |
+
+**网站限制。** 先校验 URL 的协议、来源和用途，默认只接受 HTTPS，本机回环地址使用 HTTP 时也需显式配置。[网页提供方](src/features/workbench/web.tsx)从 `VITE_WORKBENCH_EMBED_ORIGINS` 读取逗号分隔的精确来源，例如 `https://reports.example.org,https://docs.example.org`。不填时所有 HTTPS 链接只提供外开。拒绝含用户名或密码的地址，当前应用自身的来源不嵌入。预览使用空 `sandbox` 与 `no-referrer`，没有消息桥。遵守目标站的 [CSP `frame-ancestors`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors) 和 [X-Frame-Options](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Frame-Options)。不能通过改写响应头绕开站点选择。外开使用 `noopener noreferrer`。普通跨域站点没有就绪协议，[iframe 的 load 事件即使失败也可能触发](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#error_and_load_event_behavior)，不得声称已验证加载成功。外开选项始终可见。
+
+**后续接入受控页面的通信要求。** 默认收紧 [iframe sandbox](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#sandbox)、CSP 和浏览器权限。禁止随意导航顶层、打开弹窗或申请设备权限。需要脚本时单独授权。与宿主同源的嵌入内容不可同时放开脚本和同源权限。
+
+- 可验证来源的协作页在握手时核对精确 `origin`、对应的 `event.source` 和本次实例，使用明确目标源。可用 [MessageChannel](https://developer.mozilla.org/en-US/docs/Web/API/Channel_Messaging_API) 将后续消息限定在独立端口。页面导航后撤销旧通道并重新鉴权。[postMessage 注意事项](https://developer.mozilla.org/en-US/docs/Web/API/Window/postMessage#security_concerns)
+- 沙箱 `srcdoc` 可能产生不透明来源，`origin === "null"` 不能证明身份。只接受宿主创建并绑定的预期窗口和本次协议实例，不向未知窗口广播内容。无法核验归属时只读或拒绝接入。对消息的类型、大小、频率、方法、参数和返回对象设限。桥接错误不能抛到聊天页。
+- [OpenAI 的 MCP UI 文档](https://developers.openai.com/plugins/build/chatgpt-ui)说明了沙箱、资源和消息桥。这些是可复用的插件协议证据，无法据此断定 Codex 的整个内置浏览器也是 iframe。
+
+**保证范围。** [Chromium 的站点隔离](https://www.chromium.org/Home/chromium-security/site-isolation/)以站点为单位，跨源不一定跨站，Web 应用无法为每个标签强制分配独立进程。沙箱、错误边界和超时不能保证在共享进程卡死或内存耗尽时 Chat 仍然响应。若业务要求恶意或失控内容也绝不能拖住 Chat，应禁止在本页执行该类内容，使用单独受限进程或远端渲染，并对故障恢复做独立验证。
+
+**浏览器机制验证（2026-12-13）**　在 Chrome 158 的独立测试页用 Playwright 拦截并模拟两个源。被 `frame-ancestors 'none'` 拒绝的 iframe 仍触发 `load`，没有触发 `error`。另一个启用 `sandbox="allow-scripts"` 的子页主动抛出异常，父页仍能持续更新、保留并编辑草稿、记录本地提交和移除子页。这只验证了浏览器的事件和普通脚本异常行为。真实 Chat 联调和资源耗尽场景仍按下方验收要求执行。
+
+### 24.7 在现有聊天页接入
+
+[ExtensionPocPage](src/chat/demo/extension-poc/ExtensionPocPage.tsx) 持有会话和输入框，[会话适配器](src/chat/demo/extension-poc/workbench/chatWorkbench.tsx)绑定本次会话的资源与操作。[ResponsiveSidePanel](src/chat/demo/extension-poc/ResponsiveSidePanel.tsx)只处理布局。内容区宽度达到 900px 时默认并排，可拖动分隔条、双击还原或用方向键调宽。窄屏覆盖聊天，加入输入框或定位来源后自动收起。临时打开聊天设置、插件管理再回来，标签和选择保留。切换会话时销毁旧实例，刷新后从 Agent A 主历史手动重新打开已保存的结果。
+
+#### 组件挂载、数据流与线程边界
+
+**首版在同一个 React 根节点内挂载聊天区和工作台。** [应用入口](src/main.tsx)创建根节点，[路由](src/App.tsx)按需加载 `/extension-poc`。工作台有独立的模块和会话状态，内置视图与聊天共享页面主线程。工作台本身没有单独调用 `createRoot`，也没有创建 Web Worker 或独立进程。嵌入的 MCP 页面在自己的 iframe 文档内初始化。
+
+```text
+ExtensionPocPage（当前会话）
+├─ useChatWorkbench → WorkbenchStore、消息入口、侧栏控制接口
+└─ ResponsiveSidePanel
+   ├─ 聊天区 → ChatRuntimeView、CommandComposer
+   └─ aside → Workbench（首次打开时挂载）
+      ├─ 新标签页、标签栏、资源操作
+      └─ 每个资源标签 → 独立错误边界 → 已注册的 View
+```
+
+- **打开。** 接入层把资源快照和消息出处保留在当前会话，以 `target` 调用 `store.open`。提供方解析资源，工作台通过 `useSyncExternalStore` 订阅状态，按注册名渲染视图。异步解析允许等待数据，不会把同步计算转移到其他线程。
+- **切换和释放。** 收起侧栏或切换标签会隐藏原视图，并通过 `active` 通知视图暂停需要前台运行的工作。关闭标签会取消该页任务、卸载视图。会话内仍可用已有快照重新打开。切换会话时释放整个实例。
+- **回到聊天。** 视图只上报选择和关联目标。用户点击「加入输入框」时，接入层核对选区并调用输入框 API。组件间通过本地回调传递信息。MCP 看板使用受限 iframe 消息桥，普通网页没有这个桥。
+- **故障范围。** 主线程上的同步长任务可能同时影响聊天输入和侧栏响应。错误边界处理渲染异常，不能打断死循环。iframe 的脚本和访问权限由沙箱限制，进程分配由浏览器决定，详见第 24.6 节。
+
+#### 消息图表与专属布局
+
+1. [MarkdownMessage](src/chat/demo/MarkdownMessage.tsx) 提供围栏和表格的渲染入口。[消息卡](src/chat/demo/demoRenderer.tsx)使用当前分支、消息和展示文本，通过 `DemoChatExtensions.workbench` 请求打开。卡片不持有 WorkbenchStore、Runtime 或输入框实例。
+2. [图表模块](src/features/message-chart/Chart.tsx)共用一份声明式数据。`ChartPreview` 在消息内展示小图，`ChartDetail` 在工作台内拥有标题、图形切换、图例、明细表及选区。组件只依赖数据与回调。新业务可另外注册整页布局，不必扩展通用工作台的条件分支。
+3. 资源按当前实例内的分支、消息、块位置和种类分配 ID，数据变化时分配新版本。重开相同图表复用原标签。点选小图后再打开时通过 `at.point` 带入该位置。不同消息、A/B 分支、同一消息的不同图表各自独立。
+4. 完整的图表围栏可以在后续文字仍在生成时打开。打开和重试只读已有结果。通过「在工作台阅读完整回复」可查看后来补齐的正文，点「返回」回到图表，点「定位原消息」回到对应分支。选择图表中的点或明细行不会改写草稿。点击「加入输入框」才插入标题、类别、数值和单位组成的文本。
+
+**可直接试用的 Markdown**
+
+在 `/extension-poc` 编辑一条已完成的助手回复，将以下内容保存到消息的本地展示副本。也可由后端在回复中输出相同格式。无需改变历史或 SSE 协议，前端不会要求模型默认生成此格式。
+
+````markdown
+```chart
+{
+  "title": "月度销售额",
+  "type": "line",
+  "unit": "万元",
+  "labels": ["1月", "2月", "3月"],
+  "series": [
+    { "name": "线上", "data": [120, 170, 158] },
+    { "name": "门店", "data": [75, 92, 130] }
+  ]
+}
+```
+````
+
+[校验逻辑](src/features/message-chart/chartData.ts)支持折线 `line` 和柱状 `bar`，默认折线。每份图表最多 6 个系列、120 个类别。系列长度须与类别数一致，只接受有限数值和指定字段。围栏未闭合、格式有误或超限时沿用原代码块，拒绝任意 HTML、执行函数和图表库配置。普通 Markdown 表格也可选择「在工作台绘图」，首列为类别，其余各列为完整数值，可使用千分位和同列一致的百分号。原表格保留在消息中。
+
+#### 其他已接入资源
+
+| 资源 | 接入和交互 |
+| --- | --- |
+| 会话回复 | 新标签页展示近期回复，搜索当前会话中已结束的助手回复。阅读页可以继续打开图表和网页。站外图片只显示替代文字 |
+| 本地文件 | [本地阅读器](src/features/workbench/files.tsx)通过文件选择器读取 1 MB 以内的 Markdown、TXT、LOG、CSV 和 JSON，按纯文本显示。不上传、不执行、不根据路径遍历电脑 |
+| 股票列表 | 输入框弹窗与工作台共用[股票选择器](src/features/stocks/index.tsx)。工作台按勾选顺序保存代码，确认后使用 `stocks/list` 批量插入。显示 `[平安银行....000001]`，发送 `[stock:000001]`。未提交的工作台选择不会混入消息 |
+| MCP 看板 | [McpAppCard](src/chat/demo/extension-poc/McpAppCard.tsx) 在当前入口只为 `ui://analytics-dashboard/index.html` 提供侧栏看板。先校验工具结果中的经营数据。缺少必需字段时只在当前标签显示错误，空对象 `{}` 允许看板显示标注的示例。按需读取受信服务的 UI 资源并传入原工具结果，使用沙箱、CSP 和只读桥，不转发额外工具与资源请求。初始化超时或失败可单独重试。原订单选择器仍在消息中，其他 MCP 应用不会自动获得侧栏权限 |
+| 其他工具 | 普通进度信息只进入运行日志。没有完整结果或对应视图时沿用原消息展示，不自行执行工具、打开侧栏或发送给模型 |
+
+### 24.8 已验证范围和后续工作
+
+| 范围 | 验证结果 |
+| --- | --- |
+| [独立工作台](test/features/workbench/Workbench.test.tsx)和[资源生命周期](test/features/workbench/WorkbenchStore.test.ts) | 无 Chat、BE 或模型时可挂载。覆盖按需打开、复用与新开、返回、拖动排序对应的状态、搜索取消、超时重试、注销、单页异常、只读文件、网址限制与沙箱 |
+| [消息图表](test/features/message-chart/Chart.test.tsx) | 校验输入、拒绝半截围栏与异常数据、保留流式正文追加前的选点、解析数值表格 |
+| [聊天接入](test/chat/demo/ExtensionPocPage.test.tsx)和[输入框](test/features/plugin-command/CommandComposer.test.tsx) | 模拟 A/B 同名消息、晚到正文、来源定位、设置与会话切换、批量插入撤销、只读运行日志。看板快照不完整时不发起连接。模拟服务故障时聊天继续流式接收并保留草稿，工作台根异常后可单独恢复 |
+| 浏览器 | 用模拟会话核对生产构建的宽屏并排、窄屏覆盖、图表切换与选点、股票引用、收起与再打开。通过模拟的 MCP 资源接口加载项目实际构建的经营看板，核对收入和订单汇总与消息传入的数据一致、重复打开复用同一 iframe、关闭后卸载、缺失字段时提示错误。未连接真实模型或 MCP 服务 |
+| 后续按需扩展 | 侧聊、协作文档、真实终端、远程插件 SDK、进程级隔离、跨刷新恢复标签均未实现。未知网页与任意第三方脚本不得在 Chat 环境执行 |

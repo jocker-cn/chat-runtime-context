@@ -43,10 +43,13 @@ export interface Choice<T = Json> {
   value: T;
 }
 
+/** Text is appended to the message. One or more choices become independent inline references. */
+export type PickerResult<T = Json> = TextPart | Choice<T> | Choice<T>[];
+
 export interface PickerProps<T = Json> {
   initial?: Readonly<T>;
   signal: AbortSignal;
-  confirm(choice: Choice<T>): void;
+  confirm(result: PickerResult<T>): void;
   cancel(): void;
 }
 
@@ -70,7 +73,11 @@ export interface PrepareInput<T = Json> {
 
 export interface CommandBinding {
   Picker?: ComponentType<PickerProps>;
-  validate?(value: Json): boolean;
+  pickerSize?: "wide";
+  /** Required for pickers that insert references. Text-only pickers need no stored value. */
+  validate?(value: Json, label: string): boolean;
+  /** Stable plain text for copy and send, independent of the visible label. */
+  formatText?(value: Json): string;
   prepareSubmit?(input: PrepareInput): Prepared | Promise<Prepared>;
   run?(input: { signal: AbortSignal }): string | void | Promise<string | void>;
 }
@@ -91,6 +98,7 @@ export interface ComposerApi {
   focus(): void;
   insertText(text: string): void;
   insertReference(key: CommandKey, choice?: Choice): string;
+  insertReferences(key: CommandKey, choices: readonly Choice[]): readonly string[];
   updateReference(refId: string, choice: Choice): void;
   removeReference(refId: string): void;
   getDraft(): CommandDraft;

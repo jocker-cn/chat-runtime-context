@@ -32,7 +32,6 @@
   font: inherit;
   inline-size: 36px;
   justify-content: center;
-  margin-inline-start: auto;
 }
 
 .trigger:hover {
@@ -147,4 +146,54 @@
     margin-inline-end: var(--responsive-panel-gutter, 20px);
     position: static;
   }
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  margin-inline-start: auto;
+}
+.dock {
+  position: relative;
+  min-inline-size: 0;
+  min-block-size: 0;
+  grid-area: 1 / 2;
+  inline-size: clamp(360px, var(--dock-size), calc(100cqw - 410px));
+  background: var(--ui-surface);
+  border-inline-start: 1px solid var(--ui-border);
+  z-index: 2;
+}
+.dock[hidden] { display: none; }
+.dock[data-overlay=true] {
+  position: absolute;
+  inset: 0;
+  grid-area: auto;
+  inline-size: auto;
+  border-inline-start: 0;
+}
+.handle {
+  position: absolute;
+  inset: 0 auto 0 0;
+  inline-size: 9px;
+  transform: translateX(-50%);
+  z-index: 1;
+  touch-action: none;
+  cursor: col-resize;
+}
+.handle:is(:hover, :focus-visible, :active)::after {
+  content: "";
+  display: block;
+  margin-inline: auto;
+  background: var(--ui-reference-text);
+  inline-size: 2px;
+  height: 100%;
+}
+@container responsive-side-panel (width < 900px) {
+  .dock { position: absolute; inset: 0; grid-area: auto; inline-size: auto; border-inline-start: 0; }
+  .handle { display: none; }
+}
+@media (max-width: 700px) {
+  .dock[data-overlay=true] { position: fixed; inset: 0; }
+  .toolbar { gap: var(--ui-space-1); padding-inline: var(--ui-space-2); }
 }

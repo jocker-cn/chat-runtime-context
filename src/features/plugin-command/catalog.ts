@@ -49,8 +49,12 @@ export function validatePlugin(input: PluginManifest, bindings: PluginBindings =
     if (item.resource && !Object.hasOwn(plugin.resources, item.resource)) fail("引用的资源不存在。");
     const binding = Object.hasOwn(bindings, item.id) ? bindings[item.id] : undefined;
     if (item.select === "picker") {
-      if (!binding?.Picker || typeof binding.validate !== "function") fail("缺少选择器或校验器。");
-    } else if (binding?.Picker || binding?.validate) fail("只有选择器可以提供选择组件和校验器。");
+      if (!binding?.Picker || ((item.submit !== "text" || item.editable || binding.formatText)
+        && typeof binding.validate !== "function")) fail("缺少选择器或校验器。");
+      if (binding?.formatText && item.submit !== "text") fail("只有文本发送可以自定义文本格式。");
+    } else if (binding?.Picker || binding?.validate || binding?.pickerSize || binding?.formatText) {
+      fail("只有选择器可以提供选择组件和校验器。");
+    }
     if (item.select === "action") {
       if (typeof binding?.run !== "function") fail("缺少立即执行函数。");
     } else if (binding?.run) fail("只有立即执行命令可以提供 run。");
@@ -170,6 +174,6 @@ export function createReference(entry: RegisteredCommand, refId: string, choice?
     return { ...commandKey(entry), refId, label: command.name, value: null };
   }
   if (typeof choice?.label !== "string" || !choice.label.trim() || !isJson(choice.value)
-    || !binding.validate?.(structuredClone(choice.value))) throw new Error("选择结果无效，请重新选择。");
+    || !binding.validate?.(structuredClone(choice.value), choice.label.trim())) throw new Error("选择结果无效，请重新选择。");
   return { ...commandKey(entry), refId, label: choice.label.trim(), value: structuredClone(choice.value) };
 }

@@ -7,8 +7,15 @@ describe("neutral workbench theme tokens", () => {
     const tokens = new Set([...definitions.matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1]));
     for (const path of [
       "src/chat/demo/extension-poc/ExtensionPocPage.module.css",
+      "src/features/workbench/Workbench.module.css",
+      "src/features/workbench/Web.module.css",
+      "src/features/workbench/Files.module.css",
+      "src/features/message-chart/Chart.module.css",
+      "src/features/stocks/StockSelector.module.css",
+      "src/chat/demo/extension-poc/workbench/SessionViews.module.css",
       "src/features/plugin-command/composer/Composer.module.css",
       "src/features/plugin-command/plugins/Pickers.module.css",
+      "src/features/plugin-command/plugins/stocks/Stocks.module.css",
       "src/features/plugin-command/settings/PluginSettings.module.css",
       "src/features/ai-config/ui/SkillEditor.module.css",
       "src/core/tools/ToolList.module.css",

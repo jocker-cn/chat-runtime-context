@@ -7,6 +7,8 @@ import { CommandComposer } from "../../../src/features/plugin-command/composer/C
 import type {
   CommandBinding, CommandDraft, CommandSubmission, ComposerApi, PickerProps, Prepared,
 } from "../../../src/features/plugin-command/contract";
+import { stockCommands } from "../../../src/features/plugin-command/plugins/stocks";
+import { stockChoices } from "../../../src/features/stocks";
 import { research, fundBinding } from "../../../src/features/plugin-command/plugins/research";
 
 beforeEach(() => {
@@ -44,6 +46,23 @@ async function setup(binding: CommandBinding = fundBinding) {
 }
 
 describe("standalone CommandComposer", () => {
+  it("validates a batch before writing, preserves text, and undoes all external choices together", async () => {
+    const { api, catalog, editor } = await setup();
+    act(() => { catalog.register(stockCommands.manifest, stockCommands.bindings); });
+    const key = { pluginId: "stocks", revision: 1, commandId: "list" };
+    const choices = stockChoices(["000001", "600519"]);
+    act(() => api.insertText("比较"));
+    const before = api.getDraft();
+    expect(() => api.insertReferences(key, [choices[0]!, { value: "bad", label: "bad" }])).toThrow();
+    expect(api.getDraft()).toEqual(before);
+    let ids: readonly string[] = [];
+    act(() => { ids = api.insertReferences(key, choices); });
+    expect(new Set(ids).size).toBe(2);
+    expect(api.getDraft()).toMatchObject([...before, { ...choices[0], refId: ids[0] }, { ...choices[1], refId: ids[1] }]);
+    fireEvent.keyDown(editor, { key: "z", code: "KeyZ", ctrlKey: true });
+    expect(api.getDraft()).toEqual(before);
+  });
+
   it("inserts an atomic reference, cancels and edits a picker, then submits only the surviving instances", async () => {
     const prepare = vi.fn(fundBinding.prepareSubmit!);
     const { editor, api, send } = await setup({ ...fundBinding, prepareSubmit: prepare });
@@ -153,7 +172,8 @@ describe("standalone CommandComposer", () => {
     const choice = { label: "A", value: { ids: ["F01"] } };
     choose(/^基金筛选/);
     const cancelled = calls.at(-1)!;
-    act(() => { cancelled.confirm({ label: "无效", value: {} }); });
+    act(() => { cancelled.confirm([choice, { label: "无效", value: {} }]); });
+    expect(api.getDraft()).toEqual([{ kind: "text", text: "问" }]);
     expect(screen.getByRole("alert").textContent).toMatch(/无效/);
     act(() => cancelled.cancel());
     expect(cancelled.signal.aborted).toBe(true);
