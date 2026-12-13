@@ -41,31 +41,59 @@ export function validatePlugin(input: PluginManifest, bindings: PluginBindings =
     throw new Error(`插件配置不正确，请检查 ${issue.path.join(".") || "清单"}。`);
   }
   const plugin = result.data;
+  const ids = validateCommands(plugin, bindings);
+  for (const id of Object.keys(bindings)) {
+    if (!ids.has(id)) { throw new Error(`找不到绑定的命令 ${id}。`); }
+  }
+  return freeze(plugin);
+}
+
+function validateCommands(plugin: PluginManifest, bindings: PluginBindings) {
   const ids = new Set<string>();
   for (const item of plugin.commands) {
     const fail = (reason: string) => { throw new Error(`「${item.name}」(${item.id}) ${reason}`); };
-    if (ids.has(item.id)) fail("命令 ID 重复。");
+    if (ids.has(item.id)) { fail("命令 ID 重复。"); }
     ids.add(item.id);
-    if (item.resource && !Object.hasOwn(plugin.resources, item.resource)) fail("引用的资源不存在。");
+    if (item.resource && !Object.hasOwn(plugin.resources, item.resource)) { fail("引用的资源不存在。"); }
     const binding = Object.hasOwn(bindings, item.id) ? bindings[item.id] : undefined;
-    if (item.select === "picker") {
-      if (!binding?.Picker || ((item.submit !== "text" || item.editable || binding.formatText)
-        && typeof binding.validate !== "function")) fail("缺少选择器或校验器。");
-      if (binding?.formatText && item.submit !== "text") fail("只有文本发送可以自定义文本格式。");
-    } else if (binding?.Picker || binding?.validate || binding?.pickerSize || binding?.formatText) {
-      fail("只有选择器可以提供选择组件和校验器。");
-    }
-    if (item.select === "action") {
-      if (typeof binding?.run !== "function") fail("缺少立即执行函数。");
-    } else if (binding?.run) fail("只有立即执行命令可以提供 run。");
-    if (item.select !== "action" && item.submit === "prepare") {
-      if (typeof binding?.prepareSubmit !== "function") fail("缺少发送处理函数。");
-    } else if (binding?.prepareSubmit) fail("该命令不接受发送处理函数。");
+    validatePicker(item, binding, fail);
+    validateHandlers(item, binding, fail);
   }
-  for (const id of Object.keys(bindings)) {
-    if (!ids.has(id)) throw new Error(`找不到绑定的命令 ${id}。`);
+  return ids;
+}
+
+type Fail = (reason: string) => never;
+
+function validatePicker(item: Command, binding: CommandBinding | undefined, fail: Fail) {
+  if (item.select === "picker") {
+    if (!binding?.Picker || ((item.submit !== "text" || item.editable || binding.formatText)
+      && typeof binding.validate !== "function")) { fail("缺少选择器或校验器。"); }
+    if (binding?.formatText && item.submit !== "text") { fail("只有文本发送可以自定义文本格式。"); }
+  } else if (binding?.Picker || binding?.validate || binding?.pickerSize || binding?.formatText) {
+    fail("只有选择器可以提供选择组件和校验器。");
   }
-  return freeze(plugin);
+}
+
+function validateHandlers(item: Command, binding: CommandBinding | undefined, fail: Fail) {
+  if (item.select === "action") {
+    if (typeof binding?.run !== "function") { fail("缺少立即执行函数。"); }
+  } else if (binding?.run) { fail("只有立即执行命令可以提供 run。"); }
+  if (item.select !== "action" && item.submit === "prepare") {
+    if (typeof binding?.prepareSubmit !== "function") { fail("缺少发送处理函数。"); }
+  } else if (binding?.prepareSubmit) { fail("该命令不接受发送处理函数。"); }
+}
+
+function commandEntries(plugin: PluginManifest, bindings: PluginBindings, internal: boolean) {
+  const entries = new Map<string, RegisteredCommand>();
+  for (const command of plugin.commands) {
+    entries.set(command.id, Object.freeze({
+      pluginId: plugin.id, pluginName: plugin.name, revision: plugin.revision, pluginIcon: plugin.icon,
+      commandId: command.id, internal, command,
+      resource: command.resource ? plugin.resources[command.resource] : undefined,
+      binding: Object.freeze(Object.hasOwn(bindings, command.id) ? { ...bindings[command.id] } : {}),
+    }));
+  }
+  return entries;
 }
 
 /** One installed catalog per host scope. Lookup and search share the same access check. */
@@ -100,20 +128,11 @@ export class CommandCatalog {
     if (old && (old.internal || old.revision >= plugin.revision)) {
       throw new Error(`「${plugin.id}」插件 ID 已保留或发布版本重复。`);
     }
-    const entries = new Map<string, RegisteredCommand>();
-    for (const command of plugin.commands) {
-      entries.set(command.id, Object.freeze({
-        pluginId: plugin.id, pluginName: plugin.name, revision: plugin.revision, pluginIcon: plugin.icon,
-        commandId: command.id, internal, command,
-        resource: command.resource ? plugin.resources[command.resource] : undefined,
-        binding: Object.freeze(Object.hasOwn(bindings, command.id) ? { ...bindings[command.id] } : {}),
-      }));
-    }
-    const installed = { entries, internal, revision: plugin.revision };
+    const installed = { entries: commandEntries(plugin, bindings, internal), internal, revision: plugin.revision };
     this.plugins.set(plugin.id, installed);
     this.refresh();
     return () => {
-      if (this.plugins.get(plugin.id) !== installed) return;
+      if (this.plugins.get(plugin.id) !== installed) { return; }
       this.plugins.delete(plugin.id);
       this.refresh();
     };
@@ -123,12 +142,12 @@ export class CommandCatalog {
     const keyword = query.trim().toLocaleLowerCase();
     const entries: RegisteredCommand[] = [];
     for (const plugin of this.plugins.values()) {
-      if (trigger === "/" && !plugin.internal) continue;
+      if (trigger === "/" && !plugin.internal) { continue; }
       for (const item of plugin.entries.values()) {
-        if (this.options.available && !this.options.available(item)) continue;
+        if (this.options.available && !this.options.available(item)) { continue; }
         const { name, description, aliases } = item.command;
         if (!keyword || [name, item.pluginName, description, item.commandId, ...(aliases ?? [])]
-          .some((value) => value?.toLocaleLowerCase().includes(keyword))) entries.push(item);
+          .some((value) => value?.toLocaleLowerCase().includes(keyword))) { entries.push(item); }
       }
     }
     return trigger === "@" ? entries.sort((a, b) => Number(a.internal) - Number(b.internal)) : entries;
@@ -136,13 +155,13 @@ export class CommandCatalog {
 
   find(key: CommandKey) {
     const entry = this.plugins.get(key.pluginId)?.entries.get(key.commandId);
-    if (entry?.revision !== key.revision || (this.options.available && !this.options.available(entry))) return undefined;
+    if (entry?.revision !== key.revision || (this.options.available && !this.options.available(entry))) { return undefined; }
     return entry;
   }
 
   require(key: CommandKey) {
     const entry = this.find(key);
-    if (!entry) throw new Error("命令已停用、变更或无权使用，请移除后重新选择。");
+    if (!entry) { throw new Error("命令已停用、变更或无权使用，请移除后重新选择。"); }
     return entry;
   }
 
@@ -153,10 +172,10 @@ export class CommandCatalog {
 
 /** Never let JSON.stringify silently drop data, coerce NaN, or run a custom toJSON. */
 export function isJson(value: unknown, depth = 0): value is Json {
-  if (depth > 24) return false;
-  if (value === null || typeof value === "boolean" || typeof value === "string") return true;
-  if (typeof value === "number") return Number.isFinite(value);
-  if (typeof value !== "object") return false;
+  if (depth > 24) { return false; }
+  if (value === null || typeof value === "boolean" || typeof value === "string") { return true; }
+  if (typeof value === "number") { return Number.isFinite(value); }
+  if (typeof value !== "object") { return false; }
   if (Array.isArray(value)) {
     return Object.keys(value).length === value.length && value.every((part) => isJson(part, depth + 1));
   }
@@ -168,12 +187,12 @@ export function isJson(value: unknown, depth = 0): value is Json {
 
 export function createReference(entry: RegisteredCommand, refId: string, choice?: Choice): CommandReference {
   const { command, binding } = entry;
-  if (command.select === "action") throw new Error("立即执行命令不能生成引用。");
+  if (command.select === "action") { throw new Error("立即执行命令不能生成引用。"); }
   if (command.select === "reference") {
-    if (choice && (choice.value !== null || choice.label !== command.name)) throw new Error("静态引用与已发布命令不匹配。");
+    if (choice && (choice.value !== null || choice.label !== command.name)) { throw new Error("静态引用与已发布命令不匹配。"); }
     return { ...commandKey(entry), refId, label: command.name, value: null };
   }
   if (typeof choice?.label !== "string" || !choice.label.trim() || !isJson(choice.value)
-    || !binding.validate?.(structuredClone(choice.value), choice.label.trim())) throw new Error("选择结果无效，请重新选择。");
+    || !binding.validate?.(structuredClone(choice.value), choice.label.trim())) { throw new Error("选择结果无效，请重新选择。"); }
   return { ...commandKey(entry), refId, label: choice.label.trim(), value: structuredClone(choice.value) };
 }

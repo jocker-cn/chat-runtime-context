@@ -15,6 +15,7 @@ import { WorkbenchStore, type WorkerRequest } from "../../../src/features/workbe
 import { processChart, type ChartTask } from "../../../src/features/message-chart/chartTask";
 import { chatData } from "../../../src/chat/demo/extension-poc/chatHistory";
 import { createMockChatData as createMemoryChatSessionRepository } from "./chatHistoryFixture";
+import { pocResources } from "../../../src/chat/demo/extension-poc/plugins/resources";
 import * as config from "../../../src/features/plugin-command/settings/pluginWorkspace";
 type ChatSessionRepository = ReturnType<typeof createMemoryChatSessionRepository>;
 function useChatData(data: ChatSessionRepository) {
@@ -29,7 +30,7 @@ beforeEach(() => {
   window.localStorage.clear();
   useChatData(createMemoryChatSessionRepository());
   mockCatalog();
-  vi.spyOn(config, "getPluginWorkspace").mockReturnValue(new config.PluginWorkspace());
+  vi.spyOn(config, "getPluginWorkspace").mockReturnValue(new config.PluginWorkspace(pocResources));
   // jsdom has no layout measurements; Tiptap asynchronously scrolls selections.
   const createRange = document.createRange.bind(document);
   vi.spyOn(document, "createRange").mockImplementation(() => {

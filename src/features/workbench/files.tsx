@@ -1,34 +1,46 @@
-import { useState, type ChangeEvent } from "react";
+import { useState, type ChangeEvent, type Dispatch, type SetStateAction } from "react";
 import type { WorkbenchViewProps } from "./contract";
 import type { WorkbenchStore } from "./WorkbenchStore";
 import styles from "./Files.module.css";
 
-/** The browser grants access only to a file the user picked. Never interpret its contents as markup. */
-function LocalFile({ signal }: WorkbenchViewProps) {
-  const [name, setName] = useState("");
-  const [error, setError] = useState("");
-  const [text, setText] = useState<string>();
+interface FilePreview { name?: string; text?: string; error?: string }
+
+function selectedFile(event: ChangeEvent<HTMLInputElement>) {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  return file;
+}
+
+function useFilePreview(signal: AbortSignal) {
+  const [preview, setPreview] = useState<FilePreview>({});
   const [loading, setLoading] = useState(false);
-  async function choose(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file || loading) return;
-    setError("");
+  function choose(event: ChangeEvent<HTMLInputElement>) {
+    const file = selectedFile(event);
+    if (!file || loading) { return; }
     if (!/\.(md|txt|log|csv|json)$/i.test(file.name) || file.size > 1024 * 1024) {
-      setError("请选择不超过 1 MB 的 Markdown、TXT、LOG、CSV 或 JSON 文件。");
-      return;
+      return setPreview({ ...preview, error: "请选择不超过 1 MB 的 Markdown、TXT、LOG、CSV 或 JSON 文件。" });
     }
     setLoading(true);
-    try {
-      const content = await file.text();
-      if (!signal.aborted) { setName(file.name); setText(content); }
-    } catch {
-      if (!signal.aborted) setError("文件读取失败。");
-    } finally {
-      if (!signal.aborted) setLoading(false);
-    }
+    setPreview({ ...preview, error: undefined });
+    void readFile(file, signal, setPreview, () => setLoading(false));
   }
+  return { ...preview, loading, choose };
+}
 
+async function readFile(file: File, signal: AbortSignal, setPreview: Dispatch<SetStateAction<FilePreview>>, done: () => void) {
+  try {
+    const text = await file.text();
+    if (!signal.aborted) { setPreview({ name: file.name, text }); }
+  } catch {
+    if (!signal.aborted) { setPreview((old) => ({ ...old, error: "文件读取失败。" })); }
+  } finally {
+    if (!signal.aborted) { done(); }
+  }
+}
+
+/** The browser grants access only to a file the user picked. Never interpret its contents as markup. */
+function LocalFile({ signal }: WorkbenchViewProps) {
+  const { name, text, error, loading, choose } = useFilePreview(signal);
   return <div className={styles.file}>
     <label>{name || "本地文件"}
       <input type="file" accept=".md,.txt,.log,.csv,.json" aria-label="选择本地文件" disabled={loading} onChange={choose} />

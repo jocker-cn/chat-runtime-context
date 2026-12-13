@@ -1,0 +1,380 @@
+import type { Editor } from "@tiptap/core";
+import type { Transaction } from "@tiptap/pm/state";
+import { isHistoryTransaction } from "@tiptap/pm/history";
+import { CommandCatalog, createReference, type RegisteredCommand } from "../catalog";
+import {
+  createId, type Choice, type CommandDraft, type CommandReference, type CommandSubmission,
+  type ComposerApi, type PickerResult, type Trigger,
+} from "../contract";
+import { prepareSubmission, SubmissionError, validateDraft } from "../submission";
+import {
+  appendText, draftContent, findReference, mapAnchor, readDraft, readQuery, replaceRange,
+  type CommandRange, type Query,
+} from "./document";
+import { CommandClipboard } from "./clipboard";
+import type { PickerSession } from "./PickerDialog";
+
+interface ComposerState {
+  query?: Query;
+  picker?: PickerSession;
+  pickerError?: string;
+  notice?: string;
+  error?: { message: string; refId?: string };
+  busy: boolean;
+  empty: boolean;
+}
+
+type Send = (submission: CommandSubmission, draft: CommandDraft) => void | Promise<void>;
+
+function message(reason: unknown) {
+  return reason instanceof Error ? reason.message : "操作失败，请重试。";
+}
+
+function cursor(editor: Editor): CommandRange {
+  const { from, to } = editor.state.selection;
+  return { from, to };
+}
+
+function references(entry: RegisteredCommand, choice?: Choice | Choice[], previous?: CommandReference) {
+  const choices = Array.isArray(choice) ? choice : [choice];
+  const group = entry.command.select !== "action" && entry.command.exclusiveGroup;
+  if (!choices.length || (group && choices.length > 1)) { throw new Error("请选择有效的引用。"); }
+  // Validate every choice before writing any of them. A multi-select is one undo step.
+  const refs = choices.map((value, index) => ({
+    kind: "ref" as const,
+    ...createReference(entry, index === 0 && previous ? previous.refId : createId(), value),
+  }));
+  return { refs, group };
+}
+
+function exclusiveReference(editor: Editor, catalog: CommandCatalog, group: string, refId: string) {
+  for (const part of readDraft(editor.state.doc)) {
+    if (part.kind !== "ref" || part.refId === refId) { continue; }
+    const command = catalog.find(part)?.command;
+    if (command && command.select !== "action" && command.exclusiveGroup === group) { return part; }
+  }
+}
+
+/** A single live editor owns its bookmarks, clipboard, pending command and retry snapshot. */
+export class ComposerSession {
+  private state: ComposerState = { busy: false, empty: true };
+  private listeners = new Set<() => void>();
+  private editor: Editor | null = null;
+  private disabled = false;
+  private writing = false;
+  private focusAfterPicker = false;
+  private activePicker?: PickerSession;
+  private action?: AbortController;
+  private preparation?: AbortController;
+  private retry?: CommandSubmission;
+  composing = false;
+  readonly clipboard: CommandClipboard;
+
+  constructor(readonly catalog: CommandCatalog) {
+    this.clipboard = new CommandClipboard(catalog);
+  }
+
+  getSnapshot = () => this.state;
+
+  subscribe = (notify: () => void) => {
+    this.listeners.add(notify);
+    return () => { this.listeners.delete(notify); };
+  };
+
+  private set(patch: Partial<ComposerState>) {
+    this.state = { ...this.state, ...patch };
+    this.listeners.forEach((notify) => notify());
+  }
+
+  attach(editor: Editor | null, disabled: boolean) {
+    this.editor = editor;
+    this.disabled = disabled;
+    editor?.setEditable(!disabled, false);
+    if (disabled) {
+      this.preparation?.abort();
+      this.action?.abort();
+      if (this.activePicker) { this.cancelPicker(this.activePicker, false); }
+      this.closeMenu();
+    }
+  }
+
+  dispose = () => {
+    this.preparation?.abort();
+    this.action?.abort();
+    this.activePicker?.controller.abort();
+    this.activePicker = undefined;
+    this.editor = null;
+  };
+
+  change(write: () => void) {
+    this.writing = true;
+    this.closeMenu();
+    try { write(); } finally { this.writing = false; }
+  }
+
+  private mapPicker(session: PickerSession, editor: Editor, transaction: Transaction) {
+    const mapped = mapAnchor(session.anchor, transaction);
+    if (mapped === undefined || (session.previous && !findReference(editor, session.previous.refId))) {
+      this.cancelPicker(session, false);
+    } else {
+      session.anchor = mapped;
+    }
+  }
+
+  onTransaction(editor: Editor, transaction: Transaction) {
+    if (!transaction.docChanged) { return; }
+    this.retry = undefined;
+    this.preparation?.abort();
+    this.preparation = undefined;
+    const picker = this.activePicker;
+    if (picker) { this.mapPicker(picker, editor, transaction); }
+    const suppress = this.writing || this.composing || editor.view.composing || picker ||
+      transaction.getMeta("paste") || isHistoryTransaction(transaction);
+    this.set({ busy: false, notice: "", error: undefined, empty: editor.isEmpty, query: suppress ? undefined : readQuery(editor) });
+  }
+
+  onSelectionUpdate(editor: Editor) {
+    if (this.writing) { return; }
+    const { from, empty } = editor.state.selection;
+    if (!empty || this.state.query?.to !== from) { this.closeMenu(); }
+  }
+
+  closeMenu() {
+    if (this.state.query) { this.set({ query: undefined }); }
+  }
+
+  toggle(trigger: Trigger) {
+    const { editor, state: { query } } = this;
+    if (!editor || this.disabled) { return; }
+    editor.view.focus();
+    const at = editor.state.selection.from;
+    this.set({ query: query?.trigger === trigger ? undefined : {
+      trigger, query: "", from: query?.from ?? at, to: query?.to ?? at,
+    } });
+  }
+
+  endComposition() {
+    this.composing = false;
+    queueMicrotask(() => {
+      const editor = this.editor;
+      if (editor && !editor.isDestroyed && !this.activePicker) { this.set({ query: readQuery(editor) }); }
+    });
+  }
+
+  refreshReferences() {
+    const { editor, state: { picker, error } } = this;
+    if (!editor || editor.isDestroyed) { return; }
+    if (picker && this.catalog.find(picker.entry) !== picker.entry) {
+      this.cancelPicker(picker);
+      this.set({ error: { message: "命令已变更，请重新选择。" } });
+    }
+    for (const el of editor.view.dom.querySelectorAll<HTMLElement>("[data-command-ref]")) {
+      const item = findReference(editor, el.dataset.commandRef!);
+      const invalid = item && (!this.catalog.find(item.ref) || error?.refId === item.ref.refId);
+      el.toggleAttribute("data-invalid", !!invalid);
+      if (item) { el.title = invalid ? `${item.ref.label} · 请移除或重新选择` : item.ref.label; }
+    }
+  }
+
+  private insert(entry: RegisteredCommand, range: CommandRange, choice?: Choice | Choice[], previous?: CommandReference) {
+    const { editor, catalog } = this;
+    if (!editor || editor.isDestroyed || this.disabled || catalog.find(entry) !== entry) { throw new Error("当前命令已不可用。"); }
+    const { refs, group } = references(entry, choice, previous);
+    const item = refs[0]!;
+    const other = group ? exclusiveReference(editor, catalog, group, item.refId) : undefined;
+    if (other && !window.confirm(`用「${item.label}」替换「${other.label}」？`)) { return []; }
+    this.change(() => replaceRange(editor, range, refs, other?.refId));
+    return refs.map((ref) => ref.refId);
+  }
+
+  remove(id: string) {
+    const { editor } = this;
+    if (!editor || this.disabled) { return; }
+    const found = findReference(editor, id);
+    if (found) { this.change(() => replaceRange(editor, found.range)); }
+  }
+
+  private update(id: string, choice: Choice) {
+    const found = this.editor && findReference(this.editor, id);
+    if (!found) { throw new Error("未找到原引用。"); }
+    const entry = this.catalog.require(found.ref);
+    if (entry.command.select !== "picker" || !entry.command.editable) { throw new Error("该引用不可编辑。"); }
+    this.insert(entry, found.range, choice, found.ref);
+  }
+
+  private insertionPoint(editText = false) {
+    const { editor, disabled, activePicker, state: { busy } } = this;
+    // Continuing to type cancels preparation. Once handed to the host the submission is already committed.
+    const locked = busy && (!editText || !!this.retry);
+    if (!editor || disabled || editor.isDestroyed || locked || activePicker || editor.view.composing) {
+      throw new Error("请在当前编辑操作完成后重试。");
+    }
+    const { to } = cursor(editor);
+    return { editor, range: { from: to, to } };
+  }
+
+  private restoreDraft(draft: CommandDraft) {
+    const { editor } = this;
+    if (!editor || this.disabled) { return; }
+    if (this.activePicker) { this.cancelPicker(this.activePicker, false); }
+    this.change(() => editor.commands.setContent({ type: "doc", content: [{ type: "paragraph", content: draftContent(draft) }] }));
+    editor.commands.focus("end");
+  }
+
+  readonly api: ComposerApi = {
+    focus: () => this.editor?.view.focus(),
+    insertText: (text) => {
+      if (!text) { return; }
+      const { editor, range } = this.insertionPoint(true);
+      this.change(() => replaceRange(editor, range, [{ kind: "text", text }]));
+    },
+    insertReference: (key, choice) => {
+      if (!this.editor) { throw new Error("输入框尚未就绪。"); }
+      return this.insert(this.catalog.require(key), cursor(this.editor), choice)[0] ?? "";
+    },
+    insertReferences: (key, choices) => {
+      const { range } = this.insertionPoint();
+      return this.insert(this.catalog.require(key), range, [...choices]);
+    },
+    updateReference: (id, choice) => this.update(id, choice),
+    removeReference: (id) => this.remove(id),
+    getDraft: () => this.editor ? readDraft(this.editor.state.doc) : [],
+    restoreDraft: (draft) => this.restoreDraft(draft),
+  };
+
+  edit(refId: string) {
+    const item = this.editor && findReference(this.editor, refId);
+    const entry = item && this.catalog.find(item.ref);
+    if (entry && item) { this.choose(entry, item.ref); }
+    else { this.set({ error: { message: "此引用已失效，请移除后重新选择。", refId } }); }
+  }
+
+  choose(entry: RegisteredCommand, previous?: CommandReference) {
+    const { editor, disabled, activePicker, action } = this;
+    if (!editor || disabled || activePicker || action) { return; }
+    const range = previous ? findReference(editor, previous.refId)?.range : this.state.query;
+    if (!range) { return; }
+    this.set({ error: undefined, notice: "", query: undefined });
+    try {
+      this.select(editor, entry, range, previous);
+    } catch (reason) {
+      this.set({ error: { message: message(reason) } });
+    }
+  }
+
+  private select(editor: Editor, entry: RegisteredCommand, range: CommandRange, previous?: CommandReference) {
+    if (this.catalog.require(entry) !== entry) { throw new Error("命令列表已变化，请重新选择。"); }
+    if (entry.command.select === "reference") {
+      if (this.insert(entry, range).length) { return; }
+      if (range.from !== range.to) { this.change(() => replaceRange(editor, range)); }
+      else { editor.view.focus(); }
+      return;
+    }
+    if (!previous && range.to !== range.from) { this.change(() => replaceRange(editor, range)); }
+    if (entry.command.select === "picker") { this.startPicker(entry, range.from, previous); }
+    else { void this.runAction(editor, entry); }
+  }
+
+  private async runAction(editor: Editor, entry: RegisteredCommand) {
+    const controller = new AbortController();
+    this.action = controller;
+    try {
+      const result = await entry.binding.run!({ signal: controller.signal });
+      if (!controller.signal.aborted) { this.set({ notice: result || `已执行${entry.command.name}` }); }
+    } catch (reason) {
+      if (!controller.signal.aborted) { this.set({ error: { message: message(reason) } }); }
+    } finally {
+      this.action = undefined;
+      if (!controller.signal.aborted && !editor.isDestroyed) { editor.view.focus(); }
+    }
+  }
+
+  private startPicker(entry: RegisteredCommand, anchor: number, previous?: CommandReference) {
+    const picker = { entry, controller: new AbortController(), anchor, previous: previous && structuredClone(previous) };
+    this.activePicker = picker;
+    this.set({ pickerError: "", picker });
+  }
+
+  cancelPicker(session: PickerSession, focus = true) {
+    if (this.activePicker !== session) { return; }
+    this.activePicker = undefined;
+    session.controller.abort();
+    this.focusAfterPicker = focus;
+    this.set({ picker: undefined });
+  }
+
+  restoreFocus() {
+    if (this.state.picker || !this.focusAfterPicker) { return; }
+    this.focusAfterPicker = false;
+    if (!this.disabled && this.editor && !this.editor.isDestroyed) { this.editor.view.focus(); }
+  }
+
+  private appendChoice(editor: Editor, { previous, entry }: PickerSession, text: string) {
+    const { command } = entry;
+    if (previous || command.select !== "picker" || command.submit !== "text" || !text.trim()
+      || this.disabled || editor.isDestroyed || this.catalog.require(entry) !== entry) {
+      throw new Error("无法追加文本，请重新选择。");
+    }
+    this.change(() => appendText(editor, text.trim()));
+  }
+
+  private applyChoice(editor: Editor, session: PickerSession, result: PickerResult) {
+    const { anchor, previous } = session;
+    const range = previous ? findReference(editor, previous.refId)?.range : { from: anchor, to: anchor };
+    if (!range) { return this.cancelPicker(session); }
+    // The write is synchronous. Detach the bookmark before mapping our own replacement.
+    this.activePicker = undefined;
+    if ("kind" in result) { this.appendChoice(editor, session, result.text); }
+    else if (!this.insert(session.entry, range, result, previous).length) {
+      this.activePicker = session;
+      return;
+    }
+    session.controller.abort();
+    this.focusAfterPicker = true;
+    this.set({ picker: undefined });
+  }
+
+  confirm(session: PickerSession, result: PickerResult) {
+    if (!this.editor || this.activePicker !== session || session.controller.signal.aborted) { return; }
+    try {
+      this.applyChoice(this.editor, session, result);
+    } catch (reason) {
+      this.activePicker = session;
+      this.set({ pickerError: message(reason) });
+    }
+  }
+
+  private async submit(editor: Editor, onSend: Send, signal: AbortSignal) {
+    const snapshot = readDraft(editor.state.doc);
+    if (this.retry) { validateDraft(this.catalog, snapshot); }
+    const submission = this.retry ?? await prepareSubmission(this.catalog, snapshot, signal);
+    if (signal.aborted || editor.isDestroyed) { return; }
+    this.retry = submission;
+    await onSend(structuredClone(submission), snapshot);
+    if (!signal.aborted && !editor.isDestroyed) {
+      this.change(() => editor.commands.clearContent());
+      editor.view.focus();
+    }
+  }
+
+  private reportFailure(reason: unknown) {
+    const refId = reason instanceof SubmissionError ? reason.refId : undefined;
+    this.set({ error: { message: message(reason), refId } });
+  }
+
+  async send(onSend?: Send) {
+    const { editor, disabled, activePicker, preparation, composing } = this;
+    if (!onSend || !editor || disabled || activePicker || preparation || composing) { return; }
+    const controller = new AbortController();
+    this.preparation = controller;
+    this.set({ busy: true, error: undefined, notice: "" });
+    try { await this.submit(editor, onSend, controller.signal); }
+    catch (reason) { if (!controller.signal.aborted) { this.reportFailure(reason); } }
+    finally {
+      if (this.preparation === controller) {
+        this.preparation = undefined;
+        if (!editor.isDestroyed) { this.set({ busy: false }); }
+      }
+    }
+  }
+}

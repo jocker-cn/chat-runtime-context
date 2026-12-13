@@ -1,6 +1,6 @@
 import {
   Component, memo, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore,
-  type KeyboardEvent, type ReactNode,
+  type DragEvent, type KeyboardEvent, type ReactNode, type RefObject,
 } from "react";
 import type { WorkbenchAction } from "./contract";
 import type { WorkbenchStore, WorkbenchTab } from "./WorkbenchStore";
@@ -41,131 +41,199 @@ export function Workbench(props: WorkbenchProps) {
   </div>;
 }
 
-function Workspace({ workbench, visible = true, expanded, onExpand, onClose }: WorkbenchProps) {
-  const { tabs, activeId, canGoBack, providers, actions } = useSyncExternalStore(
-    workbench.subscribe, workbench.getSnapshot, workbench.getSnapshot,
-  );
+type Snapshot = ReturnType<WorkbenchStore["getSnapshot"]>;
+interface Tabs {
+  workbench: WorkbenchStore;
+  state: Snapshot;
+  prefix: string;
+  visible: boolean;
+}
+
+function Workspace(props: WorkbenchProps) {
+  const { workbench, visible = true } = props;
+  const state = useSyncExternalStore(workbench.subscribe, workbench.getSnapshot, workbench.getSnapshot);
   useLayoutEffect(() => {
     workbench.setVisible(visible);
     return () => workbench.setVisible(false);
   }, [visible, workbench]);
-  const prefix = useId();
-  const strip = useRef<HTMLDivElement>(null);
-  const drag = useRef("");
-  const active = tabs.find((tab) => tab.id === activeId);
-  useEffect(() => {
-    if (!visible) { workbench.cancelAction(activeId); return; }
-    const tabs = strip.current;
-    if (!tabs) return;
-    const reveal = () => tabs.querySelector('[aria-selected="true"]')?.parentElement?.scrollIntoView?.({
-      block: "nearest", inline: "nearest",
-    });
-    reveal();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(reveal);
-    observer.observe(tabs);
-    return () => observer.disconnect();
-  }, [activeId, active?.title, visible, workbench]);
-
-  function focusActive() {
-    requestAnimationFrame(() => strip.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus());
-  }
-
-  function tabKey(event: KeyboardEvent, index: number) {
-    const { key } = event;
-    const id = tabs[index]!.id;
-    if (key === "Delete") workbench.close(id);
-    else if (key === "Home" || key === "End") workbench.activate(tabs[key === "Home" ? 0 : tabs.length - 1]!.id);
-    else if (key === "ArrowLeft" || key === "ArrowRight") {
-      const step = key === "ArrowLeft" ? -1 : 1;
-      if (event.shiftKey) workbench.move(id, index + step);
-      else workbench.activate(tabs[(index + step + tabs.length) % tabs.length]!.id);
-    } else return;
-    event.preventDefault();
-    focusActive();
-  }
-
+  const tabs = { state, prefix: useId(), workbench, visible };
   return <>
-    <div className={styles.top}>
-      {canGoBack && <button type="button" className={styles.icon} title="返回" aria-label="返回" onClick={() => workbench.back()}>
-        <Icon name="back" />
-      </button>}
-      <div className={styles.strip} ref={strip} role="tablist" aria-label="工作台标签">
-        {tabs.map((tab, index) => <div className={styles.tab} key={tab.id} role="presentation"
-          draggable data-active={tab.id === activeId}
-          onDragStart={(event) => { drag.current = tab.id; event.dataTransfer.effectAllowed = "move"; }}
-          onDragEnd={() => { drag.current = ""; }}
-          onDragOver={(event) => { if (drag.current) event.preventDefault(); }}
-          onDrop={(event) => {
-            if (drag.current) { event.preventDefault(); workbench.move(drag.current, index); drag.current = ""; }
-          }}>
-          <button type="button" role="tab" title={tab.title} aria-selected={tab.id === activeId}
-            id={prefix + tab.id} aria-controls={prefix + "body-" + tab.id} tabIndex={tab.id === activeId ? 0 : -1}
-            onClick={() => workbench.activate(tab.id)} onKeyDown={(event) => tabKey(event, index)}>
-            <Icon name={tab.status === "new" ? "plus" : tab.view?.icon ?? "document"} size={15} />
-            <span>{tab.title}</span>
-          </button>
-          <button type="button" className={styles.dismiss} title="关闭标签" aria-label={`关闭标签：${tab.title}`}
-            tabIndex={tab.id === activeId ? 0 : -1} onClick={() => { workbench.close(tab.id); focusActive(); }}>
-            <Icon name="close" size={14} />
-          </button>
-        </div>)}
-      </div>
-      {active?.status !== "new" && <button type="button" className={styles.icon} aria-label="新建标签页"
-        title="新建标签页" onClick={() => workbench.newTab()}><Icon name="plus" /></button>}
-      <div className={styles.spacer}/>
-      {onExpand && <button type="button" className={styles.icon} aria-label={expanded ? "还原工作台" : "展开工作台"}
-        title={expanded ? "还原工作台" : "展开工作台"} onClick={onExpand}>
-        <Icon name={expanded ? "shrink" : "expand"} />
-      </button>}
-      {onClose && <button type="button" className={styles.icon} aria-label="收起工作台" title="收起工作台" onClick={onClose}>
-        <Icon name="panel" size={19} />
-      </button>}
-    </div>
-    {tabs.map((tab) => <section key={tab.id} className={styles.body} role="tabpanel" id={prefix + "body-" + tab.id}
-      aria-labelledby={prefix + tab.id} hidden={tab.id !== activeId} aria-busy={tab.status === "loading"}>
-      {tab.status === "error" ?
-        <div role="alert" className={styles.empty}>
-          <strong>无法显示该资源</strong><span>{tab.error}</span>
-          <div>
-            <button type="button" onClick={() => workbench.retry(tab.id)}>重试</button>
-            <button type="button" onClick={() => workbench.close(tab.id)}>关闭标签</button>
-          </div>
-        </div>
-        : <Boundary key={tab.generation} fallback={null} onFailure={(error) => workbench.fail(tab, error)}>
-          <Suspense fallback={<div className={styles.empty} role="status">正在加载…</div>}>
-            {tab.status === "new" && <NewTab workbench={workbench} providers={providers} active={visible && activeId === tab.id}/>}
-            {tab.status === "loading" && <div className={styles.empty} role="status">正在加载…</div>}
-            {tab.status === "ready" && <Resource workbench={workbench} tab={tab} registered={actions} active={visible && activeId === tab.id}/>}
-          </Suspense>
-        </Boundary>}
-    </section>)}
+    <TabBar {...tabs} controls={props}/>
+    {state.tabs.map((tab) => <TabPanel key={tab.id} {...tabs} tab={tab}/>)}
   </>;
 }
 
-// Dock resizing and unrelated tabs must not rebuild a reader or an interactive chart.
-const Resource = memo(function Resource({ workbench, tab, active, registered }: {
-  registered: readonly WorkbenchAction[];
-  workbench: WorkbenchStore;
-  tab: WorkbenchTab;
-  active: boolean;
-}) {
-  const View = workbench.getView(tab.view!.view);
-  if (!View) throw new Error("视图已卸载。");
-  const actions = registered.filter((action) => action.when(tab));
+function useActiveTab({ visible, workbench, state: { activeId, tabs } }: Tabs) {
+  const strip = useRef<HTMLDivElement>(null);
+  const active = tabs.find((tab) => tab.id === activeId);
+  useEffect(() => {
+    if (!visible) { workbench.cancelAction(activeId); return; }
+    const container = strip.current;
+    if (!container) { return; }
+    const reveal = () => container.querySelector('[aria-selected="true"]')?.parentElement?.scrollIntoView?.({
+      block: "nearest", inline: "nearest",
+    });
+    return observeStrip(container, reveal);
+  }, [activeId, active?.title, visible, workbench]);
+  return { strip, active };
+}
+
+function observeStrip(container: HTMLElement, reveal: () => void) {
+  reveal();
+  if (typeof ResizeObserver === "undefined") { return; }
+  const observer = new ResizeObserver(reveal);
+  observer.observe(container);
+  return () => observer.disconnect();
+}
+
+function TabBar({ controls, ...tabs }: Tabs & { controls: WorkbenchProps }) {
+  const { workbench, state: { canGoBack } } = tabs;
+  const { active, strip } = useActiveTab(tabs);
+  return <div className={styles.top}>
+    {canGoBack && <button type="button" className={styles.icon} title="返回" aria-label="返回" onClick={() => workbench.back()}>
+      <Icon name="back" />
+    </button>}
+    <TabStrip {...tabs} strip={strip}/>
+    {active?.status !== "new" && <button type="button" className={styles.icon} aria-label="新建标签页"
+      title="新建标签页" onClick={() => workbench.newTab()}><Icon name="plus" /></button>}
+    <PanelControls {...controls}/>
+  </div>;
+}
+
+function PanelControls({ onExpand, onClose, expanded }: WorkbenchProps) {
   return <>
-    {!!actions.length && <div className={styles.actions} role="group" aria-label="资源操作">
-      {actions.map((action) => <button type="button" key={action.id} data-primary={action.primary}
-        disabled={!!tab.busy || action.enabled?.(tab) === false} aria-busy={tab.busy === action.id}
-        onClick={() => void workbench.run(tab.id, action)}>
-        {action.label}
-      </button>)}
-    </div>}
+    <div className={styles.spacer}/>
+    {onExpand && <button type="button" className={styles.icon} aria-label={expanded ? "还原工作台" : "展开工作台"}
+      title={expanded ? "还原工作台" : "展开工作台"} onClick={onExpand}>
+      <Icon name={expanded ? "shrink" : "expand"} />
+    </button>}
+    {onClose && <button type="button" className={styles.icon} aria-label="收起工作台" title="收起工作台" onClick={onClose}>
+      <Icon name="panel" size={19} />
+    </button>}
+  </>;
+}
+
+interface Strip extends Tabs {
+  strip: RefObject<HTMLDivElement | null>;
+}
+
+function focusActive(strip: Strip["strip"]) {
+  requestAnimationFrame(() => strip.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus());
+}
+
+function tabKey(event: KeyboardEvent, index: number, { workbench, state: { tabs }, strip }: Strip) {
+  const { key } = event;
+  const id = tabs[index]!.id;
+  if (key === "Delete") { workbench.close(id); }
+  else if (key === "Home" || key === "End") { workbench.activate(tabs[key === "Home" ? 0 : tabs.length - 1]!.id); }
+  else if (key === "ArrowLeft" || key === "ArrowRight") {
+    const step = key === "ArrowLeft" ? -1 : 1;
+    if (event.shiftKey) { workbench.move(id, index + step); }
+    else { workbench.activate(tabs[(index + step + tabs.length) % tabs.length]!.id); }
+  } else { return; }
+  event.preventDefault();
+  focusActive(strip);
+}
+
+function dropTab(event: DragEvent, drag: RefObject<string>, workbench: WorkbenchStore, index: number) {
+  if (!drag.current) { return; }
+  event.preventDefault();
+  workbench.move(drag.current, index);
+  drag.current = "";
+}
+
+function TabStrip(props: Strip) {
+  const { state: { activeId, tabs }, strip, workbench } = props;
+  const drag = useRef("");
+  return <div className={styles.strip} ref={strip} role="tablist" aria-label="工作台标签">
+    {tabs.map((tab, index) => <div className={styles.tab} key={tab.id} role="presentation"
+      draggable data-active={tab.id === activeId}
+      onDragStart={(event) => { drag.current = tab.id; event.dataTransfer.effectAllowed = "move"; }}
+      onDragEnd={() => { drag.current = ""; }}
+      onDragOver={(event) => { if (drag.current) { event.preventDefault(); } }}
+      onDrop={(event) => dropTab(event, drag, workbench, index)}>
+      <TabButtons group={props} tab={tab} index={index}/>
+    </div>)}
+  </div>;
+}
+
+function TabButtons({ group, tab, index }: { group: Strip; tab: WorkbenchTab; index: number }) {
+  const { state: { activeId }, prefix, strip, workbench } = group;
+  return <>
+    <button type="button" role="tab" title={tab.title} aria-selected={tab.id === activeId}
+      id={prefix + tab.id} aria-controls={prefix + "body-" + tab.id} tabIndex={tab.id === activeId ? 0 : -1}
+      onClick={() => workbench.activate(tab.id)} onKeyDown={(event) => tabKey(event, index, group)}>
+      <Icon name={tab.status === "new" ? "plus" : tab.view?.icon ?? "document"} size={15} />
+      <span>{tab.title}</span>
+    </button>
+    <button type="button" className={styles.dismiss} title="关闭标签" aria-label={`关闭标签：${tab.title}`}
+      tabIndex={tab.id === activeId ? 0 : -1} onClick={() => { workbench.close(tab.id); focusActive(strip); }}>
+      <Icon name="close" size={14} />
+    </button>
+  </>;
+}
+
+interface TabProps {
+  tab: WorkbenchTab;
+  workbench: WorkbenchStore;
+}
+
+const loading = <div className={styles.empty} role="status">正在加载…</div>;
+
+function TabPanel({ workbench, state, prefix, visible, tab }: Tabs & TabProps) {
+  const active = visible && state.activeId === tab.id;
+  return <section className={styles.body} role="tabpanel" id={prefix + "body-" + tab.id}
+    aria-labelledby={prefix + tab.id} hidden={tab.id !== state.activeId} aria-busy={tab.status === "loading"}>
+    {tab.status === "error" ? <ResourceFailure tab={tab} workbench={workbench}/>
+      : <Boundary key={tab.generation} fallback={null} onFailure={(error) => workbench.fail(tab, error)}>
+        <Suspense fallback={loading}>
+          {tab.status === "new" && <NewTab workbench={workbench} providers={state.providers} active={active}/>}
+          {tab.status === "loading" && loading}
+          {tab.status === "ready" && <Resource workbench={workbench} tab={tab} registered={state.actions} active={active}/>}
+        </Suspense>
+      </Boundary>}
+  </section>;
+}
+
+function ResourceFailure({ tab, workbench }: TabProps) {
+  return <div role="alert" className={styles.empty}>
+    <strong>无法显示该资源</strong><span>{tab.error}</span>
+    <div>
+      <button type="button" onClick={() => workbench.retry(tab.id)}>重试</button>
+      <button type="button" onClick={() => workbench.close(tab.id)}>关闭标签</button>
+    </div>
+  </div>;
+}
+
+interface ResourceProps extends TabProps {
+  registered: readonly WorkbenchAction[];
+  active: boolean;
+}
+
+function Actions({ workbench, tab, registered }: ResourceProps) {
+  const actions = registered.filter((action) => action.when(tab));
+  if (!actions.length) { return null; }
+  return <div className={styles.actions} role="group" aria-label="资源操作">
+    {actions.map((action) => <button type="button" key={action.id} data-primary={action.primary}
+      disabled={!!tab.busy || action.enabled?.(tab) === false} aria-busy={tab.busy === action.id}
+      onClick={() => void workbench.run(tab.id, action)}>
+      {action.label}
+    </button>)}
+  </div>;
+}
+
+// Dock resizing and unrelated tabs must not rebuild a reader or an interactive chart.
+const Resource = memo(function Resource(props: ResourceProps) {
+  const { workbench, tab, active } = props;
+  const View = workbench.getView(tab.view!.view);
+  if (!View) { throw new Error("视图已卸载。"); }
+  return <>
+    <Actions {...props}/>
     {tab.notice && <p className={styles.notice} role="alert">{tab.notice}</p>}
     <div className={styles.view}>
       <View target={tab.target} output={tab.output} selection={tab.selection} active={active} signal={tab.signal}
-        setSelection={(value) => { if (active) workbench.setSelection(tab, value); }}
-        requestOpen={(target) => { if (active) workbench.follow(tab, target); }}
+        setSelection={(value) => { if (active) { workbench.setSelection(tab, value); } }}
+        requestOpen={(target) => { if (active) { workbench.follow(tab, target); } }}
         fail={(error) => workbench.fail(tab, error)}/>
     </div>
   </>;

@@ -134,7 +134,7 @@ export function createExtensionPocRuntime({
     setSecondaryAgentEnabled: (enabled) => { secondaryAgentEnabled = enabled; },
     submitBranchError: async (branchId, error) => {
       const sourceId = runtime.getSnapshot().branchesById[branchId]?.sourceId;
-      if (!sourceId) throw new Error(`Unknown Agent branch: ${branchId}`);
+      if (!sourceId) { throw new Error(`Unknown Agent branch: ${branchId}`); }
       while (!disposed && runtime.getSnapshot().status === "running") {
         await waitUntilRuntimeStopsRunning(runtime);
       }
@@ -169,11 +169,11 @@ function readChatHistory(runtime: CompareChatRuntime<ChatInput, DemoMessage>): D
 }
 
 function waitUntilRuntimeStopsRunning(runtime: CompareChatRuntime<ChatInput, DemoMessage>): Promise<void> {
-  if (runtime.getSnapshot().status !== "running") return Promise.resolve();
+  if (runtime.getSnapshot().status !== "running") { return Promise.resolve(); }
   return new Promise((resolve) => {
     let unsubscribe = () => {};
     const checkStatus = () => {
-      if (runtime.getSnapshot().status === "running") return;
+      if (runtime.getSnapshot().status === "running") { return; }
       unsubscribe();
       resolve();
     };

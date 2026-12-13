@@ -14,13 +14,13 @@ function demoAnalyticsEnabled() {
 
 export function ExtensionPocAnalytics({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
-    if (document.getElementById("pendo-install")) return;
+    if (document.getElementById("pendo-install")) { return; }
     const source = createPendoScript({
       enabled: demoAnalyticsEnabled(),
       publicAppId: import.meta.env.VITE_PENDO_PUBLIC_APP_ID ?? "",
       environment: "local",
     });
-    if (!source) return;
+    if (!source) { return; }
     const script = document.createElement("script");
     script.id = "pendo-install";
     script.textContent = source;
@@ -34,11 +34,11 @@ export function PendoWorkspaceSidecar({ view }: { view: string }) {
   const enabled = demoAnalyticsEnabled();
   const lastView = useRef<{ view: string; track: typeof track }>(undefined);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) { return; }
     try { return observeSessions(chatData, track); } catch { /* Optional observer. */ }
   }, [enabled, track]);
   useEffect(() => {
-    if (!enabled || (lastView.current?.view === view && lastView.current.track === track)) return;
+    if (!enabled || (lastView.current?.view === view && lastView.current.track === track)) { return; }
     lastView.current = { view, track };
     track({ name: "workspace_viewed", properties: { view } });
   }, [enabled, track, view]);
@@ -54,16 +54,16 @@ export function PendoChatSidecar({ runtime, queue, secondaryEnabled }: {
   const enabled = demoAnalyticsEnabled();
   const previousEnabled = useRef(secondaryEnabled);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) { return; }
     const cleanups: (() => void)[] = [];
     try { cleanups.push(observeRuntime(runtime, track)); } catch { /* Optional observer. */ }
     try { cleanups.push(observeQueue(queue, track)); } catch { /* Optional observer. */ }
     return () => cleanups.forEach((cleanup) => { try { cleanup(); } catch { /* Optional observer. */ } });
   }, [enabled, track, runtime, queue]);
   useEffect(() => {
-    if (previousEnabled.current === secondaryEnabled) return;
+    if (previousEnabled.current === secondaryEnabled) { return; }
     previousEnabled.current = secondaryEnabled;
-    if (enabled) track({ name: "agent_comparison_changed", properties: { enabled: secondaryEnabled } });
+    if (enabled) { track({ name: "agent_comparison_changed", properties: { enabled: secondaryEnabled } }); }
   }, [enabled, track, secondaryEnabled]);
   return null;
 }

@@ -86,7 +86,7 @@ function ChatSessionList({selection, settings, onSelect, canNavigate, featureNav
     const navigation = useRef(0);
     useLayoutEffect(() => () => { navigation.current++; }, [selection, settings]);
     const selectInitial = useEffectEvent((first?: PocChatSession) => {
-        if (!selection && !settings && !creating) onSelect(first ? {kind: "session", id: first.id} : {kind: "empty"});
+        if (!selection && !settings && !creating) { onSelect(first ? {kind: "session", id: first.id} : {kind: "empty"}); }
     });
     useEffect(() => {
         let active = true;
@@ -94,7 +94,7 @@ function ChatSessionList({selection, settings, onSelect, canNavigate, featureNav
         const load = async () => {
             const version = ++request;
             const items = await chatData.listSessions().catch(() => []);
-            if (!active || version !== request) return;
+            if (!active || version !== request) { return; }
             setSessions(items);
             setLoading(false);
             selectInitial(items[0]);
@@ -105,12 +105,12 @@ function ChatSessionList({selection, settings, onSelect, canNavigate, featureNav
     }, [retry]);
 
     const newChat = async () => {
-        if (creating || !canNavigate()) return;
+        if (creating || !canNavigate()) { return; }
         const origin = navigation.current;
         setCreating(true);
         const session = await chatData.createSession().catch(() => undefined);
         setCreating(false);
-        if (origin !== navigation.current) return;
+        if (origin !== navigation.current) { return; }
         onSelect(session ? {kind: "session", id: session.id} : {kind: "empty"});
     };
     return (

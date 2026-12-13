@@ -7,9 +7,9 @@ import { CommandComposer } from "../../../src/features/plugin-command/composer/C
 import type {
   CommandBinding, CommandDraft, CommandSubmission, ComposerApi, PickerProps, Prepared,
 } from "../../../src/features/plugin-command/contract";
-import { stockCommands } from "../../../src/features/plugin-command/plugins/stocks";
+import { stockCommands } from "../../../src/features/stocks/commands";
 import { stockChoices } from "../../../src/features/stocks";
-import { research, fundBinding } from "../../../src/features/plugin-command/plugins/research";
+import { research, fundBinding } from "../../../src/chat/demo/extension-poc/plugins/research";
 
 beforeEach(() => {
   const create = document.createRange.bind(document);

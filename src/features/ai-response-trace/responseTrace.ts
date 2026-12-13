@@ -66,7 +66,7 @@ export function createResponseTraceStore(): ResponseTraceStore {
   let disposed = false;
   return {
     report(responseId, event) {
-      if (disposed) return;
+      if (disposed) { return; }
       let response = responses.get(responseId);
       if (!response) {
         response = { entries: new Map(), sequence: 0 };
@@ -80,9 +80,9 @@ export function createResponseTraceStore(): ResponseTraceStore {
       const { appendDetail, ...payload } = event;
       // Strings are immutable. Cloning accumulated text would copy a whole chart per token.
       const text = typeof payload.content === "string" ? payload.content : undefined;
-      if (text !== undefined) delete payload.content;
+      if (text !== undefined) { delete payload.content; }
       const fields = structuredClone(payload);
-      if (text !== undefined) fields.content = text;
+      if (text !== undefined) { fields.content = text; }
       let tail = "details" in fields ? undefined : previous?.tail;
       if (appendDetail !== undefined) {
         const value = structuredClone(appendDetail);
@@ -110,11 +110,11 @@ export function createResponseTraceStore(): ResponseTraceStore {
     },
     getSnapshot: (id) => id === undefined ? undefined : responses.get(id)?.record,
     subscribe(id, listener) {
-      if (id === undefined || disposed) return () => {};
+      if (id === undefined || disposed) { return () => {}; }
       const set = listeners.get(id) ?? new Set();
       set.add(listener);
       listeners.set(id, set);
-      return () => { set.delete(listener); if (!set.size) listeners.delete(id); };
+      return () => { set.delete(listener); if (!set.size) { listeners.delete(id); } };
     },
     dispose() {
       disposed = true;
@@ -132,7 +132,7 @@ export function useResponseTrace(store?: ResponseTraceStore, responseId?: string
 }
 
 function freeze(value: unknown, seen = new WeakSet<object>()): void {
-  if (!value || typeof value !== "object" || Object.isFrozen(value) || seen.has(value)) return;
+  if (!value || typeof value !== "object" || Object.isFrozen(value) || seen.has(value)) { return; }
   seen.add(value);
   Object.freeze(value);
   Object.values(value).forEach((item) => freeze(item, seen));

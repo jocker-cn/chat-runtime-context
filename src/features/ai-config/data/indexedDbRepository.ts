@@ -4,13 +4,13 @@ import { checkCommit, validateBlobWrites, type AiDefinitionRepository } from "./
 import { validateDefinitionRecord } from "../domain/validation";
 
 const storageError = (cause: unknown): never => {
-  if (cause instanceof AiConfigError) throw cause;
+  if (cause instanceof AiConfigError) { throw cause; }
   throw new AiConfigError("storage", "本地存储操作失败，请检查浏览器权限或存储配额。未保存的内容仍保留在编辑器中。");
 };
 function domainRecord(stored: DefinitionRecord & { identity?: string }): DefinitionRecord {
   const { identity: _identity, ...domain } = stored;
   const issues = validateDefinitionRecord(domain);
-  if (issues.length) throw new AiConfigError("storage", "本地定义的格式或版本不支持。", issues);
+  if (issues.length) { throw new AiConfigError("storage", "本地定义的格式或版本不支持。", issues); }
   return domain;
 }
 export const aiDatabaseName = "chat-runtime.ai-config.v1";
@@ -24,7 +24,7 @@ export function createIndexedDbAiRepository(name = aiDatabaseName): AiDefinition
     name,
     version: 1,
     upgrade({ database, oldVersion }) {
-      if (oldVersion >= 1) return;
+      if (oldVersion >= 1) { return; }
       const records = database.createObjectStore("definitions", { keyPath: "meta.id" });
       records.createIndex("identity", "identity", { unique: true });
       database.createObjectStore("blobs");
@@ -37,7 +37,7 @@ export function createIndexedDbAiRepository(name = aiDatabaseName): AiDefinition
     } catch (error) { return storageError(error); } },
     async get(id) { try {
       const record = await database.get("definitions", id);
-      if (!record) throw new AiConfigError("not_found", "定义不存在。");
+      if (!record) { throw new AiConfigError("not_found", "定义不存在。"); }
       return domainRecord(record);
     } catch (error) { return storageError(error); } },
     async commit(record, expected, blobs = []) { try {
@@ -53,7 +53,7 @@ export function createIndexedDbAiRepository(name = aiDatabaseName): AiDefinition
     } catch (error) { storageError(error); } },
     async getBlob(id) { try {
       const bytes = await database.get("blobs", id);
-      if (!(bytes instanceof Uint8Array)) throw new AiConfigError("storage", "Skill 文件内容不存在。");
+      if (!(bytes instanceof Uint8Array)) { throw new AiConfigError("storage", "Skill 文件内容不存在。"); }
       return bytes;
     } catch (error) { return storageError(error); } },
     close() { database.close(); },

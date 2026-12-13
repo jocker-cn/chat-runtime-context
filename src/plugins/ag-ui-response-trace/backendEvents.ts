@@ -27,7 +27,7 @@ export function createBackendEventReporter(store: ResponseTraceStore) {
     const message = payload && typeof payload === "object" ? payload as BackendMessage : undefined;
     const type = typeof message?.event === "string" ? message.event : "unknown";
     // The SDK may repeat the same native backend error through its error callback.
-    if (type === "error") { if (hasError) return; hasError = true; }
+    if (type === "error") { if (hasError) { return; } hasError = true; }
     const id = message?.message?.id ?? "unknown";
     const frame: Frame = { receivedAt, payload };
     const add = (eventType = type, content: unknown = message?.message ?? payload): ResponseTraceEntry =>
@@ -39,7 +39,7 @@ export function createBackendEventReporter(store: ResponseTraceStore) {
       const key = `${streamType}:${id}`;
       entry = streams.get(key) ?? add(streamType, "");
       streams.set(key, entry);
-      if (type === "thinking_delta" || type === "streaming") entry.content = String(entry.content) + (message?.message?.content ?? "");
+      if (type === "thinking_delta" || type === "streaming") { entry.content = String(entry.content) + (message?.message?.content ?? ""); }
       if (type.endsWith("_completed")) {
         entry.endedAt = receivedAt;
         streams.delete(key);
@@ -60,7 +60,7 @@ export function createBackendEventReporter(store: ResponseTraceStore) {
       entry.endedAt = receivedAt;
     } else {
       entry = add(type, message?.error ?? message?.message ?? payload);
-      if (["run_started", "completed", "error"].includes(type)) entry.endedAt = receivedAt;
+      if (["run_started", "completed", "error"].includes(type)) { entry.endedAt = receivedAt; }
     }
     store.report(responseId, { ...entry, details: [frame] });
   };

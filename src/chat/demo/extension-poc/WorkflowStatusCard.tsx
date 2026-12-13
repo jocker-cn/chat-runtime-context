@@ -21,9 +21,9 @@ export function WorkflowThinkingCard({ message, context }: FrameCardProps<DemoMe
   const workflowMode = useWorkflowMode();
   const live = useLiveActivity(context, message.id);
   const activity = live && isThinkingActivityMessage(live) ? live : message;
-  if (!isThinkingActivityMessage(activity)) return null;
+  if (!isThinkingActivityMessage(activity)) { return null; }
   const { phase, text, workflowStarted } = activity.content;
-  if (workflowMode === "single" && workflowStarted !== undefined) return null;
+  if (workflowMode === "single" && workflowStarted !== undefined) { return null; }
   const typing = !workflowStarted && phase === "thought";
   return (
     <ThinkContent
@@ -40,13 +40,13 @@ export function WorkflowThinkingCard({ message, context }: FrameCardProps<DemoMe
 export function WorkflowStatusCard({ message, context }: FrameCardProps<DemoMessage>) {
   const workflowMode = useWorkflowMode();
   const activity = useLiveActivity(context, message.id) ?? message;
-  if (!workflowMode || !isWorkflowActivity(activity)) return null;
+  if (!workflowMode || !isWorkflowActivity(activity)) { return null; }
   const { content } = activity;
   const items = executionItems(content);
   if (workflowMode === "single") {
     return <SingleLineWorkflow content={{ ...content, items }} context={context} />;
   }
-  if (items.length === 0) return null;
+  if (items.length === 0) { return null; }
   return workflowMode === "list"
     ? <WorkflowList items={items} />
     : <WorkflowStatusRow items={items} />;
@@ -72,7 +72,7 @@ function executionItems({ items, phase }: WorkflowContent): WorkflowItem[] {
   const runEnded = phase === "completed" || phase === "failed" || phase === "interrupted";
   return Array.from(calls, ([id, { first, tool, mcp, plugin }]) => {
     const item = tool ?? first;
-    if (!mcp?.parentToolCallId && !plugin) return item;
+    if (!mcp?.parentToolCallId && !plugin) { return item; }
 
     // A linked MCP result belongs to one stage. The outer result closes the whole call.
     const status = tool?.status === "failed" ? "failed"
@@ -112,7 +112,7 @@ function SingleLineWorkflow({ content, context }: { content: WorkflowContent; co
   const failure = content.items.findLast((item) => item.status === "failed");
   const isThinking = content.phase === "thinking";
   const item = isThinking ? undefined : active ?? (content.phase === "failed" ? failure : content.items.at(-1));
-  if (!active && !isThinking && content.phase !== "executing" && !(content.phase === "failed" && failure)) return null;
+  if (!active && !isThinking && content.phase !== "executing" && !(content.phase === "failed" && failure)) { return null; }
   return (
     <div className={styles.workflowSingle} aria-label="Current activity">
       {item ? <ItemLabel item={item} showIcon /> : (

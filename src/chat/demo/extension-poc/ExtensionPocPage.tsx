@@ -11,9 +11,12 @@ import {chatData, type PocChatSession} from "./chatHistory";
 import {chartExample} from "./chartExample";
 import {ModelControls} from "./ModelControls";
 import {
-    CommandComposer, CommandMessageContent, compactMode, getPluginWorkspace, stockCommands,
+    CommandComposer, CommandMessageContent, getPluginWorkspace,
     toCommandRequest, usePluginCatalog, type ComposerApi,
 } from "../../../features/plugin-command";
+import {compactMode} from "./plugins/compact";
+import {pocResources} from "./plugins/resources";
+import {stockCommands} from "../../../features/stocks/commands";
 import styles from "./ExtensionPocPage.module.css";
 import {PendoChatSidecar} from "./analytics/sidecars";
 import {workflowModeExtension, type WorkflowMode} from "./WorkflowStatusCard";
@@ -34,7 +37,7 @@ export function ExtensionPocPage({sessionId, example = false, onCreated}: {
 }) {
     const threadId = sessionId ?? (example ? "chart-example" : "empty-draft");
     const [session, setSession] = useState<PocChatSession & {messages: DemoMessage[]} | undefined>(() => {
-        if (sessionId) return;
+        if (sessionId) { return; }
         return {id: threadId, title: example ? "图表示例" : "新对话", messages: example ? chartExample() : []};
     });
     const history = session?.id === threadId ? session.messages : undefined;
@@ -42,14 +45,14 @@ export function ExtensionPocPage({sessionId, example = false, onCreated}: {
     const [historyError, setHistoryError] = useState("");
     const [reload, setReload] = useState(0);
     useEffect(() => {
-        if (!sessionId || session?.id === sessionId) return;
+        if (!sessionId || session?.id === sessionId) { return; }
         let active = true;
         setHistoryError("");
         void Promise.all([chatData.getSession(sessionId), chatData.getHistory(sessionId)]).then(([metadata, messages]) => {
-            if (!active) return;
+            if (!active) { return; }
             setSession({...metadata, messages});
         }).catch((reason: unknown) => {
-            if (active) setHistoryError(reason instanceof Error ? reason.message : "聊天记录暂时无法加载。");
+            if (active) { setHistoryError(reason instanceof Error ? reason.message : "聊天记录暂时无法加载。"); }
         });
         return () => {
             active = false;
@@ -72,18 +75,18 @@ export function ExtensionPocPage({sessionId, example = false, onCreated}: {
         let last = history ? controller.historyKey() : undefined;
         let active = true;
         const save = () => {
-            if (!sessionId || !history) return;
+            if (!sessionId || !history) { return; }
             const next = controller.historyKey();
-            if (next === last) return;
+            if (next === last) { return; }
             last = next;
             void chatData.saveHistory(sessionId, controller.readHistory()).catch((reason: unknown) => {
-                if (last === next) last = undefined;
-                if (active) setFormError(`聊天记录保存失败，${reason instanceof Error ? reason.message : String(reason)}`);
+                if (last === next) { last = undefined; }
+                if (active) { setFormError(`聊天记录保存失败，${reason instanceof Error ? reason.message : String(reason)}`); }
             });
         };
         const unsubscribe = controller.runtime.subscribe(() => {
             const status = controller.runtime.getSnapshot().status;
-            if (status !== "running" && status !== "closed") save();
+            if (status !== "running" && status !== "closed") { save(); }
         });
         return () => {
             active = false;
@@ -91,14 +94,14 @@ export function ExtensionPocPage({sessionId, example = false, onCreated}: {
             unsubscribe();
             save();
             queueMicrotask(() => {
-                if (currentController.current !== controller || lifecycle.current === version) void controller.dispose();
+                if (currentController.current !== controller || lifecycle.current === version) { void controller.dispose(); }
             });
         };
     }, [controller, history, sessionId]);
 
     const [compact, setCompact] = useState(false);
     const internal = useMemo(() => [compactMode(setCompact), stockCommands], []);
-    const catalog = usePluginCatalog(getPluginWorkspace(), internal);
+    const catalog = usePluginCatalog(getPluginWorkspace(pocResources), internal);
     const composer = useRef<ComposerApi>(null);
     const [secondaryEnabled, setSecondaryEnabled] = useState(true);
     const [reference, setReference] = useState<{ id: string; text: string }>();
@@ -132,8 +135,8 @@ export function ExtensionPocPage({sessionId, example = false, onCreated}: {
             <CommandMessageContent draft={message.commandDraft} text={getDemoMessageText(message)}/>
         ),
         editCommandDraft: (message: DemoMessage) => {
-            if (!composer.current || !message.commandDraft) return;
-            if (composer.current.getDraft().length && !window.confirm("用这条消息替换当前草稿？")) return;
+            if (!composer.current || !message.commandDraft) { return; }
+            if (composer.current.getDraft().length && !window.confirm("用这条消息替换当前草稿？")) { return; }
             const original = message.referencedMessageId && findChatMessageById(controller.runtime, message.referencedMessageId);
             setReference(original ? {id: original.id, text: controller.readText(original)} : undefined);
             composer.current.restoreDraft(message.commandDraft);
@@ -156,23 +159,23 @@ export function ExtensionPocPage({sessionId, example = false, onCreated}: {
         controller.queue.enqueue(message);
         setReference((current) => current?.id === message.referencedMessageId ? undefined : current);
         setFormError("");
-        if (title !== "新对话") return;
+        if (title !== "新对话") { return; }
         const characters = Array.from(message.text.trim().replace(/\s+/g, " "));
         const name = characters.slice(0, 24).join("") + (characters.length > 24 ? "…" : "");
         setSession((current) => current?.id === id ? {...current, title: name} : current);
         void chatData.renameSession(id, name).catch((reason: unknown) => setFormError(String(reason)));
     };
     const sendMessage = async (message: ChatSubmission) => {
-        if (sessionId) return enqueue(sessionId, message);
-        if (!onCreated || example) return;
+        if (sessionId) { return enqueue(sessionId, message); }
+        if (!onCreated || example) { return; }
         // No real session yet. A failed create/read rejects onSend and keeps the editor draft intact.
         const version = lifecycle.current;
         setStarting(true);
         try {
             const metadata = created.current ??= await chatData.createSession();
-            if (!mounted.current || lifecycle.current !== version) return;
+            if (!mounted.current || lifecycle.current !== version) { return; }
             const messages = await chatData.getHistory(metadata.id);
-            if (!mounted.current || lifecycle.current !== version) return;
+            if (!mounted.current || lifecycle.current !== version) { return; }
             firstMessage.current = message;
             setSession({...metadata, messages});
             onCreated(metadata.id);
@@ -182,15 +185,15 @@ export function ExtensionPocPage({sessionId, example = false, onCreated}: {
     };
     const handoff = useEffectEvent(enqueue);
     useEffect(() => {
-        if (!history || !sessionId || sessionId !== created.current?.id || !firstMessage.current) return;
+        if (!history || !sessionId || sessionId !== created.current?.id || !firstMessage.current) { return; }
         const message = firstMessage.current;
         firstMessage.current = undefined;
         handoff(sessionId, message);
     }, [sessionId, history]);
 
-    if (!history && !historyError) return <div className={styles.chatEmpty} aria-busy="true">
+    if (!history && !historyError) { return <div className={styles.chatEmpty} aria-busy="true">
         <p role="status">正在加载聊天记录…</p>
-    </div>;
+    </div>; }
 
     return (
         <section className={styles.chatColumn} data-compact={compact} aria-label={`聊天：${title}`}>
@@ -281,7 +284,7 @@ function createSessionViewportAdapter(getViewport: () => HTMLElement | null): Ch
 
 function revealReferencedMessage(viewport: HTMLElement | null, messageId: string) {
     const element = findMessageElement(viewport, "data-message-id", messageId);
-    if (!element) return false;
+    if (!element) { return false; }
     element.scrollIntoView({behavior: "smooth", block: "center", inline: "nearest"});
     element.focus({preventScroll: true});
     return true;

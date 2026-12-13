@@ -8,11 +8,11 @@ export interface DefinitionDetails { displayName: string; slug: string; summary:
 export class DefinitionService {
   constructor(public readonly repository: AiDefinitionRepository, private readonly scope: Scope = { type: "user", id: "local-user" }) {}
   async save(details: DefinitionDetails, spec: DefinitionSpec, previous?: DefinitionRecord, blobs: BlobWrite[] = []) {
-    if (previous?.meta.archivedAt) throw new AiConfigError("validation", "已归档定义不能编辑。");
-    if (!details.displayName.trim() || details.displayName.length > 200) throw new AiConfigError("validation", "展示名称需为 1–200 个字符。");
-    if (!machineNamePattern.test(details.slug) || Array.from(details.slug).length > 64) throw new AiConfigError("validation", "机器名需为 1–64 个小写字母/数字，使用单个连字符分隔。");
+    if (previous?.meta.archivedAt) { throw new AiConfigError("validation", "已归档定义不能编辑。"); }
+    if (!details.displayName.trim() || details.displayName.length > 200) { throw new AiConfigError("validation", "展示名称需为 1–200 个字符。"); }
+    if (!machineNamePattern.test(details.slug) || Array.from(details.slug).length > 64) { throw new AiConfigError("validation", "机器名需为 1–64 个小写字母/数字，使用单个连字符分隔。"); }
     const issues = validateDefinitionSpec(spec.kind, spec);
-    if (issues.length) throw new AiConfigError("validation", "配置结构无效。", issues);
+    if (issues.length) { throw new AiConfigError("validation", "配置结构无效。", issues); }
     const time = new Date().toISOString(); const etag = newEtag();
     const record: DefinitionRecord = {
       format: "chat-runtime.ai-definition", schemaVersion: 1,
@@ -29,11 +29,11 @@ export class DefinitionService {
   }
   async validate(record: DefinitionRecord): Promise<ValidationIssue[]> {
     const issues = validateDefinitionSpec(record.meta.kind, record.draft.spec);
-    if (issues.length) return issues;
+    if (issues.length) { return issues; }
     if (record.draft.spec.kind === "skill") {
       const bundle = await readSkillBundle(record.draft.spec, this.repository.getBlob);
       issues.push(...validateSkillBundle(bundle));
-      if (record.meta.slug !== bundle.rootDirectory) issues.push({ severity: "error", code: "slug_directory", path: "/meta/slug", message: "Skill 机器名必须与包根目录一致。" });
+      if (record.meta.slug !== bundle.rootDirectory) { issues.push({ severity: "error", code: "slug_directory", path: "/meta/slug", message: "Skill 机器名必须与包根目录一致。" }); }
     }
     if (record.draft.spec.kind === "agent") {
       for (const binding of [
@@ -42,16 +42,16 @@ export class DefinitionService {
       ]) {
         try {
           const target = await this.repository.get(binding.ref.id);
-          if (target.meta.kind !== binding.kind || target.meta.archivedAt || !target.availability.enabled || !target.revisions.some((item) => item.revision === binding.ref.revision)) throw new Error();
+          if (target.meta.kind !== binding.kind || target.meta.archivedAt || !target.availability.enabled || !target.revisions.some((item) => item.revision === binding.ref.revision)) { throw new Error(); }
         } catch { issues.push({ severity: "error", code: "dependency_unavailable", path: binding.ref.id, message: "依赖不存在、未发布、停用或已归档。" }); }
       }
     }
     return issues;
   }
   async publish(record: DefinitionRecord) {
-    if (record.meta.archivedAt) throw new AiConfigError("validation", "已归档定义不能发布。");
+    if (record.meta.archivedAt) { throw new AiConfigError("validation", "已归档定义不能发布。"); }
     const issues = await this.validate(record);
-    if (issues.some((issue) => issue.severity === "error")) throw new AiConfigError("validation", "校验未通过，不能发布。", issues);
+    if (issues.some((issue) => issue.severity === "error")) { throw new AiConfigError("validation", "校验未通过，不能发布。", issues); }
     const revision = (record.revisions.at(-1)?.revision ?? 0) + 1;
     const now = new Date().toISOString(); const etag = newEtag();
     // Specs are generated in deterministic order; file references are already sorted.
@@ -73,7 +73,7 @@ export class DefinitionService {
   }
 }
 function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (value !== null && typeof value === "object") return `{${Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(",")}}`;
+  if (Array.isArray(value)) { return `[${value.map(canonicalJson).join(",")}]`; }
+  if (value !== null && typeof value === "object") { return `{${Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(",")}}`; }
   return JSON.stringify(value);
 }

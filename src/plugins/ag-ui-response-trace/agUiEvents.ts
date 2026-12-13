@@ -18,9 +18,9 @@ export function reportAgUiEvents(store: ResponseTraceStore, responseId: string,
       const key = `${stream[1]}:${String(event.messageId)}`;
       const previous = streams.get(key);
       entry = previous ?? add(stream[1]!, "");
-      if (previous) (entry.details as unknown[]).push(observed);
+      if (previous) { (entry.details as unknown[]).push(observed); }
       streams.set(key, entry);
-      if (stream[2] === "CONTENT") entry.content = String(entry.content) + String(event.delta ?? "");
+      if (stream[2] === "CONTENT") { entry.content = String(entry.content) + String(event.delta ?? ""); }
       if (stream[2] === "END") { entry.endedAt = at; streams.delete(key); }
     } else if (event.type === "TOOL_CALL_START") {
       entry = add("TOOL_CALL", "", String(event.toolCallName ?? "TOOL_CALL"));
@@ -30,7 +30,7 @@ export function reportAgUiEvents(store: ResponseTraceStore, responseId: string,
       if (!call) { entry = add(event.type, event); }
       else {
         entry = call;
-        if (event.type === "TOOL_CALL_ARGS") entry.content = String(entry.content) + String(event.delta ?? "");
+        if (event.type === "TOOL_CALL_ARGS") { entry.content = String(entry.content) + String(event.delta ?? ""); }
         (entry.details as unknown[]).push(observed);
       }
     } else if (event.type === "TOOL_CALL_RESULT") {
@@ -43,11 +43,11 @@ export function reportAgUiEvents(store: ResponseTraceStore, responseId: string,
       const previous = streams.get(key);
       entry = previous ?? add(event.type, event.content, String(event.activityType ?? event.type));
       entry.content = event.content;
-      if (previous) (entry.details as unknown[]).push(observed);
+      if (previous) { (entry.details as unknown[]).push(observed); }
       streams.set(key, entry);
     } else {
       entry = add(event.type, event.type === "RUN_ERROR" ? event.message : event, event.type === "RUN_ERROR" ? "error" : event.type);
-      if (["RUN_STARTED", "RUN_FINISHED", "RUN_ERROR"].includes(event.type)) entry.endedAt = at;
+      if (["RUN_STARTED", "RUN_FINISHED", "RUN_ERROR"].includes(event.type)) { entry.endedAt = at; }
     }
     store.report(responseId, entry);
   }

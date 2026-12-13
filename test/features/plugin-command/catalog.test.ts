@@ -4,9 +4,9 @@ import type {
   CommandDraft, CommandReference, PluginManifest, Prepared,
 } from "../../../src/features/plugin-command/contract";
 import { prepareSubmission } from "../../../src/features/plugin-command/submission";
-import { stockCommands } from "../../../src/features/plugin-command/plugins/stocks";
-import { groups, toggleCondition } from "../../../src/features/plugin-command/plugins/stocks/conditions";
-import { fundBinding, research } from "../../../src/features/plugin-command/plugins/research";
+import { stockCommands } from "../../../src/features/stocks/commands";
+import { groups, toggleCondition } from "../../../src/features/stocks/commands/conditions";
+import { fundBinding, research } from "../../../src/chat/demo/extension-poc/plugins/research";
 
 const compact: PluginManifest = {
   id: "host", revision: 1, name: "内部", resources: {},

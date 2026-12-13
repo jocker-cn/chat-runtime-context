@@ -1,34 +1,43 @@
 import { CommandCatalog, createReference, isJson, type RegisteredCommand } from "./catalog";
 import {
-  commandKey, createId, type CommandDraft, type CommandSubmission, type DraftView, type Prepared, type SubmissionPart,
+  commandKey, createId, type CommandDraft, type CommandReference, type CommandSubmission, type DraftView, type Prepared, type SubmissionPart,
 } from "./contract";
 
 export class SubmissionError extends Error {
   constructor(message: string, readonly refId?: string) { super(message); }
 }
 
+function resolveReference(catalog: CommandCatalog, part: CommandReference, entries: Map<string, RegisteredCommand>,
+  groups: Set<string>) {
+  if (!part.refId || entries.has(part.refId)) { throw new Error("引用 ID 无效或重复，请移除后重新选择。"); }
+  const entry = catalog.require(part);
+  createReference(entry, part.refId, part);
+  const group = entry.command.select !== "action" && entry.command.exclusiveGroup;
+  if (group && groups.has(group)) { throw new Error("同组命令只能保留一个，请移除其中一个。"); }
+  if (group) { groups.add(group); }
+  entries.set(part.refId, entry);
+}
+
+function referenceError(part: CommandReference, error: unknown, fallback: string) {
+  return new SubmissionError(`「${part.label}」${error instanceof Error ? error.message : fallback}`, part.refId);
+}
+
 export function validateDraft(catalog: CommandCatalog, draft: CommandDraft) {
   const entries = new Map<string, RegisteredCommand>();
   const groups = new Set<string>();
   for (const part of draft) {
-    if (part.kind === "text") continue;
+    if (part.kind === "text") { continue; }
     try {
-      if (!part.refId || entries.has(part.refId)) throw new Error("引用 ID 无效或重复，请移除后重新选择。");
-      const entry = catalog.require(part);
-      createReference(entry, part.refId, part);
-      const group = entry.command.select !== "action" && entry.command.exclusiveGroup;
-      if (group && groups.has(group)) throw new Error("同组命令只能保留一个，请移除其中一个。");
-      if (group) groups.add(group);
-      entries.set(part.refId, entry);
+      resolveReference(catalog, part, entries, groups);
     } catch (error) {
-      throw new SubmissionError(`「${part.label}」${error instanceof Error ? error.message : "引用无效。"}`, part.refId);
+      throw referenceError(part, error, "引用无效。");
     }
   }
   return entries;
 }
 
 function checkResult(result: Prepared) {
-  if (result?.kind === "error") throw new Error(result.message);
+  if (result?.kind === "error") { throw new Error(result.message); }
   if (result?.kind === "text" && typeof result.text === "string" && result.text.trim()) {
     return { kind: "text" as const, text: result.text };
   }
@@ -37,6 +46,68 @@ function checkResult(result: Prepared) {
     return { kind: "intent" as const, args: structuredClone(result.args) };
   }
   throw new Error("发送处理返回了无效参数。");
+}
+
+function draftView(draft: CommandDraft): DraftView {
+  return Object.freeze(draft.map((part) => Object.freeze(part.kind === "text" ? part : {
+    kind: "ref" as const, refId: part.refId, label: part.label,
+  })));
+}
+
+function assertUnchanged(catalog: CommandCatalog, entries: Map<string, RegisteredCommand>) {
+  for (const [refId, entry] of entries) {
+    if (catalog.find(entry) !== entry) { throw new SubmissionError(`「${entry.command.name}」已变更，请重新选择。`, refId); }
+  }
+}
+
+class Submission {
+  private readonly parts: SubmissionPart[] = [];
+  private text = "";
+
+  constructor(private readonly catalog: CommandCatalog, private readonly view: DraftView, private readonly signal: AbortSignal) {}
+
+  private append(value: string) {
+    this.text += value;
+    const last = this.parts.at(-1);
+    if (last?.kind === "text") { last.text += value; }
+    else { this.parts.push({ kind: "text", text: value }); }
+  }
+
+  private reference(entry: RegisteredCommand, part: CommandReference) {
+    const { command, binding } = entry;
+    if (this.catalog.require(part) !== entry || command.select === "action") { throw new Error("命令已变化，请重新选择。"); }
+    if (command.submit === "text") { return this.append(binding.formatText?.(part.value) ?? part.label); }
+    if (command.submit === "prepare") { return this.prepare(entry, part); }
+    this.parts.push({ kind: "reference", ...commandKey(entry), refId: part.refId });
+    this.text += `[${part.label}]`;
+  }
+
+  private async prepare(entry: RegisteredCommand, part: CommandReference) {
+    const result = checkResult(await entry.binding.prepareSubmit!({
+      refId: part.refId, value: structuredClone(part.value), signal: this.signal,
+      ...(this.catalog.canReadDraft(entry) ? { draft: this.view } : {}),
+    }));
+    this.signal.throwIfAborted();
+    if (result.kind === "text") { return this.append(result.text); }
+    this.parts.push({ ...commandKey(entry), refId: part.refId, ...result });
+    this.text += `[${part.label}]`;
+  }
+
+  async build(draft: CommandDraft, entries: Map<string, RegisteredCommand>, submissionId: string) {
+    for (const part of draft) {
+      if (part.kind === "text") { this.append(part.text); continue; }
+      try {
+        const pending = this.reference(entries.get(part.refId)!, part);
+        if (pending) { await pending; }
+      } catch (error) {
+        this.signal.throwIfAborted();
+        throw referenceError(part, error, "发送准备失败。");
+      }
+    }
+    this.signal.throwIfAborted();
+    assertUnchanged(this.catalog, entries);
+    return { submissionId, text: this.text.trim(), parts: this.parts };
+  }
 }
 
 /** Validate the entire snapshot before calling even the first plugin. Only the host may commit it. */
@@ -49,45 +120,14 @@ export async function prepareSubmission(
   if (!draft.some((part) => part.kind === "text" ? part.text.trim() : entries.get(part.refId)?.binding.formatText)) {
     throw new SubmissionError("请补充要发送的问题。");
   }
-  const view: DraftView = Object.freeze(draft.map((part) => Object.freeze(part.kind === "text" ? part : {
-    kind: "ref" as const, refId: part.refId, label: part.label,
-  })));
-  const parts: SubmissionPart[] = [];
-  let text = "";
-  const append = (value: string) => {
-    text += value;
-    const last = parts.at(-1);
-    if (last?.kind === "text") last.text += value;
-    else parts.push({ kind: "text", text: value });
-  };
-  for (const part of draft) {
-    if (part.kind === "text") { append(part.text); continue; }
-    const entry = entries.get(part.refId)!;
-    const { command, binding } = entry;
-    const target = { ...commandKey(entry), refId: part.refId };
-    try {
-      if (catalog.require(part) !== entry || command.select === "action") throw new Error("命令已变化，请重新选择。");
-      if (command.submit === "text") { append(binding.formatText?.(part.value) ?? part.label); continue; }
-      if (command.submit === "reference") {
-        parts.push({ kind: "reference", ...target });
-      } else {
-        const result = checkResult(await binding.prepareSubmit!({
-          refId: part.refId, value: structuredClone(part.value), signal,
-          ...(catalog.canReadDraft(entry) ? { draft: view } : {}),
-        }));
-        signal.throwIfAborted();
-        if (result.kind === "text") { append(result.text); continue; }
-        parts.push({ ...target, ...result });
-      }
-      text += `[${part.label}]`;
-    } catch (error) {
-      signal.throwIfAborted();
-      throw new SubmissionError(`「${part.label}」${error instanceof Error ? error.message : "发送准备失败。"}`, part.refId);
-    }
+  return new Submission(catalog, draftView(draft), signal).build(draft, entries, submissionId);
+}
+
+/** Keep the exact identity validated by the server, including user-published plugins. */
+export function toCommandRequest(catalog: CommandCatalog, submission: CommandSubmission) {
+  if (!submission.parts.some((part) => part.kind !== "text")) { return undefined; }
+  for (const part of submission.parts) {
+    if (part.kind !== "text") { catalog.require(part); }
   }
-  signal.throwIfAborted();
-  for (const [refId, entry] of entries) {
-    if (catalog.find(entry) !== entry) throw new SubmissionError(`「${entry.command.name}」已变更，请重新选择。`, refId);
-  }
-  return { submissionId, text: text.trim(), parts };
+  return { submissionId: submission.submissionId, parts: submission.parts };
 }

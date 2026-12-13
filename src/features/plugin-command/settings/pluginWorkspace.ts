@@ -2,10 +2,10 @@ import { useEffect, useMemo } from "react";
 import { z } from "zod";
 import { skillEditorView, type SkillEditorModel } from "../../ai-config";
 import { workspaceRequest } from "../../workspaceApi";
-import { CommandCatalog, validatePlugin, type CatalogOptions } from "../catalog";
+import { CommandCatalog, type CatalogOptions } from "../catalog";
 import { manifestSchema, type PluginManifest } from "../contract";
 import { mcpHead, mcpPlugin, type McpDraft, type McpService } from "../plugins/mcp";
-import { bindingsFor, skillPlugin, validateConfiguration } from "../plugins/providers";
+import { bindingsFor, resourceOptions, skillPlugin, validateConfiguration, type ResourcePreset } from "../plugins/providers";
 
 const pluginHead = z.object({ manifest: manifestSchema, enabled: z.boolean(), system: z.boolean() });
 const skillHead = z.object({
@@ -32,6 +32,8 @@ export class PluginWorkspace {
   private readonly listeners = new Set<() => void>();
   private request = 0;
   private initial?: Promise<void>;
+  constructor(private readonly presets: readonly ResourcePreset[] = []) {}
+
   getSnapshot = () => this.snapshot;
   subscribe = (notify: () => void) => {
     this.listeners.add(notify);
@@ -44,17 +46,32 @@ export class PluginWorkspace {
   }
 
   private install(data: z.infer<typeof directory>) {
+    const options = resourceOptions(data.skills, data.mcp, this.presets);
     const plugins = data.plugins.map(({ manifest, enabled, system }) => {
-      let unavailable: string | undefined;
       try {
-        if (system && manifest.id !== "services") validatePlugin(manifest, bindingsFor(manifest));
-        else validateConfiguration(manifest, data.skills, data.mcp);
+        validateConfiguration(manifest, options, this.presets, system);
+        return { manifest, enabled, system };
       } catch (error) {
-        unavailable = error instanceof Error ? error.message : "资源不可用。";
+        const unavailable = error instanceof Error ? error.message : "资源不可用。";
+        return { manifest, enabled, system, unavailable };
       }
-      return { manifest, enabled, system, unavailable };
     });
     this.set({ plugins, skills: data.skills, mcp: data.mcp, loading: false });
+  }
+
+  options() {
+    return resourceOptions(this.snapshot.skills, this.snapshot.mcp, this.presets);
+  }
+
+  private candidate(draft: PluginManifest) {
+    return validateConfiguration({ ...draft, revision: draft.revision + 1 }, this.options(), this.presets);
+  }
+
+  trial(plugin: PluginManifest, draft = false) {
+    const manifest = draft ? this.candidate(plugin) : plugin;
+    const catalog = new CommandCatalog();
+    catalog.register(manifest, bindingsFor(manifest, this.presets));
+    return catalog;
   }
 
   start() {
@@ -66,18 +83,18 @@ export class PluginWorkspace {
     this.set({ ...this.snapshot, loading: true, error: undefined });
     try {
       const data = directory.parse(await workspaceRequest("/catalog"));
-      if (request === this.request) this.install(data);
+      if (request === this.request) { this.install(data); }
     } catch (error) {
-      if (request === this.request) this.set({ ...this.snapshot, loading: false,
+      if (request === this.request) { this.set({ ...this.snapshot, loading: false,
         error: error instanceof z.ZodError ? "服务返回的插件目录格式无效。" :
-          error instanceof Error ? error.message : "加载插件目录失败。" });
+          error instanceof Error ? error.message : "加载插件目录失败。" }); }
     }
   }
 
   async publish(draft: PluginManifest) {
-    if (!draft.name.trim()) throw new Error("请填写插件名称。");
-    if (!Object.keys(draft.resources).length) throw new Error("请至少添加一个资源。");
-    const candidate = validateConfiguration({ ...draft, revision: draft.revision + 1 }, this.snapshot.skills, this.snapshot.mcp);
+    if (!draft.name.trim()) { throw new Error("请填写插件名称。"); }
+    if (!Object.keys(draft.resources).length) { throw new Error("请至少添加一个资源。"); }
+    const candidate = this.candidate(draft);
     const head = pluginHead.parse(await workspaceRequest("/plugins", "POST", { ...candidate, revision: draft.revision }));
     this.replace("plugins", draft.id, head);
     return head.manifest;
@@ -85,7 +102,7 @@ export class PluginWorkspace {
 
   async loadSkill({ id, revision }: Target, signal?: AbortSignal): Promise<SkillEditorModel> {
     const data = await workspaceRequest<Package>(`/skills/${encodeURIComponent(id)}/versions/${revision}`, "GET", undefined, signal);
-    if (data.id !== id || data.revision !== revision) throw new Error("Skill 版本不匹配，请刷新后重新打开。");
+    if (data.id !== id || data.revision !== revision) { throw new Error("Skill 版本不匹配，请刷新后重新打开。"); }
     return { displayName: data.name, tags: data.tags.join(", "), bundle: {
       rootDirectory: data.slug, files: data.files.map(({ path, data }) => ({
         path, bytes: Uint8Array.from(atob(data), (char) => char.charCodeAt(0)),
@@ -95,10 +112,10 @@ export class PluginWorkspace {
 
   async publishSkill(target: Target, model: SkillEditorModel) {
     const { diagnostics, details, body } = skillEditorView(model, "SKILL.md");
-    if (!model.displayName.trim()) throw new Error("请填写 Skill 名称。");
+    if (!model.displayName.trim()) { throw new Error("请填写 Skill 名称。"); }
     const invalid = diagnostics.find((issue) => issue.severity === "error");
-    if (invalid) throw new Error(`${invalid.path} · ${invalid.message}`);
-    if (!body.trim()) throw new Error("请填写 Skill 的工作流指令。");
+    if (invalid) { throw new Error(`${invalid.path} · ${invalid.message}`); }
+    if (!body.trim()) { throw new Error("请填写 Skill 的工作流指令。"); }
     const data: Package = {
       id: target.id, revision: target.revision, name: model.displayName.trim(), slug: details.slug, tags: details.tags,
       files: model.bundle.files.map(({ path, bytes }) => ({ path, data: encodeFile(bytes) })),
@@ -118,7 +135,7 @@ export class PluginWorkspace {
     await workspaceRequest(`/${kind}/${encodeURIComponent(target.id)}`, "PUT", { revision: target.revision, enabled });
     const current = kind === "plugins" ? this.snapshot.plugins.find((p) => p.manifest.id === target.id)
       : this.snapshot[kind].find((s) => s.id === target.id);
-    if (current) this.replace(kind, target.id, { ...current, enabled });
+    if (current) { this.replace(kind, target.id, { ...current, enabled }); }
   }
 
   async remove(kind: Kind, target: Target) {
@@ -131,47 +148,61 @@ export class PluginWorkspace {
     const plugins = this.snapshot.plugins.filter((p) => kind !== "plugins" || p.manifest.id !== id);
     const skills = this.snapshot.skills.filter((s) => kind !== "skills" || s.id !== id);
     const mcp = this.snapshot.mcp.filter((s) => kind !== "mcp" || s.id !== id);
-    if (head && "manifest" in head) plugins.unshift(head);
-    else if (head && "tools" in head) mcp.unshift(head);
-    else if (head) skills.unshift(head);
+    if (head && "manifest" in head) { plugins.unshift(head); }
+    else if (head && "tools" in head) { mcp.unshift(head); }
+    else if (head) { skills.unshift(head); }
     this.install({ plugins, skills, mcp });
+  }
+
+  private enabledPlugins() {
+    const { plugins, skills, mcp } = this.snapshot;
+    return plugins.filter((p) => p.enabled && !p.unavailable).map((p) => p.manifest)
+      .concat(skills.filter((skill) => skill.enabled).map(skillPlugin),
+        mcp.filter((service) => !service.system && service.enabled).map(mcpPlugin));
   }
 
   /** Keep unaffected registrations stable while settings change in a hidden chat. */
   connect(catalog: CommandCatalog) {
-    const active = new Map<string, { version: string; unregister(): void }>();
+    const active = new Map<string, Registration>();
     const sync = () => {
-      const { plugins, skills, mcp } = this.snapshot;
-      const manifests = plugins.filter((p) => p.enabled && !p.unavailable).map((p) => p.manifest)
-        .concat(skills.filter((skill) => skill.enabled).map(skillPlugin),
-          mcp.filter((service) => !service.system && service.enabled).map(mcpPlugin));
-      const pending = new Map(manifests.map((manifest) => [manifest.id, { manifest, version: JSON.stringify(manifest) }]));
-      for (const [id, old] of active) {
-        if (pending.get(id)?.version === old.version) {
-          pending.delete(id);
-          continue;
-        }
-        old.unregister();
-        active.delete(id);
-      }
-      for (const [id, { manifest, version }] of pending) {
-        const unregister = catalog.register(manifest, bindingsFor(manifest));
+      const updates = reconcile(active, this.enabledPlugins());
+      for (const [id, { manifest, version }] of updates) {
+        const unregister = catalog.register(manifest, bindingsFor(manifest, this.presets));
         active.set(id, { version, unregister });
       }
     };
     sync();
     const unsubscribe = this.subscribe(sync);
     void this.start();
-    return () => {
-      unsubscribe();
-      active.forEach((item) => item.unregister());
-    };
+    return () => { unsubscribe(); active.forEach((item) => item.unregister()); };
   }
 }
 
-let workspace: PluginWorkspace | undefined;
-export function getPluginWorkspace() {
-  return workspace ??= new PluginWorkspace();
+interface Registration { version: string; unregister(): void }
+
+function reconcile(active: Map<string, Registration>, manifests: PluginManifest[]) {
+  const pending = new Map(manifests.map((manifest) => [manifest.id, { manifest, version: JSON.stringify(manifest) }]));
+  for (const [id, old] of active) {
+    if (pending.get(id)?.version === old.version) {
+      pending.delete(id);
+      continue;
+    }
+    old.unregister();
+    active.delete(id);
+  }
+  return pending;
+}
+
+// The directory is shared across views of one host. No session, editor or chat state is shared.
+const defaults: readonly ResourcePreset[] = [];
+const workspaces = new WeakMap<readonly ResourcePreset[], PluginWorkspace>();
+
+export function getPluginWorkspace(presets: readonly ResourcePreset[] = defaults) {
+  const existing = workspaces.get(presets);
+  if (existing) { return existing; }
+  const workspace = new PluginWorkspace(presets);
+  workspaces.set(presets, workspace);
+  return workspace;
 }
 
 export function usePluginCatalog(workspace: PluginWorkspace, internal?: CatalogOptions["internal"]) {

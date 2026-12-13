@@ -32,24 +32,24 @@ interface MarkdownSource {
 // Fold only standalone fences, leave other code intact, and keep source offsets for resource IDs.
 function foldCharts(content: string, restoreChart?: MarkdownMessageProps["restoreChart"]): MarkdownSource {
   const fences: FoldedFence[] = [];
-  if (!restoreChart && content.length <= 8192) return { text: content, fences };
+  if (!restoreChart && content.length <= 8192) { return { text: content, fences }; }
   const opening = /^ {0,3}(`{3,}|~{3,})([^\n]*)\n/gm;
   // Positions are measured in three strings: compact input, folded Markdown and original text.
   let copied = 0, inputShrink = 0, originalShrink = 0;
   const parts: string[] = [];
   for (let start; (start = opening.exec(content));) {
     const marker = start[1]!, info = start[2]!.trim();
-    if (marker[0] === "`" && info.includes("`")) continue;
+    if (marker[0] === "`" && info.includes("`")) { continue; }
     const body = opening.lastIndex;
     let end = -1, cursor = body;
     while (cursor < content.length) {
       const candidate = content.indexOf(marker, cursor);
-      if (candidate < 0) break;
+      if (candidate < 0) { break; }
       cursor = candidate + marker.length;
       while (content[cursor] === marker[0]) cursor++;
-      if (!/\n {0,3}$/.test(content.slice(Math.max(0, candidate - 4), candidate))) continue;
+      if (!/\n {0,3}$/.test(content.slice(Math.max(0, candidate - 4), candidate))) { continue; }
       while (content[cursor] === " " || content[cursor] === "\t" || content[cursor] === "\r") cursor++;
-      if (cursor !== content.length && content[cursor] !== "\n") continue;
+      if (cursor !== content.length && content[cursor] !== "\n") { continue; }
       end = content.lastIndexOf("\n", candidate) + 1;
       opening.lastIndex = cursor;
       break;
@@ -59,7 +59,7 @@ function foldCharts(content: string, restoreChart?: MarkdownMessageProps["restor
       const raw = content.slice(body, limit);
       const text = end < 0 ? undefined : restoreChart?.(raw) ?? raw;
       if (raw.length <= 8192 && (text === raw || (!restoreChart && end < 0))) {
-        if (end < 0) break;
+        if (end < 0) { break; }
         continue;
       }
       const markerOffset = start.index + start[0].indexOf(marker);
@@ -71,7 +71,7 @@ function foldCharts(content: string, restoreChart?: MarkdownMessageProps["restor
       originalShrink += (text?.length ?? raw.length) - replacement.length;
       fences.push({ offset, removed: originalShrink, text });
     }
-    if (end < 0) break;
+    if (end < 0) { break; }
   }
   return { text: fences.length ? parts.join("") + content.slice(copied) : content, fences };
 }
@@ -84,32 +84,32 @@ function originalOffset(offset: number, source: MarkdownSource) {
 function codeBlock(node: Element, source: MarkdownSource): MarkdownBlock | undefined {
   const offset = node.position?.start.offset;
   const end = node.position?.end.offset;
-  if (offset === undefined || end === undefined || end - offset > 66000) return;
+  if (offset === undefined || end === undefined || end - offset > 66000) { return; }
   const folded = source.fences.find((item) => item.offset === offset);
-  if (folded) return folded.text === undefined ? undefined
-    : { kind: "code", language: "chart", text: folded.text, offset: originalOffset(offset, source) };
+  if (folded) { return folded.text === undefined ? undefined
+    : { kind: "code", language: "chart", text: folded.text, offset: originalOffset(offset, source) }; }
   const raw = source.text.slice(offset, end);
   const start = raw.match(/^(`{3,}|~{3,})[ \t]*([^\s]+)[^\n]*\n/);
   const close = raw.match(/\n {0,3}(`{3,}|~{3,})[ \t]*$/);
   const code = node.children[0];
-  if (!start || !close || !close[1]!.startsWith(start[1]!) || code?.type !== "element") return;
+  if (!start || !close || !close[1]!.startsWith(start[1]!) || code?.type !== "element") { return; }
   const text = code.children[0];
-  if (text?.type === "text") return { kind: "code", language: start[2]!, text: text.value, offset: originalOffset(offset, source) };
+  if (text?.type === "text") { return { kind: "code", language: start[2]!, text: text.value, offset: originalOffset(offset, source) }; }
 }
 
 function tableBlock(node: Element, source: MarkdownSource): MarkdownBlock | undefined {
   const rows: string[][] = [];
   const offset = node.position?.start.offset;
-  if (offset === undefined || (node.position?.end.offset ?? offset) - offset > 65536) return;
+  if (offset === undefined || (node.position?.end.offset ?? offset) - offset > 65536) { return; }
   for (const section of node.children) {
-    if (section.type !== "element") continue;
+    if (section.type !== "element") { continue; }
     for (const row of section.children) {
-      if (row.type !== "element" || row.tagName !== "tr") continue;
+      if (row.type !== "element" || row.tagName !== "tr") { continue; }
       const cells: string[] = [];
       for (const cell of row.children) {
-        if (cell.type !== "element") continue;
+        if (cell.type !== "element") { continue; }
         // Refuse mixed content instead of silently losing units, links or decorations.
-        if (cell.children.length !== 1 || cell.children[0]?.type !== "text") return;
+        if (cell.children.length !== 1 || cell.children[0]?.type !== "text") { return; }
         cells.push(cell.children[0].value);
       }
       rows.push(cells);
@@ -172,7 +172,7 @@ export function MarkdownMessage({
       a: (props) => {
         if (onOpenLink) {
           const href = props.href ?? "";
-          if (!/^https?:\/\//i.test(href)) return <span>{props.children}</span>;
+          if (!/^https?:\/\//i.test(href)) { return <span>{props.children}</span>; }
           return <a href={href} target="_blank" rel="noopener noreferrer"
             onClick={(event) => { event.preventDefault(); onOpenLink(href); }}>{props.children}</a>;
         }

@@ -1,10 +1,19 @@
 import { vi } from "vitest";
 import * as api from "../../../src/features/workspaceApi";
 import type { McpService, McpDraft } from "../../../src/features/plugin-command/plugins/mcp";
-import { research, services } from "../../../src/features/plugin-command/plugins/providers";
+import { research } from "../../../src/chat/demo/extension-poc/plugins/research";
 import type { InstalledPlugin, PublishedSkill } from "../../../src/features/plugin-command/settings/pluginWorkspace";
 import type { PluginManifest } from "../../../src/features/plugin-command";
 import { createSkillSource, parseSkillDocument } from "../../../src/features/ai-config";
+
+const services: PluginManifest = {
+  id: "services", name: "工作区服务", description: "从已连接的 MCP 服务选择工具。", revision: 2, icon: "服",
+  resources: { tools: { type: "mcp", target: "workspace-tools", revision: 1 } },
+  commands: [{
+    id: "choose", name: "选择服务工具", description: "选择工具，发送时向模型提供调用能力", aliases: ["mcp"],
+    resource: "tools", select: "picker", submit: "prepare", editable: true,
+  }],
+};
 
 type Package = { id: string; revision: number; name: string; slug: string; tags: string[]; files: { path: string; data: string }[] };
 

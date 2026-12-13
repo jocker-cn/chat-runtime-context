@@ -26,12 +26,12 @@ export function ModelControls() {
     const mode = deep ? "DeepThink" : "Fast";
 
     useEffect(() => {
-        if (!open) return;
+        if (!open) { return; }
         const outside = (event: Event) => {
-            if (!root.current?.contains(event.target as Node)) setOpen(false);
+            if (!root.current?.contains(event.target as Node)) { setOpen(false); }
         };
         const escape = (event: KeyboardEvent) => {
-            if (event.key !== "Escape" || event.isComposing) return;
+            if (event.key !== "Escape" || event.isComposing) { return; }
             setOpen(false);
             trigger.current?.focus();
         };

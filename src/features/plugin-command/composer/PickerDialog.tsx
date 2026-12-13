@@ -11,42 +11,51 @@ export interface PickerSession {
   previous?: CommandReference;
 }
 
-export function PickerDialog({ session, error, confirm, cancel }: {
+interface PickerProps {
   session: PickerSession;
   error?: string;
   confirm(result: PickerResult): void;
   cancel(): void;
-}) {
-  const title = useId();
+}
+
+function useDialog() {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { entry, previous, controller } = session;
-  const Picker = entry.binding.Picker!;
   useLayoutEffect(() => {
     const element = dialog.current!;
-    if (element.showModal) element.showModal();
-    else element.setAttribute("open", "");
+    if (element.showModal) { element.showModal(); }
+    else { element.setAttribute("open", ""); }
     return () => element.close?.();
   }, []);
+  return dialog;
+}
+
+function PickerContent({ session, error, confirm, cancel, title }: PickerProps & { title: string }) {
+  const { entry, previous, controller } = session;
+  const Picker = entry.binding.Picker!;
+  return <div>
+    <header>
+      <div><small>{entry.pluginName}</small><h3 id={title}>{entry.command.name}</h3></div>
+      <button type="button" aria-label="关闭选择器" onClick={cancel}>×</button>
+    </header>
+    <PickerBoundary>
+      <Picker initial={previous?.value} signal={controller.signal} confirm={confirm} cancel={cancel}/>
+    </PickerBoundary>
+    {error && <p role="alert" className={styles.error}>{error}</p>}
+  </div>;
+}
+
+export function PickerDialog(props: PickerProps) {
+  const title = useId();
+  const dialog = useDialog();
+  const { session: { entry }, cancel } = props;
   return createPortal(
     <dialog className={styles.dialog} data-size={entry.binding.pickerSize} aria-labelledby={title} ref={dialog}
       onCancel={(event) => { event.preventDefault(); cancel(); }}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); cancel(); }
       }}
-      onClick={(event) => { if (event.target === event.currentTarget) cancel(); }}>
-      <div>
-        <header>
-          <div>
-            <small>{entry.pluginName}</small>
-            <h3 id={title}>{entry.command.name}</h3>
-          </div>
-          <button type="button" aria-label="关闭选择器" onClick={cancel}>×</button>
-        </header>
-        <PickerBoundary>
-          <Picker initial={previous?.value} signal={controller.signal} confirm={confirm} cancel={cancel}/>
-        </PickerBoundary>
-        {error && <p role="alert" className={styles.error}>{error}</p>}
-      </div>
+      onClick={(event) => { if (event.target === event.currentTarget) { cancel(); } }}>
+      <PickerContent {...props} title={title}/>
     </dialog>, document.body,
   );
 }

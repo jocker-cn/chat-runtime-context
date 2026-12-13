@@ -29,11 +29,11 @@ export function updateSkillField(model: SkillEditorModel, key: string, value: st
   return key === "name" ? { ...next, bundle: { ...next.bundle, rootDirectory: value } } : next;
 }
 export function addSkillFile(model: SkillEditorModel, path: string, bytes: Uint8Array = encodeText("")): SkillEditorModel {
-  if (!validPackagePath(path) || model.bundle.files.some((file) => file.path.normalize("NFC").toLowerCase() === path.normalize("NFC").toLowerCase())) throw new AiConfigError("validation", "文件路径不安全或已经存在。");
+  if (!validPackagePath(path) || model.bundle.files.some((file) => file.path.normalize("NFC").toLowerCase() === path.normalize("NFC").toLowerCase())) { throw new AiConfigError("validation", "文件路径不安全或已经存在。"); }
   return { ...model, bundle: { ...model.bundle, files: [...model.bundle.files, { path, bytes }] } };
 }
 export function removeSkillFile(model: SkillEditorModel, path: string): SkillEditorModel {
-  if (path === "SKILL.md") throw new AiConfigError("validation", "不能删除 Skill 主文件。");
+  if (path === "SKILL.md") { throw new AiConfigError("validation", "不能删除 Skill 主文件。"); }
   return { ...model, bundle: { ...model.bundle, files: model.bundle.files.filter((file) => file.path !== path) } };
 }
 

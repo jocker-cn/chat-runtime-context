@@ -23,7 +23,7 @@ export function ResponseTraceDialog({ open, trace, onClose }: ResponseTraceDialo
   const selected = trace?.entries.find((item) => item.id === selectedId);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) { return; }
     setSelectedId(undefined);
     previousEntry.current = undefined;
     overviewScroll.current = 0;
@@ -49,7 +49,7 @@ export function ResponseTraceDialog({ open, trace, onClose }: ResponseTraceDialo
       }
     };
     const handleFocus = (event: FocusEvent) => {
-      if (event.target instanceof Node && !panelRef.current?.contains(event.target)) panelRef.current?.focus();
+      if (event.target instanceof Node && !panelRef.current?.contains(event.target)) { panelRef.current?.focus(); }
     };
     document.addEventListener("keydown", handleKey, true);
     document.addEventListener("focusin", handleFocus);
@@ -57,15 +57,15 @@ export function ResponseTraceDialog({ open, trace, onClose }: ResponseTraceDialo
       document.body.style.overflow = overflow;
       document.removeEventListener("keydown", handleKey, true);
       document.removeEventListener("focusin", handleFocus);
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+      if (previous instanceof HTMLElement && previous.isConnected) { previous.focus({ preventScroll: true }); }
     };
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
-    if (selected) detailRef.current?.focus();
+    if (!open) { return; }
+    if (selected) { detailRef.current?.focus(); }
     else {
-      if (overviewRef.current) overviewRef.current.scrollTop = overviewScroll.current;
+      if (overviewRef.current) { overviewRef.current.scrollTop = overviewScroll.current; }
       Array.from(panelRef.current?.querySelectorAll<HTMLElement>("[data-entry-id]") ?? [])
         .find((button) => button.dataset.entryId === previousEntry.current)?.focus({ preventScroll: true });
     }
@@ -77,9 +77,9 @@ export function ResponseTraceDialog({ open, trace, onClose }: ResponseTraceDialo
     setSelectedId(id);
   };
 
-  if (!open || typeof document === "undefined") return null;
+  if (!open || typeof document === "undefined") { return null; }
   return createPortal(
-    <div className={styles.backdrop} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className={styles.backdrop} onClick={(event) => { if (event.target === event.currentTarget) { onClose(); } }}>
       <div className={styles.dialog} ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <header className={styles.header}>
           <h2 id={titleId}>AI 响应过程</h2>

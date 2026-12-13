@@ -25,7 +25,7 @@ export function newMcpItem(): LibraryItem {
 }
 
 export function newItem(kind: Kind): LibraryItem {
-  if (kind === "mcp") return newMcpItem();
+  if (kind === "mcp") { return newMcpItem(); }
   const id = kind === "plugins" ? `plugin:${createId()}` : createId();
   const draft: Draft = kind === "plugins"
     ? { kind, plugin: { id, revision: 0, name: "", resources: {}, commands: [] } }
@@ -34,8 +34,8 @@ export function newItem(kind: Kind): LibraryItem {
 }
 
 export function savedDraft(item: LibraryItem, draft: Draft): LibraryItem {
-  if (draft.kind === "mcp") return { ...item, draft, name: draft.mcp.name || "未命名服务",
-    description: draft.mcp.description || "继续编辑", temporary: true };
+  if (draft.kind === "mcp") { return { ...item, draft, name: draft.mcp.name || "未命名服务",
+    description: draft.mcp.description || "继续编辑", temporary: true }; }
   const skill = draft.kind === "skills" ? skillEditorView(draft.model, "SKILL.md") : undefined;
   const name = draft.kind === "plugins" ? draft.plugin.name : draft.model.displayName;
   const icon = draft.kind === "plugins" ? draft.plugin.icon : undefined;

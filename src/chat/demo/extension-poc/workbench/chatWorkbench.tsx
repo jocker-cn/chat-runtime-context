@@ -1,13 +1,14 @@
 import { useEffect, useEffectEvent, useMemo, useRef, type RefObject } from "react";
 import {
-  WorkbenchStore, registerLocalFiles, registerWebPages, type WorkbenchEntry,
+  ResourceVersions, WorkbenchStore, useWorkbenchLifetime, type ActionContext, type ResourceView, registerLocalFiles, registerWebPages, type WorkbenchEntry,
   type WorkbenchTarget, type WorkbenchViewProps,
 } from "../../../../features/workbench";
 import {
   ChartBlock, ChartDetail, chartDetailTask, createChartWorker, describePoint, readChartColumns, tableChart,
   type ChartData, type ChartSample,
 } from "../../../../features/message-chart";
-import { stockCommands, type ComposerApi } from "../../../../features/plugin-command";
+import type { ComposerApi } from "../../../../features/plugin-command";
+import { stockCommands } from "../../../../features/stocks/commands";
 import { stockChoices } from "../../../../features/stocks";
 import { MarkdownMessage, type MarkdownBlock } from "../../MarkdownMessage";
 import type { MessageWorkbench, ReplySource } from "../../demoRenderer";
@@ -37,180 +38,52 @@ function point(index: number) {
   return { kind: "point", ids: [String(index)] };
 }
 
-function ChartPage({ data, sample, output, reply, target, selection, setSelection, requestOpen, active }: WorkbenchViewProps & {
+interface ChartProps extends WorkbenchViewProps {
   data: ChartData;
   sample?: ChartSample;
   reply?: () => WorkbenchTarget;
-}) {
-  const full = useMemo(() => readChartColumns(output, sample), [output, sample]);
+}
+
+function usePointLocation({ setSelection, active, target, data, sample }: ChartProps) {
   const locate = useEffectEvent((index: number) => setSelection(point(index)));
   const last = useRef<WorkbenchTarget>(undefined);
+  const count = sample?.count ?? data.labels.length;
   useEffect(() => {
-    if (!active || target === last.current) return;
+    if (!active || target === last.current) { return; }
     last.current = target;
     const index = target.at?.point;
-    if (typeof index === "number" && Number.isInteger(index) && index >= 0 && index < (sample?.count ?? data.labels.length)) locate(index);
-  }, [target, data, active, sample]);
+    if (typeof index === "number" && Number.isInteger(index) && index >= 0 && index < count) { locate(index); }
+  }, [target, count, active]);
+}
+
+function ChartPage(props: ChartProps) {
+  const { data, sample, output, reply, selection, setSelection, requestOpen } = props;
+  const full = useMemo(() => readChartColumns(output, sample), [output, sample]);
+  usePointLocation(props);
   return <ChartDetail chart={data} sample={sample} full={full}
     selected={selection ? Number(selection.ids[0]) : undefined}
     onSelect={(index) => setSelection(index === undefined ? null : point(index))}
     onRead={reply && (() => requestOpen(reply()))}/>;
 }
 
-function createChatWorkbench(controller: ExtensionPocRuntimeController, dock: RefObject<WorkbenchDock | null>,
-  composer: RefObject<ComposerApi | null>, viewport: RefObject<HTMLElement | null>, onError: (message: string) => void) {
-  const { runtime } = controller;
-  const store = new WorkbenchStore();
-  // Only the session adapter can turn opaque targets into data. Copies remain readable after a UI edit.
-  type Version = { target: WorkbenchTarget; signature: string; data: RecordData };
-  const identities = new Map<string, string>();
-  const records = new Map<string, Version[]>();
-
-  function capture(data: RecordData, signature: string, block = 0): WorkbenchTarget {
-    const key = JSON.stringify([data.type, data.source?.branchId, data.source?.messageId, block]);
-    let id = identities.get(key);
-    if (!id) {
-      id = String(identities.size + 1);
-      identities.set(key, id);
-      records.set(id, []);
-    }
-    const versions = records.get(id)!;
-    const previous = versions.find((item) => item.signature === signature);
-    if (previous) return previous.target;
-    const target = { type: data.type, id, revision: String(versions.length + 1) };
-    versions.push({ target, signature, data });
-    return target;
-  }
-
-  function lookup(target: WorkbenchTarget) {
-    const version = records.get(target.id)?.[Number(target.revision) - 1];
-    if (version && version.target.revision === target.revision && version.data.type === target.type) return version.data;
-  }
-
-  function get(target: WorkbenchTarget) {
-    const value = lookup(target);
-    if (!value) throw new Error("该版本的内容已不可用。");
-    return value;
-  }
-
-  function replyEntry(source: ReplySource): WorkbenchEntry {
-    const branch = runtime.getSnapshot().branchesById[source.branchId];
-    const label = branch?.sourceId === "agent-b" ? "Agent B" : "Agent A";
-    const firstLine = source.content.trimStart().split("\n", 1)[0]!;
-    const title = /^(`{3,}|~{3,})chart\b/.test(firstLine) ? "图表回复"
-      : firstLine.replace(/[#*`>~|_\s]+/g, " ").trim().slice(0, 72);
-    return {
-      title: title || "查看回复", detail: label + " · 会话回复", icon: "document",
-      target: capture({ type: "reply", source }, source.content),
-    };
-  }
-
-  // A completed chart can be opened before the rest of its reply has streamed in.
-  // Extend a prefix only, never replace a locally edited copy with unrelated model text.
-  function fullReply(source: ReplySource) {
-    const branch = runtime.getSnapshot().branchesById[source.branchId];
-    const original = branch?.messageReader.getMessages().find((message) => message.id === source.messageId);
-    const text = original && controller.readText(original);
-    return replyEntry(text?.startsWith(source.content) ? { ...source, content: text } : source).target;
-  }
-
-  const example = capture({ type: "chart", chart: sample }, "sample");
-  const messageTarget = (source: Origin) => ({ type: "chat-message", id: JSON.stringify([source.branchId, source.messageId]) });
-
-  function open(target: WorkbenchTarget, origin: Origin) {
-    try {
-      store.open(target, { source: messageTarget(origin) });
-      dock.current?.show();
-    } catch {
-      onError("暂时无法在工作台中打开该内容。");
-    }
-  }
-
-  const prepare = (code: string, signal: AbortSignal) => store.preparePreview("chart", { code }, signal);
-
-  function renderBlock(readSource: () => ReplySource, block: MarkdownBlock,
-    navigate: (target: WorkbenchTarget, source: ReplySource) => void) {
-    const view = (chart: ChartData, index?: number, sample?: ChartSample) => {
-      const source = readSource();
-      const large = sample && block.kind === "code" ? { code: block.text, sample } : undefined;
-      const target = capture({ type: "chart", source, chart, large }, large?.code ?? JSON.stringify(chart), block.offset);
-      navigate(index === undefined ? target : { ...target, at: { point: index } }, source);
-    };
-    if (block.kind === "code") {
-      if (block.language.toLowerCase() === "chart") return <ChartBlock code={block.text} prepare={prepare} onOpen={view}/>;
-      return;
-    }
-    const chart = tableChart(block.rows);
-    if (chart) return <button type="button" className={styles.draw} onClick={() => view(chart)}>在工作台绘图</button>;
-  }
-
-  store.registerView("replies", ({ requestOpen, active }) => <Replies runtime={runtime} readText={controller.readText} active={active} entry={replyEntry} requestOpen={requestOpen}/>);
-  store.registerView("reader", ({ target, requestOpen }) => {
-    const record = get(target);
-    if (record.type !== "reply") throw new Error("回复不可用。");
-    return <article className={styles.reader}>
-      <MarkdownMessage content={record.source.content} onOpenLink={(id) => requestOpen({ type: "web", id })}
-        renderBlock={(block) => renderBlock(() => record.source, block, requestOpen)}/>
-    </article>;
+function locateMessage(viewport: HTMLElement | null, source: Origin | undefined, dock: WorkbenchDock | null) {
+  if (!source) { throw new Error("找不到原消息。"); }
+  const branch = Array.from(viewport?.querySelectorAll<HTMLElement>("[data-branch-id]") ?? [])
+    .find((element) => element.dataset.branchId === source.branchId);
+  const message = Array.from(branch?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [])
+    .find((element) => element.dataset.messageId === source.messageId);
+  if (!message) { throw new Error("原消息已删除或当前分支不可见。"); }
+  dock?.revealChat();
+  requestAnimationFrame(() => {
+    if (!message.isConnected) { return; }
+    message.scrollIntoView?.({ behavior: "smooth", block: "center", inline: "nearest" });
+    message.focus({ preventScroll: true });
   });
-  store.registerView("chart", (props) => {
-    const record = get(props.target);
-    if (record.type !== "chart") throw new Error("图表不可用。");
-    const { source } = record;
-    return <ChartPage {...props} data={record.chart} sample={record.large?.sample} reply={source && (() => fullReply(source))}/>;
-  });
-  store.registerSandboxView("dashboard", ({ target, fail }) => {
-    const record = get(target);
-    if (record.type !== "dashboard") throw new Error("看板不可用。");
-    return <DashboardPreview payload={record.payload} onFailure={fail}/>;
-  });
-  store.registerView("log", ({ active }) => <RunLog runtime={runtime} active={active}/>);
+}
+
+function registerSessionTools(store: WorkbenchStore, controller: ExtensionPocRuntimeController) {
+  store.registerView("log", ({ active }) => <RunLog runtime={controller.runtime} active={active}/>);
   store.registerView("stock-list", Stocks);
-
-  store.registerProvider({
-    type: "reply", views: ["reader", "replies"],
-    shortcuts: [{ title: "会话回复", icon: "document", target: { type: "reply", id: "list" } }],
-    search: (query) => recentReplies(runtime, query, query ? 25 : 3, controller.readText).map(replyEntry),
-    canOpen: (target) => target.id === "list" || !!lookup(target),
-    resolve(target) {
-      if (target.id === "list") return { title: "会话回复", icon: "document", view: "replies" };
-      const record = get(target);
-      if (record.type !== "reply") throw new Error("回复已失效。");
-      return { title: replyEntry(record.source).title, icon: "document", view: "reader" };
-    },
-  });
-  store.registerProvider({
-    type: "chart", views: ["chart"],
-    execution: {
-      mode: "worker-canvas", createWorker: createChartWorker,
-      input(target) {
-        const record = get(target);
-        if (record.type === "chart" && record.large) return chartDetailTask(record.large.code);
-      },
-    },
-    search(query) {
-      const entries: WorkbenchEntry[] = [];
-      for (const versions of records.values()) {
-        const { target, data: record } = versions.at(-1)!;
-        if (record.type !== "chart" || !record.chart.title.toLowerCase().includes(query.toLowerCase())) continue;
-        entries.unshift({ target, title: record.chart.title, icon: "chart",
-          detail: target === example ? "示例数据 · 体验图表交互" : "会话图表" });
-      }
-      return entries.slice(0, query ? 20 : 3);
-    },
-    canOpen: (target) => !!lookup(target),
-    resolve(target) {
-      const record = get(target);
-      if (record.type !== "chart") throw new Error("图表已失效。");
-      return { title: record.chart.title, view: "chart", icon: "chart" };
-    },
-  });
-  store.registerProvider({
-    type: "dashboard", views: ["dashboard"], execution: { mode: "sandbox" },
-    canOpen: (target) => !!lookup(target),
-    resolve: () => ({ title: "经营分析看板", icon: "grid", view: "dashboard" }),
-  });
-  registerLocalFiles(store);
   store.registerProvider({
     type: "stocks", views: ["stock-list"], canOpen: ({ id }) => id === "list",
     shortcuts: [{ title: "股票列表", detail: "选择 A 股", icon: "list", target: { type: "stocks", id: "list" } }],
@@ -221,73 +94,228 @@ function createChatWorkbench(controller: ExtensionPocRuntimeController, dock: Re
     shortcuts: [{ title: "运行日志", icon: "activity", target: { type: "activity", id: "current" } }],
     resolve: () => ({ title: "运行日志", icon: "activity", view: "log" }),
   });
-  registerWebPages(store, import.meta.env.VITE_WORKBENCH_EMBED_ORIGINS?.split(","));
-
-  store.registerAction({
-    id: "locate", label: "定位原消息",
-    when: ({ target }) => !!lookup(target)?.source,
-    run({ target }) {
-      const source = get(target).source;
-      if (!source) throw new Error("找不到原消息。");
-      const branch = Array.from(viewport.current?.querySelectorAll<HTMLElement>("[data-branch-id]") ?? [])
-        .find((element) => element.dataset.branchId === source.branchId);
-      const message = Array.from(branch?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [])
-        .find((element) => element.dataset.messageId === source.messageId);
-      if (!message) throw new Error("原消息已删除或当前分支不可见。");
-      dock.current?.revealChat();
-      requestAnimationFrame(() => {
-        if (!message.isConnected) return;
-        message.scrollIntoView?.({ behavior: "smooth", block: "center", inline: "nearest" });
-        message.focus({ preventScroll: true });
-      });
-    },
-  });
-  store.registerAction({
-    id: "insert", label: "加入输入框", primary: true, clearSelection: true,
-    when: ({ target }) => target.type === "stocks" || target.type === "chart",
-    enabled: ({ selection }) => !!selection?.ids.length,
-    run({ target, selection, output }) {
-      const api = composer.current;
-      if (!api || !selection) throw new Error("输入框尚未就绪。");
-      if (target.type === "stocks" && selection.kind === "stocks") {
-        const { id: pluginId, revision } = stockCommands.manifest;
-        api.insertReferences({ pluginId, revision, commandId: "list" }, stockChoices(selection.ids));
-      } else if (target.type === "chart" && selection.kind === "point" && selection.ids.length === 1) {
-        const record = get(target);
-        if (record.type !== "chart") throw new Error("请选择有效的数据点。");
-        api.insertText(describePoint(record.chart, Number(selection.ids[0]), readChartColumns(output, record.large?.sample)));
-      } else throw new Error("请选择有效的内容。");
-      dock.current?.revealChat();
-      const currentDock = dock.current;
-      requestAnimationFrame(() => { if (currentDock && currentDock === dock.current) composer.current?.focus(); });
-    },
-  });
-
-  const messages: MessageWorkbench = {
-    openReply: (source) => open(replyEntry(source).target, source),
-    restoreChart: controller.restoreChart,
-    renderBlock: (readSource, block) => renderBlock(readSource, block, open),
-    openDashboard(source, payload) {
-      if (payload.resourceUri !== "ui://analytics-dashboard/index.html") return;
-      open(capture({ type: "dashboard", source, payload }, JSON.stringify(payload)), source);
-    },
-  };
-  return { store, messages };
 }
 
-export function useChatWorkbench(controller: ExtensionPocRuntimeController, composer: RefObject<ComposerApi | null>,
+type Navigate = (target: WorkbenchTarget, source: ReplySource) => void;
+type DockRef = RefObject<WorkbenchDock | null>;
+type ComposerRef = RefObject<ComposerApi | null>;
+
+/** Maps this session's messages to opaque targets. It owns no tab state or Worker scheduling. */
+class ChatResources {
+  readonly store = new WorkbenchStore();
+  private readonly versions = new ResourceVersions<RecordData>();
+  private readonly example = this.capture({ type: "chart", chart: sample }, "sample");
+  private readonly controller: ExtensionPocRuntimeController;
+
+  constructor(controller: ExtensionPocRuntimeController) {
+    this.controller = controller;
+    this.registerReplies();
+    this.registerCharts();
+    this.registerDashboard();
+    registerLocalFiles(this.store);
+    registerSessionTools(this.store, controller);
+    registerWebPages(this.store, import.meta.env.VITE_WORKBENCH_EMBED_ORIGINS?.split(","));
+  }
+
+  private capture(data: RecordData, signature: string, block = 0) {
+    const identity = JSON.stringify([data.source?.branchId, data.source?.messageId, block]);
+    return this.versions.capture(identity, signature, data);
+  }
+
+  private get(target: WorkbenchTarget) {
+    const value = this.versions.lookup(target);
+    if (!value) { throw new Error("该版本的内容已不可用。"); }
+    return value;
+  }
+
+  private replyEntry = (source: ReplySource): WorkbenchEntry => {
+    const branch = this.controller.runtime.getSnapshot().branchesById[source.branchId];
+    const label = branch?.sourceId === "agent-b" ? "Agent B" : "Agent A";
+    const firstLine = source.content.trimStart().split("\n", 1)[0]!;
+    const title = /^(`{3,}|~{3,})chart\b/.test(firstLine) ? "图表回复"
+      : firstLine.replace(/[#*`>~|_\s]+/g, " ").trim().slice(0, 72);
+    return {
+      title: title || "查看回复", detail: label + " · 会话回复", icon: "document",
+      target: this.capture({ type: "reply", source }, source.content),
+    };
+  };
+
+  // A completed chart can be opened before the rest of its reply has streamed in.
+  // Extend a prefix only, never replace a locally edited copy with unrelated model text.
+  private fullReply(source: ReplySource) {
+    const branch = this.controller.runtime.getSnapshot().branchesById[source.branchId];
+    const original = branch?.messageReader.getMessages().find((message) => message.id === source.messageId);
+    const text = original && this.controller.readText(original);
+    return this.replyEntry(text?.startsWith(source.content) ? { ...source, content: text } : source).target;
+  }
+
+  private prepare = (code: string, signal: AbortSignal) => this.store.preparePreview("chart", { code }, signal);
+
+  private renderBlock(readSource: () => ReplySource, block: MarkdownBlock, navigate: Navigate) {
+    const view = (chart: ChartData, index?: number, sample?: ChartSample) => {
+      const source = readSource();
+      const large = sample && block.kind === "code" ? { code: block.text, sample } : undefined;
+      const target = this.capture({ type: "chart", source, chart, large }, large?.code ?? JSON.stringify(chart), block.offset);
+      navigate(index === undefined ? target : { ...target, at: { point: index } }, source);
+    };
+    if (block.kind === "code") {
+      if (block.language.toLowerCase() === "chart") { return <ChartBlock code={block.text} prepare={this.prepare} onOpen={view}/>; }
+      return;
+    }
+    const chart = tableChart(block.rows);
+    if (chart) { return <button type="button" className={styles.draw} onClick={() => view(chart)}>在工作台绘图</button>; }
+  }
+
+  private registerReplyViews() {
+    const { runtime, readText } = this.controller;
+    this.store.registerView("replies", ({ requestOpen, active }) =>
+      <Replies runtime={runtime} readText={readText} active={active} entry={this.replyEntry} requestOpen={requestOpen}/>);
+    this.store.registerView("reader", ({ target, requestOpen }) => {
+      const record = this.get(target);
+      if (record.type !== "reply") { throw new Error("回复不可用。"); }
+      return <article className={styles.reader}>
+        <MarkdownMessage content={record.source.content} onOpenLink={(id) => requestOpen({ type: "web", id })}
+          renderBlock={(block) => this.renderBlock(() => record.source, block, requestOpen)}/>
+      </article>;
+    });
+  }
+
+  private registerReplies() {
+    this.registerReplyViews();
+    const { runtime, readText } = this.controller;
+    this.store.registerProvider({
+      type: "reply", views: ["reader", "replies"],
+      shortcuts: [{ title: "会话回复", icon: "document", target: { type: "reply", id: "list" } }],
+      search: (query) => recentReplies(runtime, query, query ? 25 : 3, readText).map(this.replyEntry),
+      canOpen: (target) => target.id === "list" || !!this.versions.lookup(target),
+      resolve: (target) => this.resolveReply(target),
+    });
+  }
+
+  private resolveReply(target: WorkbenchTarget): ResourceView {
+    if (target.id === "list") { return { title: "会话回复", icon: "document", view: "replies" }; }
+    const record = this.get(target);
+    if (record.type !== "reply") { throw new Error("回复已失效。"); }
+    return { title: this.replyEntry(record.source).title, icon: "document", view: "reader" };
+  }
+
+  private registerDashboard() {
+    this.store.registerSandboxView("dashboard", ({ target, fail }) => {
+      const record = this.get(target);
+      if (record.type !== "dashboard") { throw new Error("看板不可用。"); }
+      return <DashboardPreview payload={record.payload} onFailure={fail}/>;
+    });
+    this.store.registerProvider({
+      type: "dashboard", views: ["dashboard"], execution: { mode: "sandbox" },
+      canOpen: (target) => !!this.versions.lookup(target),
+      resolve: () => ({ title: "经营分析看板", icon: "grid", view: "dashboard" }),
+    });
+  }
+
+  private chart(target: WorkbenchTarget) {
+    const record = this.get(target);
+    if (record.type !== "chart") { throw new Error("图表已失效。"); }
+    return record;
+  }
+
+  private searchCharts(query: string) {
+    const entries: WorkbenchEntry[] = [];
+    for (const { target, data } of this.versions.latest()) {
+      if (data.type !== "chart" || !data.chart.title.toLowerCase().includes(query.toLowerCase())) { continue; }
+      entries.unshift({ target, title: data.chart.title, icon: "chart",
+        detail: target === this.example ? "示例数据 · 体验图表交互" : "会话图表" });
+    }
+    return entries.slice(0, query ? 20 : 3);
+  }
+
+  private chartInput(target: WorkbenchTarget) {
+    const { large } = this.chart(target);
+    if (large) { return chartDetailTask(large.code); }
+  }
+
+  private registerCharts() {
+    this.store.registerView("chart", (props) => {
+      const { chart, source, large } = this.chart(props.target);
+      return <ChartPage {...props} data={chart} sample={large?.sample} reply={source && (() => this.fullReply(source))}/>;
+    });
+    this.store.registerProvider({
+      type: "chart", views: ["chart"],
+      execution: { mode: "worker-canvas", createWorker: createChartWorker, input: (target) => this.chartInput(target) },
+      search: (query) => this.searchCharts(query),
+      canOpen: (target) => !!this.versions.lookup(target),
+      resolve: (target) => ({ title: this.chart(target).chart.title, view: "chart", icon: "chart" }),
+    });
+  }
+
+  private insert(api: ComposerApi | null, { target, selection, output }: ActionContext) {
+    if (!api || !selection) { throw new Error("输入框尚未就绪。"); }
+    if (target.type === "stocks" && selection.kind === "stocks") {
+      const { id: pluginId, revision } = stockCommands.manifest;
+      api.insertReferences({ pluginId, revision, commandId: "list" }, stockChoices(selection.ids));
+    } else if (target.type === "chart" && selection.kind === "point" && selection.ids.length === 1) {
+      const record = this.chart(target);
+      api.insertText(describePoint(record.chart, Number(selection.ids[0]), readChartColumns(output, record.large?.sample)));
+    } else {
+      throw new Error("请选择有效的内容。");
+    }
+  }
+
+  registerActions(dock: DockRef, composer: ComposerRef, viewport: RefObject<HTMLElement | null>) {
+    this.store.registerAction({
+      id: "locate", label: "定位原消息",
+      when: ({ target }) => !!this.versions.lookup(target)?.source,
+      run: ({ target }) => locateMessage(viewport.current, this.get(target).source, dock.current),
+    });
+    this.store.registerAction({
+      id: "insert", label: "加入输入框", primary: true, clearSelection: true,
+      when: ({ target }) => target.type === "stocks" || target.type === "chart",
+      enabled: ({ selection }) => !!selection?.ids.length,
+      run: (context) => this.insertAndFocus(context, dock, composer),
+    });
+  }
+
+  private insertAndFocus(context: ActionContext, dock: DockRef, composer: ComposerRef) {
+    this.insert(composer.current, context);
+    dock.current?.revealChat();
+    const currentDock = dock.current;
+    requestAnimationFrame(() => {
+      if (currentDock && currentDock === dock.current) { composer.current?.focus(); }
+    });
+  }
+
+  messages(open: (target: WorkbenchTarget, source: Origin) => void): MessageWorkbench {
+    return {
+      openReply: (source) => open(this.replyEntry(source).target, source),
+      restoreChart: this.controller.restoreChart,
+      renderBlock: (readSource, block) => this.renderBlock(readSource, block, open),
+      openDashboard: (source, payload) => {
+        if (payload.resourceUri !== "ui://analytics-dashboard/index.html") { return; }
+        open(this.capture({ type: "dashboard", source, payload }, JSON.stringify(payload)), source);
+      },
+    };
+  }
+}
+
+function bindMessages(resources: ChatResources, dock: DockRef, onError: (message: string) => void) {
+  return resources.messages((target, origin) => {
+    const source = { type: "chat-message", id: JSON.stringify([origin.branchId, origin.messageId]) };
+    try {
+      resources.store.open(target, { source });
+      dock.current?.show();
+    } catch {
+      onError("暂时无法在工作台中打开该内容。");
+    }
+  });
+}
+
+export function useChatWorkbench(controller: ExtensionPocRuntimeController, composer: ComposerRef,
   viewport: RefObject<HTMLElement | null>, onError: (message: string) => void) {
   const dock = useRef<WorkbenchDock>(null);
-  const session = useMemo(() => createChatWorkbench(controller, dock, composer, viewport, onError),
-    [controller, composer, viewport, onError]);
-  const current = useRef<typeof session | null>(null);
-  useEffect(() => {
-    current.current = session;
-    return () => {
-      current.current = null;
-      // StrictMode immediately reattaches the same instance. A real scope change releases every view.
-      queueMicrotask(() => { if (current.current !== session) session.store.dispose(); });
-    };
-  }, [session]);
+  const session = useMemo(() => {
+    const resources = new ChatResources(controller);
+    resources.registerActions(dock, composer, viewport);
+    return { store: resources.store, messages: bindMessages(resources, dock, onError) };
+  }, [controller, composer, viewport, onError]);
+  useWorkbenchLifetime(session.store);
   return { ...session, dock };
 }

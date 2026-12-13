@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCatalog } from "./workspaceFixture";
 import { CommandCatalog, PluginWorkspace, prepareSubmission, toCommandRequest,
   type CommandDraft, type PluginManifest } from "../../../src/features/plugin-command";
-import { bindingsFor, research } from "../../../src/features/plugin-command/plugins/providers";
+import { research } from "../../../src/chat/demo/extension-poc/plugins/research";
+import { pocResources } from "../../../src/chat/demo/extension-poc/plugins/resources";
+import { bindingsFor } from "../../../src/features/plugin-command/plugins/providers";
 
 beforeEach(() => {
   vi.stubGlobal("crypto", webcrypto);
@@ -14,7 +16,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clea
 
 async function setup() {
   const server = mockCatalog();
-  const workspace = new PluginWorkspace();
+  const workspace = new PluginWorkspace(pocResources);
   const catalog = new CommandCatalog();
   const disconnect = workspace.connect(catalog);
   await workspace.start();
@@ -39,7 +41,7 @@ describe("installed plugins", () => {
     const custom = catalog.search({ trigger: "@", query: "myrisk" })[0]!;
     expect(custom).toMatchObject({ pluginId: local.id, revision: 1 });
     const other = new CommandCatalog();
-    const nextWorkspace = new PluginWorkspace();
+    const nextWorkspace = new PluginWorkspace(pocResources);
     const end = nextWorkspace.connect(other);
     await nextWorkspace.start();
     expect(other.require(custom).pluginName).toBe("工作组");

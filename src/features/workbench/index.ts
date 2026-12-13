@@ -1,4 +1,6 @@
 export { WorkbenchSplit, type WorkbenchSplitHandle } from "./WorkbenchSplit";
+export { ResourceVersions, targetKey } from "./ResourceVersions";
+export { useWorkbenchLifetime } from "./useWorkbenchLifetime";
 export { WorkbenchStore } from "./WorkbenchStore";
 export { Workbench, type WorkbenchProps } from "./Workbench";
 export { registerLocalFiles } from "./files";

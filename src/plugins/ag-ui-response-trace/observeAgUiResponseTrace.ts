@@ -17,7 +17,7 @@ export function createAgUiResponseTraceObserver(store: ResponseTraceStore) {
 
   return {
     observe(agent: AbstractAgent, sourceId: string): () => void {
-      if (disposed) return () => {};
+      if (disposed) { return () => {}; }
       let active = true;
       const runs = new Map<string, {
         initialMessageIds: Set<string>;
@@ -29,14 +29,14 @@ export function createAgUiResponseTraceObserver(store: ResponseTraceStore) {
         JSON.stringify([sourceId, input.threadId, input.runId]);
       const bind = (id: string, messages: AgentSubscriberParams["messages"]) => {
         const run = runs.get(id);
-        if (!run) return;
+        if (!run) { return; }
         for (const message of messages) {
-          if (!run.initialMessageIds.has(message.id)) messageResponses.set(messageKey(sourceId, message.id), id);
+          if (!run.initialMessageIds.has(message.id)) { messageResponses.set(messageKey(sourceId, message.id), id); }
         }
       };
       // Observing a response must not interrupt the Agent's normal event handling.
       const safely = (handle: () => void) => {
-        if (!active || disposed) return;
+        if (!active || disposed) { return; }
         try { handle(); } catch (error) { console.error("Response trace observer failed.", error); }
       };
       const subscription = agent.subscribe({
@@ -51,7 +51,7 @@ export function createAgUiResponseTraceObserver(store: ResponseTraceStore) {
         onEvent: ({ input, event, messages }) => safely(() => {
           const id = responseId(input);
           const run = runs.get(id);
-          if (!run) return;
+          if (!run) { return; }
           bind(id, messages);
           const data = event as typeof event & { messageId?: string; source?: string; event?: unknown };
           if (typeof data.messageId === "string" && !run.initialMessageIds.has(data.messageId)) {
@@ -66,18 +66,18 @@ export function createAgUiResponseTraceObserver(store: ResponseTraceStore) {
           }
         }),
         onMessagesChanged: ({ input, messages }) => safely(() => {
-          if (input) bind(responseId(input), messages);
+          if (input) { bind(responseId(input), messages); }
         }),
         onRunErrorEvent: ({ input, event }) => safely(() => {
           const id = responseId(input);
           const run = runs.get(id);
-          if (run?.native) run.report(id, { event: "error", error: event.message });
+          if (run?.native) { run.report(id, { event: "error", error: event.message }); }
         }),
         onRunFailed: ({ input, error }) => safely(() => {
           const id = responseId(input);
           const run = runs.get(id);
-          if (!run) return;
-          if (run.native) run.report(id, { event: "error", error: error.message });
+          if (!run) { return; }
+          if (run.native) { run.report(id, { event: "error", error: error.message }); }
           else if (!run.pending.some((item) => item.event.type === "RUN_ERROR")) {
             run.pending.push({ event: { type: "RUN_ERROR", message: error.message } as BaseEvent, receivedAt: Date.now() });
           }
@@ -85,12 +85,12 @@ export function createAgUiResponseTraceObserver(store: ResponseTraceStore) {
         onRunFinalized: ({ input }) => safely(() => {
           const id = responseId(input);
           const run = runs.get(id);
-          if (run && !run.native) reportAgUiEvents(store, id, run.pending);
+          if (run && !run.native) { reportAgUiEvents(store, id, run.pending); }
           runs.delete(id);
         }),
       });
       const stop = () => {
-        if (!active) return;
+        if (!active) { return; }
         active = false;
         subscription.unsubscribe();
         runs.clear();

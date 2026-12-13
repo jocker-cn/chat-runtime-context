@@ -17,7 +17,7 @@ describe("neutral workbench theme tokens", () => {
       "src/chat/demo/extension-poc/workbench/SessionViews.module.css",
       "src/features/plugin-command/composer/Composer.module.css",
       "src/features/plugin-command/plugins/Pickers.module.css",
-      "src/features/plugin-command/plugins/stocks/Stocks.module.css",
+      "src/features/stocks/commands/Stocks.module.css",
       "src/features/plugin-command/settings/PluginSettings.module.css",
       "src/features/ai-config/ui/SkillEditor.module.css",
       "src/core/tools/ToolList.module.css",

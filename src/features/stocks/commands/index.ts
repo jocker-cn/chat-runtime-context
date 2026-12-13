@@ -1,4 +1,4 @@
-import type { PluginBindings, PluginManifest } from "../../contract";
+import type { PluginBindings, PluginManifest } from "../../plugin-command";
 import { stockList } from "./StockList";
 import { StockScreener } from "./StockScreener";
 

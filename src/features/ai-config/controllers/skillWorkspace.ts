@@ -18,7 +18,7 @@ export class SkillWorkspace {
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private emit(snapshot: SkillWorkspaceSnapshot) { this.snapshot = snapshot; for (const listener of this.listeners) listener(); }
   start() {
-    if (this.snapshot.status === "error") this.starting = undefined;
+    if (this.snapshot.status === "error") { this.starting = undefined; }
     return this.starting ??= this.initialize();
   }
   private async initialize() {
@@ -38,7 +38,7 @@ export class SkillWorkspace {
             slug: bundle.rootDirectory, displayName: "发布风险检查", summary: "按 P0/P1 分类整理发布风险。", tags: [], createdAt: time, updatedAt: time, etag: crypto.randomUUID() },
           availability: { enabled: true }, draft: { spec: prepared.spec, etag: crypto.randomUUID(), updatedAt: time }, revisions: [] };
         try { await this.repository.commit(record, null, prepared.blobs); await this.service.publish(record); }
-        catch (error) { if (!(error instanceof AiConfigError) || error.code !== "conflict") throw error; }
+        catch (error) { if (!(error instanceof AiConfigError) || error.code !== "conflict") { throw error; } }
       }
       await this.refresh();
     } catch (error) { this.emit({ ...this.snapshot, status: "error", error: error instanceof Error ? error.message : "加载失败。" }); }
@@ -55,7 +55,7 @@ export class SkillWorkspace {
   }
   async open(id: string) {
     const record = await this.repository.get(id);
-    if (record.draft.spec.kind !== "skill") throw new AiConfigError("validation", "这不是 Skill 定义。");
+    if (record.draft.spec.kind !== "skill") { throw new AiConfigError("validation", "这不是 Skill 定义。"); }
     return { record, bundle: await readSkillBundle(record.draft.spec, this.repository.getBlob) };
   }
   async save(details: DefinitionDetails, bundle: SkillBundle, previous?: DefinitionRecord) {
@@ -66,13 +66,13 @@ export class SkillWorkspace {
   async publish(record: DefinitionRecord) { const next = await this.service.publish(record); await this.refresh(); return next; }
   async publishedSource(ref: PublishedRef) {
     const record = await this.repository.get(ref.id);
-    if (!record.availability.enabled || record.meta.archivedAt) throw new AiConfigError("dependency", "Skill 已停用或归档。");
+    if (!record.availability.enabled || record.meta.archivedAt) { throw new AiConfigError("dependency", "Skill 已停用或归档。"); }
     const revision = record.revisions.find((item) => item.revision === ref.revision);
-    if (!revision || revision.spec.kind !== "skill") throw new AiConfigError("not_found", "Skill 发布版本不存在。");
+    if (!revision || revision.spec.kind !== "skill") { throw new AiConfigError("not_found", "Skill 发布版本不存在。"); }
     const main = revision.spec.files.find((item) => item.path === "SKILL.md");
-    if (!main) throw new AiConfigError("storage", "发布包缺少主文件。");
+    if (!main) { throw new AiConfigError("storage", "发布包缺少主文件。"); }
     const bytes = await this.repository.getBlob(main.blobId);
-    if (bytes.byteLength !== main.sizeBytes || await sha256(bytes) !== main.sha256) throw new AiConfigError("storage", "Skill 主文件内容校验失败。");
+    if (bytes.byteLength !== main.sizeBytes || await sha256(bytes) !== main.sha256) { throw new AiConfigError("storage", "Skill 主文件内容校验失败。"); }
     const source = decodeText(bytes);
     return parseSkillDocument(source, revision.spec.rootDirectory).body;
   }

@@ -22,12 +22,12 @@ function bands(name: string, limits: (number | string)[], unit = "", edges: "all
   const values = limits.map((limit) => limit === 0 ? "0" : limit + unit);
   const first = values[0]!, last = values.at(-1)!;
   const options: Condition[] = [];
-  if (edges === "all") options.push({ label: `小于${first}`, text: `${name}小于${first}` });
+  if (edges === "all") { options.push({ label: `小于${first}`, text: `${name}小于${first}` }); }
   values.slice(1).forEach((high, index) => {
     const low = values[index];
     options.push({ label: `${low}~${high}`, text: `${name}大于等于${low}小于等于${high}` });
   });
-  if (edges !== "closed") options.push({ label: `大于${last}`, text: `${name}大于${last}` });
+  if (edges !== "closed") { options.push({ label: `大于${last}`, text: `${name}大于${last}` }); }
   return { name, exclusive: true, options };
 }
 
@@ -128,6 +128,11 @@ export const groups: { name: string; indicators: Indicator[] }[] = [
   },
 ];
 
+function exclusiveIndex(indicator: Indicator, parts: string[]) {
+  if (!indicator.exclusive) { return -1; }
+  return parts.findIndex((part) => indicator.options.some((option) => option.text === part.trim()));
+}
+
 /** The editable preview is the source of truth. Never regenerate or discard the user's own wording. */
 export function toggleCondition(preview: string, indicator: Indicator, text: string) {
   const parts = preview.split(/([，,；;\n])/);
@@ -136,12 +141,10 @@ export function toggleCondition(preview: string, indicator: Indicator, text: str
     parts.splice(Math.max(0, match - 1), 2);
     return parts.join("").trim();
   }
-  if (indicator.exclusive) {
-    const index = parts.findIndex((part) => indicator.options.some((option) => option.text === part.trim()));
-    if (index !== -1) {
-      parts[index] = text;
-      return parts.join("");
-    }
+  const index = exclusiveIndex(indicator, parts);
+  if (index !== -1) {
+    parts[index] = text;
+    return parts.join("");
   }
   const join = !preview.trim() || /[，,；;\n]\s*$/.test(preview) ? "" : "，";
   return preview + join + text;

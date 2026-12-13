@@ -38,8 +38,8 @@ const ajv = new Ajv({ allErrors: true, strict: false, validateFormats: false });
 const validators = Object.fromEntries(Object.entries(definitionSpecSchemas).map(([kind, value]) => [kind, ajv.compile(value)]));
 export function validateDefinitionSpec(kind: DefinitionKind, value: unknown): ValidationIssue[] {
   const validate = validators[kind];
-  if (!validate(value)) return (validate.errors ?? []).map((error) => ({ severity: "error", code: "spec_schema",
-    path: error.instancePath || "/", message: `${error.instancePath || "/"} ${error.message}` }));
+  if (!validate(value)) { return (validate.errors ?? []).map((error) => ({ severity: "error", code: "spec_schema",
+    path: error.instancePath || "/", message: `${error.instancePath || "/"} ${error.message}` })); }
   const issues: ValidationIssue[] = [];
   const issue = (path: string, message: string) => issues.push({ severity: "error", code: "spec_semantic", path, message });
   if (kind === "mcp") {
@@ -47,29 +47,29 @@ export function validateDefinitionSpec(kind: DefinitionKind, value: unknown): Va
     if (spec.transport.type === "streamable-http") {
       try {
         const url = new URL(spec.transport.url);
-        if (url.protocol !== "https:" || url.username || url.password || url.hash) issue("/transport/url", "正式 MCP 地址需为 HTTPS，不含凭据或 fragment。");
+        if (url.protocol !== "https:" || url.username || url.password || url.hash) { issue("/transport/url", "正式 MCP 地址需为 HTTPS，不含凭据或 fragment。"); }
       } catch { issue("/transport/url", "MCP 地址不是有效 URL。"); }
       for (const key of Object.keys(spec.transport.publicHeaders)) {
-        if (/authorization|cookie|token|secret|api[-_]?key/i.test(key)) issue("/transport/publicHeaders", "私密 Header 需通过授权绑定注入。");
+        if (/authorization|cookie|token|secret|api[-_]?key/i.test(key)) { issue("/transport/publicHeaders", "私密 Header 需通过授权绑定注入。"); }
       }
-      if (spec.auth.type === "static-secret" && spec.auth.delivery.type === "env") issue("/auth", "HTTP 不能使用环境变量投递凭据。");
+      if (spec.auth.type === "static-secret" && spec.auth.delivery.type === "env") { issue("/auth", "HTTP 不能使用环境变量投递凭据。"); }
     } else {
-      if (/[\r\n]/.test(spec.transport.command)) issue("/transport/command", "命令不可包含换行。");
-      for (const key of Object.keys(spec.transport.publicEnv)) if (/token|secret|password|api.?key/i.test(key)) issue("/transport/publicEnv", "私密环境变量需通过授权绑定注入。");
-      if (spec.auth.type === "oauth" || (spec.auth.type === "static-secret" && spec.auth.delivery.type !== "env")) issue("/auth", "stdio 凭据应通过环境绑定，而不是 HTTP 授权。");
+      if (/[\r\n]/.test(spec.transport.command)) { issue("/transport/command", "命令不可包含换行。"); }
+      for (const key of Object.keys(spec.transport.publicEnv)) if (/token|secret|password|api.?key/i.test(key)) { issue("/transport/publicEnv", "私密环境变量需通过授权绑定注入。"); }
+      if (spec.auth.type === "oauth" || (spec.auth.type === "static-secret" && spec.auth.delivery.type !== "env")) { issue("/auth", "stdio 凭据应通过环境绑定，而不是 HTTP 授权。"); }
     }
   }
   if (kind === "agent") {
     const spec = value as unknown as import("./models").AgentSpec;
-    if (!spec.instructions.trim()) issue("/instructions", "Agent 指令不能为空。");
+    if (!spec.instructions.trim()) { issue("/instructions", "Agent 指令不能为空。"); }
     for (const [path, candidate] of [["/inputSchema", spec.inputSchema], ["/output/schema", spec.output.type === "json-schema" ? spec.output.schema : undefined]] as const) {
       if (candidate) {
-        if (!boundedJson(candidate)) issue(path, "JSON Schema 超过 64 KiB、32 层或 5000 个节点的限制。");
+        if (!boundedJson(candidate)) { issue(path, "JSON Schema 超过 64 KiB、32 层或 5000 个节点的限制。"); }
         else { try { new Ajv({ strict: false, validateFormats: false }).compile(candidate); } catch { issue(path, "JSON Schema 无效或包含未提供的外部引用。"); } }
       }
     }
     for (const [path, refs] of [["/skills", spec.skills.map((item) => item.skill.id)], ["/mcp", spec.mcp.map((item) => item.connection.id)]] as const) {
-      if (new Set(refs).size !== refs.length) issue(path, "同一能力不可重复绑定。");
+      if (new Set(refs).size !== refs.length) { issue(path, "同一能力不可重复绑定。"); }
     }
   }
   return issues;
@@ -78,7 +78,7 @@ export function validateDefinitionSpec(kind: DefinitionKind, value: unknown): Va
 function boundedJson(value: unknown): boolean {
   let nodes = 0;
   const walk = (item: unknown, depth: number): boolean => {
-    if (++nodes > 5000 || depth > 32) return false;
+    if (++nodes > 5000 || depth > 32) { return false; }
     return item === null || typeof item !== "object" || Object.values(item).every((child) => walk(child, depth + 1));
   };
   try { return walk(value, 0) && new TextEncoder().encode(JSON.stringify(value)).length <= 65536; }
@@ -102,18 +102,18 @@ const recordValidator = ajv.compile(object({
 }));
 /** Validate persisted/transported POJOs before treating them as domain records. */
 export function validateDefinitionRecord(value: unknown): ValidationIssue[] {
-  if (!recordValidator(value)) return (recordValidator.errors ?? []).map((error) => ({
+  if (!recordValidator(value)) { return (recordValidator.errors ?? []).map((error) => ({
     severity: "error", code: "record_schema", path: error.instancePath || "/", message: error.message ?? "定义结构无效。",
-  }));
+  })); }
   const record = value as unknown as import("./models").DefinitionRecord;
   const issues: ValidationIssue[] = [];
   const error = (path: string, message: string) => issues.push({ severity: "error", code: "record_semantic", path, message });
-  if (record.draft.spec.kind !== record.meta.kind || record.revisions.some((item) => item.spec.kind !== record.meta.kind)) error("/meta/kind", "定义类型与内容不一致。");
-  if (record.revisions.some((item, index) => item.revision !== index + 1)) error("/revisions", "发布版本必须从 1 连续递增。");
-  if (record.meta.publishedRevision !== record.revisions.at(-1)?.revision) error("/meta/publishedRevision", "当前发布版本与历史不一致。");
-  if (record.draft.basedOnRevision && !record.revisions.some((item) => item.revision === record.draft.basedOnRevision)) error("/draft/basedOnRevision", "草稿基于的版本不存在。");
+  if (record.draft.spec.kind !== record.meta.kind || record.revisions.some((item) => item.spec.kind !== record.meta.kind)) { error("/meta/kind", "定义类型与内容不一致。"); }
+  if (record.revisions.some((item, index) => item.revision !== index + 1)) { error("/revisions", "发布版本必须从 1 连续递增。"); }
+  if (record.meta.publishedRevision !== record.revisions.at(-1)?.revision) { error("/meta/publishedRevision", "当前发布版本与历史不一致。"); }
+  if (record.draft.basedOnRevision && !record.revisions.some((item) => item.revision === record.draft.basedOnRevision)) { error("/draft/basedOnRevision", "草稿基于的版本不存在。"); }
   for (const item of [record.draft.spec, ...record.revisions.map((revision) => revision.spec)]) {
-    if (item.kind === "skill" && item.files.some((file) => file.blobId !== `sha256:${file.sha256}`)) error("/files", "文件引用必须使用内容寻址。");
+    if (item.kind === "skill" && item.files.some((file) => file.blobId !== `sha256:${file.sha256}`)) { error("/files", "文件引用必须使用内容寻址。"); }
   }
   return issues;
 }

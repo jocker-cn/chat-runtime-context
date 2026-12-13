@@ -1,7 +1,8 @@
 import {useCallback, useRef, useState} from "react";
 import {ExtensionPocPage} from "./ExtensionPocPage";
 import {ExtensionPocSidebar, type ChatDestination} from "./ExtensionPocSidebar";
-import {PluginSettings} from "../../../features/plugin-command";
+import {pocResources} from "./plugins/resources";
+import {getPluginWorkspace, PluginSettings} from "../../../features/plugin-command";
 import styles from "./ExtensionPocPage.module.css";
 import "../../../theme/tokens.css";
 import {ExtensionPocAnalytics, PendoWorkspaceSidecar} from "./analytics/sidecars";
@@ -13,13 +14,13 @@ export function ExtensionPocLayout() {
     const settingsDirty = useRef(false);
     const onDirtyChange = useCallback((dirty: boolean) => { settingsDirty.current = dirty; }, []);
     const canNavigate = useCallback(() => {
-        if (!settingsDirty.current) return true;
-        if (!window.confirm("尚有未保存的配置修改，确定放弃吗？")) return false;
+        if (!settingsDirty.current) { return true; }
+        if (!window.confirm("尚有未保存的配置修改，确定放弃吗？")) { return false; }
         settingsDirty.current = false;
         return true;
     }, []);
     const openChat = useCallback((destination: ChatDestination) => {
-        if (!canNavigate()) return;
+        if (!canNavigate()) { return; }
         setChat((current) => {
             if (current?.kind === destination.kind &&
                 (current.kind !== "session" || destination.kind === "session" && current.id === destination.id)) {
@@ -48,7 +49,7 @@ export function ExtensionPocLayout() {
                                                example={chat.kind === "example"} onCreated={onCreated}/>}
                 </div>
                 <section className={styles.settingsPage} aria-label="插件管理页面" hidden={!settings}>
-                    {visited && <PluginSettings active={settings} onDirtyChange={onDirtyChange}/>}
+                    {visited && <PluginSettings workspace={getPluginWorkspace(pocResources)} active={settings} onDirtyChange={onDirtyChange}/>}
                 </section>
             </div>
         </main></ExtensionPocAnalytics>

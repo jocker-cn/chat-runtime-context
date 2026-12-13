@@ -12,7 +12,18 @@ export interface ChartTask {
 // extrema in each bucket, including narrow spikes an evenly spaced sample would miss.
 export function sampleChart(data: ChartData): ChartSample {
   const count = data.labels.length;
-  if (count <= INLINE_ROWS) return { chart: data, count, indices: data.labels.map((_, i) => i) };
+  if (count <= INLINE_ROWS) { return { chart: data, count, indices: data.labels.map((_, i) => i) }; }
+  const indices = sampleIndices(data, count);
+  return {
+    count, indices,
+    chart: {
+      ...data, labels: indices.map((i) => data.labels[i]!),
+      series: data.series.map(({ name, data: values }) => ({ name, data: indices.map((i) => values[i]!) })),
+    },
+  };
+}
+
+function sampleIndices(data: ChartData, count: number) {
   const positions = new Set([0, count - 1]);
   const buckets = Math.floor((INLINE_ROWS - 2) / (2 * data.series.length));
   for (let b = 0; b < buckets; b++) {
@@ -24,21 +35,14 @@ export function sampleChart(data: ChartData): ChartSample {
       positions.add(high);
     }
   }
-  const indices = [...positions].sort((a, b) => a - b);
-  return {
-    count, indices,
-    chart: {
-      ...data, labels: indices.map((i) => data.labels[i]!),
-      series: data.series.map(({ name, data: values }) => ({ name, data: indices.map((i) => values[i]!) })),
-    },
-  };
+  return [...positions].sort((a, b) => a - b);
 }
 
 function extrema(values: number[], from: number, end: number) {
   let low = from, high = from;
   for (let i = from + 1; i < end; i++) {
-    if (values[i]! < values[low]!) low = i;
-    if (values[i]! > values[high]!) high = i;
+    if (values[i]! < values[low]!) { low = i; }
+    if (values[i]! > values[high]!) { high = i; }
   }
   return [low, high] as const;
 }
@@ -54,45 +58,60 @@ function pack(chart: ChartData): ChartColumns {
   return { offsets, labels, columns: chart.series.map(({ data }) => Float64Array.from(data)) };
 }
 
-/** Rasterise the data only. Text, axes, focus and the exact data cursor stay accessible in the host. */
-async function paint(chart: ChartData, colors: string[]) {
-  if (typeof OffscreenCanvas === "undefined" || colors.length < chart.series.length) return;
-  const width = 1800, height = 720;
-  const canvas = new OffscreenCanvas(width, height);
-  const ctx = canvas.getContext("2d");
-  if (!ctx || typeof canvas.convertToBlob !== "function") return;
-  const { high, low } = chartScale(chart);
+const width = 1800, height = 720;
+
+function rasterScale(chart: ChartData, type: ChartData["type"], { high, low }: ReturnType<typeof chartScale>) {
   const total = chart.labels.length;
+  const buckets = Math.min(total, type === "line" ? width : Math.floor(width / (chart.series.length * 3)));
+  const column = width / buckets / chart.series.length;
   const y = (value: number) => (high - value) / (high - low) * height;
   const x = (i: number) => (i + .5) * width / total;
-  const draw = async (type: ChartData["type"]) => {
+  return { type, total, x, y, column, buckets };
+}
+
+type Scale = ReturnType<typeof rasterScale>;
+type Context = OffscreenCanvasRenderingContext2D;
+
+function drawBucket(ctx: Context, scale: Scale, data: number[], b: number, j: number) {
+  const { x, y, total, buckets, column } = scale;
+  const start = Math.floor(b * total / buckets);
+  const end = Math.floor((b + 1) * total / buckets);
+  const [min, max] = extrema(data, start, end);
+  if (scale.type === "line") {
+    const first = Math.min(min, max), last = Math.max(min, max);
+    ctx.lineTo(x(first), y(data[first]!));
+    if (first !== last) { ctx.lineTo(x(last), y(data[last]!)); }
+  } else {
+    const top = y(Math.max(0, data[max]!)), bottom = y(Math.min(0, data[min]!));
+    ctx.fillRect(b * width / buckets + (j + .09) * column, top, column * .82, bottom - top);
+  }
+}
+
+function drawSeries(ctx: Context, scale: Scale, data: number[], j: number, color: string) {
+  const { x, y, total, buckets } = scale;
+  ctx.strokeStyle = ctx.fillStyle = color;
+  ctx.lineWidth = 4;
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(x(0), y(data[0]!));
+  for (let b = 0; b < buckets; b++) { drawBucket(ctx, scale, data, b, j); }
+  if (scale.type === "line") {
+    ctx.lineTo(x(total - 1), y(data[total - 1]!));
+    ctx.stroke();
+  }
+}
+
+/** Rasterise the data only. Text, axes, focus and the exact data cursor stay accessible in the host. */
+async function paint(chart: ChartData, colors: string[]) {
+  if (typeof OffscreenCanvas === "undefined" || colors.length < chart.series.length) { return; }
+  const canvas = new OffscreenCanvas(width, height);
+  const ctx = canvas.getContext("2d");
+  if (!ctx || typeof canvas.convertToBlob !== "function") { return; }
+  const bounds = chartScale(chart);
+  const draw = (type: ChartData["type"]) => {
     ctx.clearRect(0, 0, width, height);
-    const buckets = Math.min(total, type === "line" ? width : Math.floor(width / (chart.series.length * 3)));
-    const column = width / buckets / chart.series.length;
-    chart.series.forEach(({ data }, j) => {
-      ctx.strokeStyle = ctx.fillStyle = colors[j]!;
-      ctx.lineWidth = 4;
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      ctx.moveTo(x(0), y(data[0]!));
-      for (let b = 0; b < buckets; b++) {
-        const start = Math.floor(b * total / buckets);
-        const end = Math.floor((b + 1) * total / buckets);
-        const [min, max] = extrema(data, start, end);
-        if (type === "line") {
-          const first = Math.min(min, max), last = Math.max(min, max);
-          ctx.lineTo(x(first), y(data[first]!));
-          if (first !== last) ctx.lineTo(x(last), y(data[last]!));
-        } else {
-          const top = y(Math.max(0, data[max]!)), bottom = y(Math.min(0, data[min]!));
-          ctx.fillRect(b * width / buckets + (j + .09) * column, top, column * .82, bottom - top);
-        }
-      }
-      if (type === "line") {
-        ctx.lineTo(x(total - 1), y(data[total - 1]!));
-        ctx.stroke();
-      }
-    });
+    const scale = rasterScale(chart, type, bounds);
+    chart.series.forEach(({ data }, j) => drawSeries(ctx, scale, data, j, colors[j]!));
     return canvas.convertToBlob({ type: "image/png" });
   };
   return { line: await draw("line"), bar: await draw("bar") };
@@ -100,8 +119,8 @@ async function paint(chart: ChartData, colors: string[]) {
 
 export async function processChart(input: ChartTask, canvas: boolean) {
   const data = parseDataset(input.code);
-  if (!data) throw new Error("图表数据格式或大小不符合要求。");
-  if (!input.detail) return { output: sampleChart(data), transfer: [] };
+  if (!data) { throw new Error("图表数据格式或大小不符合要求。"); }
+  if (!input.detail) { return { output: sampleChart(data), transfer: [] }; }
   const output = pack(data);
   if (canvas && input.colors) {
     // Some browsers expose OffscreenCanvas but cannot create a 2D context or encode PNG.

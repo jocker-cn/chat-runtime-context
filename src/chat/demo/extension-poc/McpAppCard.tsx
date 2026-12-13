@@ -3,7 +3,7 @@ import { McpUiToolResultNotificationSchema } from "@modelcontextprotocol/ext-app
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import type { DemoMessage } from "../demoMessage";
-import { withMcpAppsClient } from "../../../features/plugin-command/plugins/mcpAppsClient";
+import { withMcpAppsClient } from "./plugins/mcpAppsClient";
 import {
   readMcpAppPayload,
   type McpAppPayload,
@@ -41,16 +41,16 @@ export function McpAppCard({ message, onOpenDashboard }: {
 }) {
   const [selectedCount, setSelectedCount] = useState<number>();
   const payload = useMemo(() => readMcpAppPayload(message.content), [message.content]);
-  if (!payload) return null;
+  if (!payload) { return null; }
 
   if (payload.resourceUri === analyticsDashboardUri) {
-    if (onOpenDashboard) return (
+    if (onOpenDashboard) { return (
       <article className="message-card" aria-label="经营分析看板消息" data-message-id={message.id} tabIndex={0}>
         <button className={styles.mcpOpenButton} type="button" onClick={() => onOpenDashboard(payload)}>
           在工作台查看经营看板
         </button>
       </article>
-    );
+    ); }
     return <AnalyticsDashboardCard payload={payload} />;
   }
 
@@ -88,10 +88,10 @@ function AnalyticsDashboardCard({ payload }: { payload: McpAppPayload }) {
         className={styles.mcpDialog}
         aria-labelledby={titleId}
         onClose={(event) => {
-          if (!event.currentTarget.open) setOpen(false);
+          if (!event.currentTarget.open) { setOpen(false); }
         }}
         onClick={(event) => {
-          if (event.target === event.currentTarget) event.currentTarget.close();
+          if (event.target === event.currentTarget) { event.currentTarget.close(); }
         }}
       >
         <header className={styles.mcpDialogHeader}>
@@ -110,7 +110,7 @@ function AnalyticsDashboardCard({ payload }: { payload: McpAppPayload }) {
 
 /** The workbench offers only a read-only, already computed dashboard result. */
 export function DashboardPreview({ payload, onFailure }: { payload: McpAppPayload; onFailure(error: Error): void }) {
-  if (payload.resourceUri !== analyticsDashboardUri) throw new Error("不支持该看板资源。");
+  if (payload.resourceUri !== analyticsDashboardUri) { throw new Error("不支持该看板资源。"); }
   return <McpAppFrame title="经营分析看板" payload={payload} onFailure={onFailure} readOnly/>;
 }
 
@@ -129,7 +129,7 @@ function McpAppFrame({ payload, title, onSelectionCount, readOnly, onFailure }: 
   useEffect(() => {
     const frame = iframe.current;
     const frameWindow = frame?.contentWindow;
-    if (!frame || !frameWindow) return;
+    if (!frame || !frameWindow) { return; }
 
     const result = McpUiToolResultNotificationSchema.shape.params.safeParse(payload.result);
     if (!result.success || (readOnly && (result.data.isError || !dashboardOutput.safeParse(result.data.structuredContent).success))) {
@@ -169,19 +169,19 @@ function McpAppFrame({ payload, title, onSelectionCount, readOnly, onFailure }: 
     };
 
     bridge.oninitialized = () => {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) { return; }
       void bridge.sendToolInput({ arguments: payload.toolInput })
-        .then(() => { if (!controller.signal.aborted) return bridge.sendToolResult(result.data); })
-        .then(() => { clearTimeout(timeout); if (!controller.signal.aborted) setState("ready"); })
+        .then(() => { if (!controller.signal.aborted) { return bridge.sendToolResult(result.data); } })
+        .then(() => { clearTimeout(timeout); if (!controller.signal.aborted) { setState("ready"); } })
         .catch(fail);
     };
 
     void readAppHtml(payload.resourceUri, controller.signal)
       .then(async (html) => {
-        if (controller.signal.aborted) return;
-        if (readOnly && html.length > 4_000_000) throw new Error("看板资源过大。");
+        if (controller.signal.aborted) { return; }
+        if (readOnly && html.length > 4_000_000) { throw new Error("看板资源过大。"); }
         await bridge.connect(new PostMessageTransport(frameWindow, frameWindow));
-        if (!controller.signal.aborted) frame.srcdoc = sandboxDocument(html);
+        if (!controller.signal.aborted) { frame.srcdoc = sandboxDocument(html); }
       })
       .catch(fail);
 
@@ -214,14 +214,14 @@ async function readAppHtml(uri: string, signal: AbortSignal) {
   return withMcpAppsClient(signal, async (client) => {
     const { contents } = await client.readResource({ uri }, { signal });
     const resource = contents.find((entry) => entry.uri === uri && entry.mimeType === "text/html;profile=mcp-app");
-    if (!resource || !("text" in resource)) throw new Error("MCP app HTML was not returned.");
+    if (!resource || !("text" in resource)) { throw new Error("MCP app HTML was not returned."); }
     return resource.text;
   });
 }
 
 function sandboxDocument(html: string) {
   const head = html.match(/^\s*<!doctype html>\s*<html\b[^>]*>\s*<head\b[^>]*>/i)?.[0];
-  if (!head) throw new Error("Expected a bundled MCP Apps HTML document.");
+  if (!head) { throw new Error("Expected a bundled MCP Apps HTML document."); }
   const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
   return `${head}<meta http-equiv="Content-Security-Policy" content="${policy}">${html.slice(head.length)}`;
 }
