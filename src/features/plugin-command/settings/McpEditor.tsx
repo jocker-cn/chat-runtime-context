@@ -70,6 +70,7 @@ export function McpEditor({ value, update, system, onTesting }: {
       {tested && !error && <p role="status" className={styles.hint}>
         连接成功，发现 {tested.length} 个模型可见工具。{update && "勾选后才会加入服务。"}
       </p>}
+      {!update && !available.length && !tested && <p className={styles.hint}>点击「测试连接」查看此服务提供的工具。</p>}
       {update && !available.length && !tested && <p className={styles.hint}>测试连接后，在这里选择需要的工具。</p>}
       {available.length > 5 && <input type="search" aria-label="筛选服务工具" placeholder="搜索名称或说明"
         value={query} onChange={(e) => setQuery(e.target.value)}/>}

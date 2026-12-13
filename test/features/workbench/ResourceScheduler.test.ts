@@ -136,6 +136,33 @@ describe("per-workbench task scheduling", () => {
     store.dispose();
   });
 
+  it("checks access again before a parked job can send any input to a worker", async () => {
+    const { store, workers, tab, revoke } = setup();
+    const id = store.open(target("A"), { focus: false });
+    await advance();
+    revoke();
+    store.activate(id);
+    await advance();
+    expect(workers).toHaveLength(0);
+    expect(tab(id)?.error).toContain("无权访问");
+    store.dispose();
+  });
+
+  it("preserves the first preview's deadline when more previews arrive and bounds the queue", async () => {
+    const { store, workers, preview } = setup();
+    const results = [preview()];
+    await advance(28);
+    results.push(preview());
+    await advance(5);
+    expect(workers).toHaveLength(1);
+    for (let i = 2; i < 16; i++) results.push(preview());
+    await expect(preview()).rejects.toThrow("过多");
+    const finished = Promise.allSettled(results);
+    store.dispose();
+    expect((await finished).every((result) => result.status === "rejected")).toBe(true);
+    expect(workers[0]!.terminate).toHaveBeenCalledOnce();
+  });
+
   it("fails closed on unsupported workers or invalid environments and never falls back to native", async () => {
     const { store, tab } = setup({ createWorker: () => { throw new Error("blocked"); } });
     const a = store.open(target("A"));

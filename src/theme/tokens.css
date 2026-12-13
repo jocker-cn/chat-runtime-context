@@ -26,6 +26,9 @@
   --ui-primary: var(--color-neutral-950);
   --ui-on-primary: var(--color-white);
   --ui-focus: #3b6fc7;
+  --ui-think: #6436a8;
+  --ui-think-light: #a483e3;
+  --ui-think-dark: #321563;
   --ui-chart-1: #396ed4;
   --ui-chart-2: #138477;
   --ui-chart-3: #c26a26;

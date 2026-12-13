@@ -29,31 +29,31 @@ export function createBackendEventReporter(store: ResponseTraceStore) {
     // The SDK may repeat the same native backend error through its error callback.
     if (type === "error") { if (hasError) return; hasError = true; }
     const id = message?.message?.id ?? "unknown";
-    const frame: Frame = { receivedAt, payload: structuredClone(payload) };
+    const frame: Frame = { receivedAt, payload };
     const add = (eventType = type, content: unknown = message?.message ?? payload): ResponseTraceEntry =>
-      ({ id: String(++sequence), type: eventType, name: eventType, content, startedAt: receivedAt, details: [frame] });
+      ({ id: String(++sequence), type: eventType, name: eventType, content, startedAt: receivedAt });
     const streamType = ["thinking_started", "thinking_delta", "thinking_completed"].includes(type) ? "thinking"
       : ["streaming_started", "streaming", "streaming_completed"].includes(type) ? "streaming" : undefined;
     let entry: ResponseTraceEntry;
     if (streamType) {
       const key = `${streamType}:${id}`;
-      const previous = streams.get(key);
-      entry = previous ?? add(streamType, "");
-      if (previous) (entry.details as Frame[]).push(frame);
+      entry = streams.get(key) ?? add(streamType, "");
       streams.set(key, entry);
       if (type === "thinking_delta" || type === "streaming") entry.content = String(entry.content) + (message?.message?.content ?? "");
       if (type.endsWith("_completed")) {
         entry.endedAt = receivedAt;
         streams.delete(key);
       }
-    } else if (type === "function_call") {
+      store.report(responseId, { ...entry, appendDetail: frame });
+      return;
+    }
+    if (type === "function_call") {
       entry = add();
       calls.set(id, entry);
     } else if (type === "tool_result") {
       const call = calls.get(id);
       if (call) {
-        call.endedAt = receivedAt;
-        store.report(responseId, call);
+        store.report(responseId, { id: call.id, type: call.type, endedAt: receivedAt });
         calls.delete(id);
       }
       entry = add(type, message?.message?.content ?? message);
@@ -62,6 +62,6 @@ export function createBackendEventReporter(store: ResponseTraceStore) {
       entry = add(type, message?.error ?? message?.message ?? payload);
       if (["run_started", "completed", "error"].includes(type)) entry.endedAt = receivedAt;
     }
-    store.report(responseId, entry);
+    store.report(responseId, { ...entry, details: [frame] });
   };
 }

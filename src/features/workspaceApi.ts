@@ -1,12 +1,16 @@
 /** Shared HTTP boundary for the workspace directory and chat transcripts. */
 export async function workspaceRequest<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
   const payload = body === undefined ? undefined : JSON.stringify(body);
+  const history = path.endsWith("/messages");
+  // For large transcripts hand fetch an encoded body instead of another large JS string.
+  const dataBody = history && payload && payload.length >= 65536
+    ? new Blob([payload], { type: "application/json" }) : payload;
   let response: Response;
   try {
     response = await fetch(`${import.meta.env.VITE_APP_BASE_API || "/api"}/workspace${path}`, {
-      method, body: payload, signal, cache: "no-store", redirect: "error",
+      method, body: dataBody, signal, cache: "no-store", redirect: "error",
       headers: payload ? { "Content-Type": "application/json" } : undefined,
-      keepalive: path.endsWith("/messages") && !!payload && new TextEncoder().encode(payload).length < 60000,
+      keepalive: history && !!payload && payload.length < 60000 && new TextEncoder().encode(payload).length < 60000,
     });
   } catch (error) {
     if (signal?.aborted) throw error;

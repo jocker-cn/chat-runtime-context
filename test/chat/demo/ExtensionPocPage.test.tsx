@@ -11,7 +11,8 @@ import * as workspaceApi from "../../../src/features/workspaceApi";
 import { mockCatalog } from "../../features/plugin-command/workspaceFixture";
 import { StrictMode } from "react";
 import * as pocRuntime from "../../../src/chat/demo/extension-poc/extensionPocRuntime";
-import { WorkbenchStore } from "../../../src/features/workbench";
+import { WorkbenchStore, type WorkerRequest } from "../../../src/features/workbench";
+import { processChart, type ChartTask } from "../../../src/features/message-chart/chartTask";
 import { chatData } from "../../../src/chat/demo/extension-poc/chatHistory";
 import { createMockChatData as createMemoryChatSessionRepository } from "./chatHistoryFixture";
 import * as config from "../../../src/features/plugin-command/settings/pluginWorkspace";
@@ -530,6 +531,62 @@ describe("ExtensionPocPage", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("collapses to named icons without disposing the active chat, losing the draft or refetching history", async () => {
+    const create = vi.spyOn(pocRuntime, "createExtensionPocRuntime");
+    await renderPage();
+    const sidebar = within(screen.getByRole("complementary", { name: "工作台导航" }));
+    const button = (name: string) => sidebar.getByRole("button", { name });
+    const history = sidebar.getByRole("region", { name: "聊天历史" });
+    const toggle = button("收起侧边栏");
+    expect(toggle.getAttribute("aria-controls")).toBe(history.id);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const count = create.mock.calls.length;
+    const editor = screen.getByRole("textbox", { name: /消息输入框/ });
+    fireEvent.input(editor, { target: { textContent: "保留草稿" } });
+    fireEvent.click(toggle);
+    expect(button("展开侧边栏")).toBe(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(sidebar.queryByRole("region", { name: "聊天历史" })).toBeNull();
+    expect(sidebar.queryByRole("button", { name: "发布风险讨论" })).toBeNull();
+    for (const name of ["新建对话", "插件管理", "图表示例"]) {
+      expect(button(name).textContent).toBe("");
+      expect(button(name).title).toBe(name);
+      expect(button(name).querySelector("svg")).toBeTruthy();
+    }
+    fireEvent.click(button("插件管理"));
+    expect(button("插件管理").getAttribute("aria-current")).toBe("page");
+    fireEvent.click(button("展开侧边栏"));
+    expect(sidebar.getByRole("region", { name: "聊天历史" })).toBe(history);
+    fireEvent.click(button("发布风险讨论"));
+    expect(screen.getByRole("textbox", { name: /消息输入框/ })).toBe(editor);
+    expect(editor.textContent).toBe("保留草稿");
+    expect(create).toHaveBeenCalledTimes(count);
+    expect(chatData.listSessions).toHaveBeenCalledOnce();
+    expect(chatData.getHistory).toHaveBeenCalledOnce();
+  });
+
+  it("starts narrow with usable icons and keeps the open Workbench tab and selection across toggles", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({matches: query === "(max-width: 700px)"}));
+    await renderPage();
+    const sidebar = within(screen.getByRole("complementary", { name: "工作台导航" }));
+    const click = (name: string) => fireEvent.click(sidebar.getByRole("button", { name }));
+    expect(sidebar.getByRole("button", { name: "展开侧边栏" })).toBeTruthy();
+    click("图表示例");
+    fireEvent.click(await screen.findByRole("button", { name: "在工作台打开图表：月度渠道订单量" }));
+    const row = await screen.findByRole("button", { name: "11月" });
+    fireEvent.click(row);
+    const tab = screen.getByRole("tab", { name: "月度渠道订单量" });
+    click("展开侧边栏");
+    click("收起侧边栏");
+    expect(screen.getByRole("tab", { name: "月度渠道订单量" })).toBe(tab);
+    expect(row.getAttribute("aria-pressed")).toBe("true");
+    click("新建对话");
+    await screen.findByRole("heading", { name: "新对话" });
+    expect(chatData.createSession).toHaveBeenCalledOnce();
+    click("展开侧边栏");
+    expect(await sidebar.findByRole("button", { name: "新对话" })).toBeTruthy();
+  });
+
   it("keeps navigation fixed while feature pages replace the right-hand chat view", async () => {
     await renderPage();
     const navigation = screen.getByRole("complementary", { name: "工作台导航" });
@@ -571,6 +628,7 @@ describe("ExtensionPocPage", () => {
     expect(createRuntime.mock.calls.at(-1)?.[0]?.history).toEqual([]);
     const newSessionId = createRuntime.mock.calls.at(-1)?.[0]?.threadId;
     expect(newSessionId).not.toBe("extension-poc");
+    await screen.findByRole("textbox", {name: /消息输入框/});
     expect(createRuntime.mock.results.at(-1)?.value.runtime.getSnapshot().turnIds).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
     fireEvent.click(screen.getByRole("option", { name: /^投研分析师/ }));
@@ -632,7 +690,7 @@ describe("ExtensionPocPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Skill 资源库" }));
     fireEvent.click(screen.getByRole("button", { name: "发布风险检查" }));
     await screen.findByRole("heading", { name: "风险清单" });
-    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    fireEvent.click(screen.getByRole("button", { name: "关闭标签：发布风险检查" }));
     fireEvent.click(screen.getByRole("button", { name: "新建 Skill" }));
     fireEvent.change(screen.getByLabelText("Skill 名称"), { target: { value: "未保存的名称" } });
     fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
@@ -675,6 +733,160 @@ describe("ExtensionPocPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "重试加载" }));
     await screen.findByRole("heading", { name: "发布风险讨论" });
     expect(create.mock.calls.filter(([options]) => options?.history !== undefined)).toHaveLength(1);
+  });
+});
+
+describe("empty chat and local controls", () => {
+  const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+  const editor = () => screen.findByRole("textbox", { name: /消息输入框/ });
+  const send = () => screen.getByRole("button", { name: "发送 ↑" }) as HTMLButtonElement;
+
+  it("renders the composer despite unavailable APIs, retries the directory and keeps an unsent draft", async () => {
+    vi.mocked(chatData.listSessions).mockRejectedValueOnce(new Error("工作区请求失败，请稍后重试。"));
+    vi.mocked(workspaceApi.workspaceRequest).mockRejectedValueOnce(new Error("插件目录不可用"));
+    vi.mocked(chatData.createSession).mockRejectedValueOnce(new Error("无法创建对话"));
+    render(<ExtensionPocLayout/>);
+    const input = await editor();
+    expect(screen.getByRole("heading", { name: "新对话" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("暂无对话")).toBeTruthy();
+    expect(chatData.getHistory).not.toHaveBeenCalled();
+    expect(chatData.createSession).not.toHaveBeenCalled();
+    fireEvent.input(input, { target: { textContent: "保留输入" } });
+    await waitFor(() => expect(send().disabled).toBe(false));
+    fireEvent.click(send());
+    await screen.findByText("无法创建对话");
+    expect(input.textContent).toBe("保留输入");
+    expect(chatData.saveHistory).not.toHaveBeenCalled();
+    click("刷新聊天历史");
+    await screen.findByRole("button", { name: "发布风险讨论" });
+    expect(input.textContent).toBe("保留输入");
+    expect(FakeSse.requests).toHaveLength(0);
+  });
+
+  it("opens the chart sample independently of history, writes its exact selection to a local draft and keeps both workbenches", async () => {
+    vi.mocked(chatData.listSessions).mockResolvedValue([]);
+    const network = vi.fn();
+    vi.stubGlobal("fetch", network);
+    render(<ExtensionPocLayout/>);
+    await editor();
+    click("图表示例");
+    const input = await editor();
+    const history = within(screen.getByRole("region", { name: "聊天历史" }));
+    expect(history.queryByRole("button", { name: "图表示例" })).toBeNull();
+    expect(history.getByText("暂无对话")).toBeTruthy();
+    click("在工作台打开图表：月度渠道订单量");
+    fireEvent.click(await screen.findByRole("button", { name: "11月" }));
+    click("加入输入框");
+    await waitFor(() => expect(input.textContent).toContain("11月（线上 928单，门店 602单）"));
+    expect(send().disabled).toBe(true);
+    fireEvent.keyDown(input, { key: "Enter" });
+    click("插件管理");
+    click("Skill 资源库");
+    click("发布风险检查");
+    await screen.findByRole("heading", { name: "风险清单" });
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    click("图表示例");
+    expect(screen.getByRole("tab", { name: "月度渠道订单量" })).toBeTruthy();
+    expect((await editor()).textContent).toContain("11月");
+    click("插件管理");
+    expect(screen.getByRole("tab", { name: "发布风险检查" })).toBeTruthy();
+    expect(network).not.toHaveBeenCalled();
+    for (const method of [chatData.getHistory, chatData.getSession, chatData.createSession,
+      chatData.renameSession, chatData.saveHistory]) expect(method).not.toHaveBeenCalled();
+  });
+
+  it("keeps preview tools and mode local, then sends the first prompt once per agent with a real session ID", async () => {
+    vi.mocked(chatData.listSessions).mockResolvedValueOnce([]);
+    vi.stubGlobal("fetch", FakeSse.fetch((stream) => { stream.message({ event: "completed" }); stream.end(); }));
+    render(<ExtensionPocLayout/>);
+    const input = await editor();
+    fireEvent.input(input, {target: {textContent: "第一条问题"}});
+    await waitFor(() => expect(send().disabled).toBe(false));
+    click("模型与工具：DeepSeek Fast");
+    const slider = screen.getByRole("slider", { name: "思考模式" });
+    const tools = within(screen.getByRole("group", { name: "工具" }));
+    expect(tools.getAllByRole("switch")).toHaveLength(3);
+    fireEvent.click(tools.getByRole("switch", { name: "联网搜索" }));
+    fireEvent.change(slider, { target: { value: "1" } });
+    expect(slider.getAttribute("aria-valuetext")).toBe("DeepThink");
+    fireEvent.keyDown(slider, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "模型与工具" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "模型与工具：DeepSeek DeepThink" }));
+    click("模型与工具：DeepSeek DeepThink");
+    expect(screen.getByRole("switch", { name: "联网搜索" }).getAttribute("aria-checked")).toBe("false");
+    click("Fast");
+    click("DeepThink");
+    fireEvent.pointerDown(input);
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(chatData.createSession).not.toHaveBeenCalled();
+    expect(FakeSse.requests).toHaveLength(0);
+    fireEvent.click(send());
+    await screen.findByRole("heading", { name: "第一条问题" });
+    expect(chatData.createSession).toHaveBeenCalledOnce();
+    const { id } = await vi.mocked(chatData.createSession).mock.results[0]!.value;
+    expect(chatData.getHistory).toHaveBeenCalledTimes(1);
+    expect(chatData.getHistory).toHaveBeenCalledWith(id);
+    expect(chatData.renameSession).toHaveBeenCalledWith(id, "第一条问题");
+    await waitFor(() => expect(FakeSse.requests).toHaveLength(2));
+    for (const { input: request } of FakeSse.requests) {
+      expect(request.threadId.startsWith(id + ":")).toBe(true);
+      expect(request.message).toBe("第一条问题");
+      expect(JSON.stringify(request)).not.toMatch(/DeepSeek|DeepThink|联网搜索|数据分析|文件检索|empty-draft/);
+    }
+    await waitFor(() => expect(chatData.saveHistory).toHaveBeenCalledWith(id, expect.any(Array)));
+  });
+
+  it.each([true, false])("keeps the selected page when a sidebar create settles late (success %s)", async (success) => {
+    let finish!: () => void;
+    vi.mocked(chatData.createSession).mockReturnValueOnce(new Promise((resolve, reject) => {
+      finish = () => success ? resolve({ id: "late", title: "新对话" }) : reject(new Error("offline"));
+    }));
+    await renderPage();
+    click("新建对话");
+    click("插件管理");
+    await act(async () => finish());
+    expect(screen.getByRole("region", { name: "插件管理页面" })).toBeTruthy();
+    expect(chatData.getHistory).not.toHaveBeenCalledWith("late");
+  });
+
+  it("allows drafting while the first session loads without creating a second one", async () => {
+    vi.mocked(chatData.listSessions).mockResolvedValueOnce([]);
+    let finish!: (messages: []) => void;
+    vi.mocked(chatData.getHistory).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    vi.stubGlobal("fetch", FakeSse.fetch((stream) => { stream.message({ event: "completed" }); stream.end(); }));
+    render(<ExtensionPocLayout/>);
+    const input = await editor();
+    fireEvent.input(input, { target: { textContent: "提交的问题" } });
+    await waitFor(() => expect(send().disabled).toBe(false));
+    fireEvent.click(send());
+    await waitFor(() => expect(chatData.getHistory).toHaveBeenCalledOnce());
+    fireEvent.input(input, { target: { textContent: "下一条草稿" } });
+    await waitFor(() => expect(send().disabled).toBe(true));
+    fireEvent.keyDown(input, { key: "Enter" });
+    await act(async () => finish([]));
+    await waitFor(() => expect(send().disabled).toBe(false));
+    expect(input.textContent).toBe("下一条草稿");
+    expect(chatData.createSession).toHaveBeenCalledOnce();
+    expect(chatData.getHistory).toHaveBeenCalledOnce();
+    await waitFor(() => expect(FakeSse.requests.map((stream) => stream.input.message)).toEqual(["提交的问题", "提交的问题"]));
+  });
+
+  it("ignores a late create after switching to the sample", async () => {
+    vi.mocked(chatData.listSessions).mockResolvedValue([]);
+    let finish!: (session: {id: string; title: string}) => void;
+    vi.mocked(chatData.createSession).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    render(<ExtensionPocLayout/>);
+    fireEvent.input(await editor(), { target: { textContent: "旧会话" } });
+    await waitFor(() => expect(send().disabled).toBe(false));
+    fireEvent.click(send());
+    await waitFor(() => expect(chatData.createSession).toHaveBeenCalledOnce());
+    click("图表示例");
+    await act(async () => finish({id: "late", title: "新对话"}));
+    expect(screen.getByRole("heading", { name: "图表示例" })).toBeTruthy();
+    expect(chatData.getHistory).not.toHaveBeenCalled();
+    expect(FakeSse.requests).toHaveLength(0);
   });
 });
 
@@ -722,6 +934,45 @@ describe("workbench integration", () => {
     click("定位原消息");
     await waitFor(() => expect(source.scrollIntoView).toHaveBeenCalledOnce());
     expect(screen.getByRole("textbox", { name: /消息输入/ })).toBe(editor);
+    expect(FakeSse.requests).toHaveLength(0);
+  });
+
+  it("opens only sampled data inline, then selects and inserts an exact unsampled row without a model call", async () => {
+    vi.stubGlobal("fetch", FakeSse.fetch());
+    const modes: string[] = [];
+    vi.stubGlobal("Worker", class {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      terminate() { this.onmessage = null; }
+      async postMessage({ id, mode, input }: WorkerRequest<ChartTask>) {
+        modes.push(mode);
+        const { output } = await processChart(input, false);
+        this.onmessage?.({ data: { id, ok: true, output } } as MessageEvent);
+      }
+    });
+    const messages = await chatData.getHistory("extension-poc");
+    const labels = Array.from({ length: 4000 }, (_, i) => `T${i + 1}`);
+    messages[3]!.content = "```chart\n" + JSON.stringify({
+      title: "指标趋势", labels, series: [{ name: "读数", data: labels.map((_, i) => i * 2) }],
+    }) + "\n```";
+    vi.spyOn(chatData, "getHistory").mockResolvedValue(messages);
+    render(<StrictMode><ExtensionPocPage sessionId="extension-poc"/></StrictMode>);
+    const editor = await screen.findByRole("textbox", { name: /消息输入/ });
+    const slider = await screen.findByRole("slider");
+    expect(Number(slider.getAttribute("aria-valuemax"))).toBeLessThanOrEqual(120);
+    expect(modes).toEqual(["worker"]);
+    fireEvent.keyDown(slider, { key: "End" });
+    click("在工作台打开图表：指标趋势");
+    const table = await panel().findByRole("table", { name: "指标趋势数据明细" });
+    expect((await panel().findByRole("button", { name: "T4000" })).getAttribute("aria-pressed")).toBe("true");
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(40);
+    expect(panel().getByText(/当前显示采样图/)).toBeTruthy();
+    const page = panel().getByRole("spinbutton", { name: "明细页码" });
+    fireEvent.change(page, { target: { value: "32" } });
+    fireEvent.blur(page);
+    fireEvent.click(panel().getByRole("button", { name: "T1250" }));
+    click("加入输入框");
+    expect(editor.textContent).toContain("指标趋势 · T1250（读数 2498）");
+    expect(modes).toEqual(["worker", "worker-canvas"]);
     expect(FakeSse.requests).toHaveLength(0);
   });
 

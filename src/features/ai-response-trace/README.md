@@ -26,6 +26,7 @@ type ResponseTraceReport = {
   startedAt?: number;
   endedAt?: number;
   details?: unknown;
+  appendDetail?: unknown;
 };
 ```
 
@@ -45,6 +46,8 @@ traces.report("response-123", {
 traces.report("response-123", { type: "your-completed-event", name: "完成" });
 traces.report("response-123", { type: "your-error-event", name: "错误", content: errorPayload });
 ```
+
+流式事件可用同一个 `id` 和 `appendDetail` 逐帧追加原始数据。记录器只复制本次传入的帧，后续快照复用已冻结的历史帧，读取 `details` 时按该快照的顺序生成只读数组。传入 `details` 可整体替换明细。
 
 每次上报生成独立、冻结的只读快照，不修改调用方对象和已返回的旧快照。显示组件不能编辑、取消、重试或执行事件。
 

@@ -27,6 +27,8 @@ export interface ResourceView {
   title: string;
   icon?: WorkbenchIcon;
   view: string;
+  /** Native providers can resolve read-only data for this tab, without a separate cache. */
+  output?: unknown;
 }
 
 /** Registered by trusted host code. Messages and URLs may never pick a worker or its runtime. */
@@ -71,7 +73,7 @@ export interface ResourceProvider {
 
 export interface WorkbenchViewProps {
   target: WorkbenchTarget;
-  /** Scoped to this tab generation. Only the resource adapter interprets a worker result. */
+  /** Scoped to this tab generation. The adapter interprets the native or worker result. */
   output?: unknown;
   active: boolean;
   signal: AbortSignal;

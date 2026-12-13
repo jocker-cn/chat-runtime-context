@@ -4,8 +4,8 @@ import {
   type WorkbenchTarget, type WorkbenchViewProps,
 } from "../../../../features/workbench";
 import {
-  ChartBlock, ChartDetail, chartDetailTask, createChartWorker, describePoint, tableChart,
-  type ChartData, type ChartColumns, type ChartSample,
+  ChartBlock, ChartDetail, chartDetailTask, createChartWorker, describePoint, readChartColumns, tableChart,
+  type ChartData, type ChartSample,
 } from "../../../../features/message-chart";
 import { stockCommands, type ComposerApi } from "../../../../features/plugin-command";
 import { stockChoices } from "../../../../features/stocks";
@@ -42,6 +42,7 @@ function ChartPage({ data, sample, output, reply, target, selection, setSelectio
   sample?: ChartSample;
   reply?: () => WorkbenchTarget;
 }) {
+  const full = useMemo(() => readChartColumns(output, sample), [output, sample]);
   const locate = useEffectEvent((index: number) => setSelection(point(index)));
   const last = useRef<WorkbenchTarget>(undefined);
   useEffect(() => {
@@ -50,7 +51,7 @@ function ChartPage({ data, sample, output, reply, target, selection, setSelectio
     const index = target.at?.point;
     if (typeof index === "number" && Number.isInteger(index) && index >= 0 && index < (sample?.count ?? data.labels.length)) locate(index);
   }, [target, data, active, sample]);
-  return <ChartDetail chart={data} sample={sample} full={output as ChartColumns | undefined}
+  return <ChartDetail chart={data} sample={sample} full={full}
     selected={selection ? Number(selection.ids[0]) : undefined}
     onSelect={(index) => setSelection(index === undefined ? null : point(index))}
     onRead={reply && (() => requestOpen(reply()))}/>;
@@ -127,11 +128,13 @@ function createChatWorkbench(controller: ExtensionPocRuntimeController, dock: Re
 
   const prepare = (code: string, signal: AbortSignal) => store.preparePreview("chart", { code }, signal);
 
-  function renderBlock(source: ReplySource, block: MarkdownBlock, navigate: (target: WorkbenchTarget) => void) {
+  function renderBlock(readSource: () => ReplySource, block: MarkdownBlock,
+    navigate: (target: WorkbenchTarget, source: ReplySource) => void) {
     const view = (chart: ChartData, index?: number, sample?: ChartSample) => {
+      const source = readSource();
       const large = sample && block.kind === "code" ? { code: block.text, sample } : undefined;
       const target = capture({ type: "chart", source, chart, large }, large?.code ?? JSON.stringify(chart), block.offset);
-      navigate(index === undefined ? target : { ...target, at: { point: index } });
+      navigate(index === undefined ? target : { ...target, at: { point: index } }, source);
     };
     if (block.kind === "code") {
       if (block.language.toLowerCase() === "chart") return <ChartBlock code={block.text} prepare={prepare} onOpen={view}/>;
@@ -147,14 +150,13 @@ function createChatWorkbench(controller: ExtensionPocRuntimeController, dock: Re
     if (record.type !== "reply") throw new Error("回复不可用。");
     return <article className={styles.reader}>
       <MarkdownMessage content={record.source.content} onOpenLink={(id) => requestOpen({ type: "web", id })}
-        renderBlock={(block) => renderBlock(record.source, block, requestOpen)}/>
+        renderBlock={(block) => renderBlock(() => record.source, block, requestOpen)}/>
     </article>;
   });
   store.registerView("chart", (props) => {
     const record = get(props.target);
     if (record.type !== "chart") throw new Error("图表不可用。");
     const { source } = record;
-    if (record.large && !props.output) throw new Error("图表明细不可用。");
     return <ChartPage {...props} data={record.chart} sample={record.large?.sample} reply={source && (() => fullReply(source))}/>;
   });
   store.registerSandboxView("dashboard", ({ target, fail }) => {
@@ -253,7 +255,7 @@ function createChatWorkbench(controller: ExtensionPocRuntimeController, dock: Re
       } else if (target.type === "chart" && selection.kind === "point" && selection.ids.length === 1) {
         const record = get(target);
         if (record.type !== "chart") throw new Error("请选择有效的数据点。");
-        api.insertText(describePoint(record.chart, Number(selection.ids[0]), output as ChartColumns | undefined));
+        api.insertText(describePoint(record.chart, Number(selection.ids[0]), readChartColumns(output, record.large?.sample)));
       } else throw new Error("请选择有效的内容。");
       dock.current?.revealChat();
       const currentDock = dock.current;
@@ -263,7 +265,8 @@ function createChatWorkbench(controller: ExtensionPocRuntimeController, dock: Re
 
   const messages: MessageWorkbench = {
     openReply: (source) => open(replyEntry(source).target, source),
-    renderBlock: (source, block) => renderBlock(source, block, (target) => open(target, source)),
+    restoreChart: controller.restoreChart,
+    renderBlock: (readSource, block) => renderBlock(readSource, block, open),
     openDashboard(source, payload) {
       if (payload.resourceUri !== "ui://analytics-dashboard/index.html") return;
       open(capture({ type: "dashboard", source, payload }, JSON.stringify(payload)), source);

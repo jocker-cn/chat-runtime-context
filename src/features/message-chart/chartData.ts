@@ -18,37 +18,38 @@ const schema = z.strictObject({
 
 export type ChartData = z.output<typeof schema>;
 
-function parse(code: string, limit: number, deferLarge = false) {
-  try {
-    const value = JSON.parse(code);
-    if (deferLarge && Array.isArray(value?.labels) && value.labels.length > INLINE_ROWS) return "worker" as const;
-    // Reject oversized dimensions before producing per-cell validation errors.
-    if (!Array.isArray(value?.labels) || !value.labels.length || value.labels.length > limit ||
-        !Array.isArray(value.series) || !value.series.length || value.series.length > 6 ||
-        !value.series.every((item: { data?: unknown }) => Array.isArray(item?.data) && item.data.length === value.labels.length)) return;
-    return schema.safeParse(value).data;
-  } catch {
-    return;
-  }
+function decode(code: string): unknown {
+  try { return JSON.parse(code); } catch { return; }
+}
+
+function validate(value: unknown, limit: number): ChartData | undefined {
+  const data = value as Partial<ChartData> | undefined;
+  const labels = data?.labels;
+  // Stop before zod builds an error for each invalid cell of a large dataset.
+  if (!Array.isArray(labels) || !labels.length || labels.length > limit ||
+      !Array.isArray(data?.series) || !data.series.length || data.series.length > 6 ||
+      !data.series.every((item) => Array.isArray(item?.data) && item.data.length === labels.length)) return;
+  if (labels.length > INLINE_ROWS && (labels.some((name) => typeof name !== "string" || !name.trim() || name.trim().length > 80)
+    || data.series.some((item) => item.data.some((n) => !Number.isFinite(n) || Math.abs(n) > 1e15)))) return;
+  return schema.safeParse(value).data;
 }
 
 export function parseChart(code: string) {
-  if (code.length > 65536) return;
-  const data = parse(code, INLINE_ROWS);
-  return data === "worker" ? undefined : data;
+  if (code.length <= 65536) return validate(decode(code), INLINE_ROWS);
 }
 
 /** Worker entry only. The host accepts only a bounded sample and transferable columns. */
 export function parseDataset(code: string) {
-  if (code.length > MAX_CHART_TEXT) return;
-  const data = parse(code, MAX_ROWS);
-  return data === "worker" ? undefined : data;
+  if (code.length <= MAX_CHART_TEXT) return validate(decode(code), MAX_ROWS);
 }
 
 export function inspectChart(code: string) {
   if (code.length > MAX_CHART_TEXT) return;
   if (code.length > 8192) return "worker" as const;
-  return parse(code, INLINE_ROWS, true);
+  const value = decode(code);
+  const labels = (value as Partial<ChartData> | undefined)?.labels;
+  if (Array.isArray(labels) && labels.length > INLINE_ROWS) return "worker" as const;
+  return validate(value, INLINE_ROWS);
 }
 
 /** A GFM table can opt into the same detail page. Never guess at units or incomplete values. */
@@ -86,13 +87,44 @@ export interface ChartColumns {
   images?: Record<ChartData["type"], Blob>;
 }
 
+export function readChartSample(value: unknown): ChartSample {
+  const { count, indices, chart } = (value ?? {}) as Partial<ChartSample>;
+  const data = validate(chart, INLINE_ROWS);
+  if (!data || !count || !Number.isInteger(count) || count < data.labels.length || count > MAX_ROWS ||
+      !Array.isArray(indices) || indices.length !== data.labels.length || indices[0] !== 0 ||
+      indices.at(-1) !== count - 1 || indices.some((n, i) => !Number.isInteger(n) || (i > 0 && n <= indices[i - 1]!))) {
+    throw new Error("图表预览结果无效。");
+  }
+  return { chart: data, count, indices };
+}
+
+// Check the envelope once without scanning all rows on the main thread.
+export function readChartColumns(value: unknown, sample?: ChartSample): ChartColumns | undefined {
+  if (!sample) return;
+  const { offsets, labels, columns, images } = (value ?? {}) as Partial<ChartColumns>;
+  if (!(offsets instanceof Uint32Array) || offsets.length !== sample.count + 1 || offsets[0] !== 0 ||
+      !(labels instanceof Uint16Array) || labels.length !== offsets[sample.count] || labels.length > sample.count * 80 ||
+      !Array.isArray(columns) || columns.length !== sample.chart.series.length ||
+      !columns.every((col) => col instanceof Float64Array && col.length === sample.count) ||
+      (images && (!(images.line instanceof Blob) || !(images.bar instanceof Blob)))) {
+    throw new Error("图表明细结果无效。");
+  }
+  return { offsets, labels, columns, images };
+}
+
 export function chartPoint(chart: ChartData, index: number, full?: ChartColumns) {
   if (!Number.isInteger(index) || index < 0 || index >= (full ? full.offsets.length - 1 : chart.labels.length)) {
     throw new Error("该数据点不可用。");
   }
-  const label = full ? String.fromCharCode(...full.labels.subarray(full.offsets[index], full.offsets[index + 1]))
-    : chart.labels[index]!;
-  return { label, values: chart.series.map((item, j) => (full ? full.columns[j]! : item.data)[index]!) };
+  let label = chart.labels[index]!;
+  if (full) {
+    const start = full.offsets[index]!, end = full.offsets[index + 1]!;
+    if (end <= start || end > full.labels.length || end - start > 80) throw new Error("数据点名称无效。");
+    label = String.fromCharCode(...full.labels.subarray(start, end));
+  }
+  const values = chart.series.map((item, j) => (full ? full.columns[j]! : item.data)[index]!);
+  if (!values.every(Number.isFinite)) throw new Error("数据点数值无效。");
+  return { label, values };
 }
 
 export function describePoint(chart: ChartData, index: number, full?: ChartColumns) {

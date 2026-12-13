@@ -16,13 +16,14 @@ export function addResource(draft: PluginManifest, option: ResourceOption): Plug
   return { ...draft, resources: { ...draft.resources, [id]: option.resource }, commands: [...draft.commands, commandFor(id, option)] };
 }
 
-export function ResourceEditor({ draft, options, editable, update, createMcp }: {
+export function ResourceEditor({ draft, options, update, createMcp, preview }: {
   draft: PluginManifest;
   options: ResourceOption[];
-  editable: boolean;
-  update(value: PluginManifest): void;
-  createMcp(): void;
+  update?(value: PluginManifest): void;
+  createMcp?(): void;
+  preview?(resource: Resource): (() => void) | undefined;
 }) {
+  const editable = !!update;
   const [category, setCategory] = useState<typeof groups[number]>("Skill");
   const [query, setQuery] = useState("");
   const available = options.filter((option) => group(option.resource) === category
@@ -31,7 +32,7 @@ export function ResourceEditor({ draft, options, editable, update, createMcp }: 
   function remove(id: string) {
     const next = { ...resources };
     delete next[id];
-    update({ ...draft, resources: next, commands: commands.filter((item) => item.resource !== id) });
+    update?.({ ...draft, resources: next, commands: commands.filter((item) => item.resource !== id) });
   }
   return (
     <section className={styles.resourceSection} aria-label="资源与命令">
@@ -68,10 +69,12 @@ export function ResourceEditor({ draft, options, editable, update, createMcp }: 
         const current = options.find(({ resource: item }) => item.type === source.type && item.target === source.target);
         const option = current && same(current.resource, source) ? current : current && ["skill", "mcp"].includes(source.type)
           ? { resource: source, name: current.name.replace(/v\d+$/, `v${source.revision}`) } : undefined;
+        const open = preview?.(source);
         return (
           <article className={styles.resource} key={id}>
             <header>
               <strong>{option?.name ?? `${source.target} · ${source.type}`}</strong>
+              {open && <button type="button" onClick={open} aria-label={`查看详情 ${option?.name ?? source.target}`}>查看详情</button>}
               {editable && <>
                 {current && current !== option && <button type="button" onClick={() => update({
                   ...draft, resources: { ...resources, [id]: current.resource },

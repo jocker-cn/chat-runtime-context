@@ -41,6 +41,8 @@ export interface ExtensionPocRuntimeController {
   scheduler: QueueScheduler<ChatSubmission>;
   responseTraces: ResponseTraceStore;
   readText(message: DemoMessage): string;
+  restoreChart(body: string): string;
+  historyKey(): string;
   readHistory(): DemoMessage[];
   resolveResponseTrace(message: ResponseTraceMessageRef): string | undefined;
   /** Changes sources for subsequent dispatches, without cancelling an active run. */
@@ -124,6 +126,9 @@ export function createExtensionPocRuntime({
     scheduler,
     responseTraces,
     readText: transcript.readText,
+    restoreChart: transcript.restoreChart,
+    // Compare short session references first. Expand chart contents only for a real write.
+    historyKey: () => JSON.stringify(readChatHistory(runtime)),
     readHistory: () => readChatHistory(runtime).map(transcript.restore),
     resolveResponseTrace: traceObserver.resolveMessage,
     setSecondaryAgentEnabled: (enabled) => { secondaryAgentEnabled = enabled; },

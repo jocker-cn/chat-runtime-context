@@ -26,7 +26,8 @@ export interface ReplySource { branchId: string; messageId: string; content: str
 
 export interface MessageWorkbench {
   openReply(source: ReplySource): void;
-  renderBlock(source: ReplySource, block: MarkdownBlock): ReactNode;
+  restoreChart?(body: string): string;
+  renderBlock(readSource: () => ReplySource, block: MarkdownBlock): ReactNode;
   openDashboard(source: Omit<ReplySource, "content">, payload: McpAppPayload): void;
 }
 
@@ -47,6 +48,7 @@ export interface DemoChatExtensions extends ChatExtensionStore {
   renderUserContent?(message: DemoMessage): ReactNode;
   editCommandDraft?(message: DemoMessage): void;
   allowMessageEditing?: boolean;
+  showApiRequest?: boolean;
   responseTraces?: ResponseTraceStore;
   resolveResponseTrace?: (message: { sourceId?: string; messageId: string }) => string | undefined;
 }
@@ -153,7 +155,9 @@ function UserMessageCard({
 function AiErrorMessageCard({ message, context }: FrameCardProps<DemoMessage>) {
   const contentId = useId();
   const { responseTraces, resolveResponseTrace } = useChatExtensions<DemoChatExtensions>();
-  const trace = useResponseTrace(responseTraces, resolveResponseTrace?.({ sourceId: context.sourceId, messageId: message.id }));
+  const finished = ["completed", "cancelled", "error"].includes(context.branchStatus ?? "");
+  const trace = useResponseTrace(responseTraces, finished
+    ? resolveResponseTrace?.({ sourceId: context.sourceId, messageId: message.id }) : undefined);
   const [traceOpen, setTraceOpen] = useState(false);
   if (!isDemoAiErrorMessage(message)) {
     return null;
@@ -173,7 +177,7 @@ function AiErrorMessageCard({ message, context }: FrameCardProps<DemoMessage>) {
       {typeof message.content.thinkingText === "string" && message.content.thinkingText && (
         <details><summary>失败前的思考内容</summary><div>{message.content.thinkingText}</div></details>
       )}
-      {responseTraces && <div className="message-card-actions"><button type="button" disabled={!trace || !["completed", "cancelled", "error"].includes(context.branchStatus ?? "")}
+      {responseTraces && <div className="message-card-actions"><button type="button" disabled={!trace}
         onClick={() => setTraceOpen(true)}>查看响应过程</button></div>}
       <ResponseTraceDialog open={traceOpen} trace={trace} onClose={() => setTraceOpen(false)} />
     </article>
@@ -185,8 +189,10 @@ function AssistantMessageCard({
   context,
 }: FrameCardProps<DemoMessage>) {
   const selectBranch = useSelectBranch();
-  const { chatFromHere, allowMessageEditing, workbench, readMessageText = getDemoMessageText, responseTraces, resolveResponseTrace } = useChatExtensions<DemoChatExtensions>();
-  const trace = useResponseTrace(responseTraces, resolveResponseTrace?.({ sourceId: context.sourceId, messageId: message.id }));
+  const { chatFromHere, allowMessageEditing, showApiRequest = true, workbench, readMessageText = getDemoMessageText, responseTraces, resolveResponseTrace } = useChatExtensions<DemoChatExtensions>();
+  const finished = ["completed", "cancelled", "error"].includes(context.branchStatus ?? "");
+  const trace = useResponseTrace(responseTraces, finished
+    ? resolveResponseTrace?.({ sourceId: context.sourceId, messageId: message.id }) : undefined);
   const [traceOpen, setTraceOpen] = useState(false);
   const isSelected = context.isSelectedBranch;
   const contentId = useId();
@@ -194,10 +200,12 @@ function AssistantMessageCard({
   const [editing, setEditing] = useState(false);
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
-  const canEdit = allowMessageEditing && typeof message.content === "string" &&
-    (context.branchStatus === "completed" || context.branchStatus === "cancelled" || context.branchStatus === "error");
-  const displayContent = savedContent ?? readMessageText(message);
-  const source = { messageId: message.id, branchId: context.branchId, content: displayContent };
+  const canEdit = allowMessageEditing && typeof message.content === "string" && finished;
+  // Resolve a complete reply on user actions only, never for each streamed token.
+  const displayContent = savedContent ?? getDemoMessageText(message);
+  const readSource = () => ({
+    messageId: message.id, branchId: context.branchId, content: savedContent ?? readMessageText(message),
+  });
   useLayoutEffect(() => {
     if (!editing && restoreFocus.current) {
       restoreFocus.current = false;
@@ -218,23 +226,24 @@ function AssistantMessageCard({
     >
       <div id={contentId}>
         {editing ? <MessageContentEditor
-          content={displayContent}
+          content={readSource().content}
           onSave={(content) => {
             setSavedContent(content);
             finishEditing();
           }}
           onCancel={finishEditing}
         /> : <MarkdownMessage content={displayContent} actions={message.actions}
+          restoreChart={savedContent === undefined ? workbench?.restoreChart : undefined}
           renderBlock={workbench && ((block) => block.kind === "table" && context.branchStatus === "running"
-            ? null : workbench.renderBlock(source, block))} />}
+            ? null : workbench.renderBlock(readSource, block))} />}
       </div>
       <div hidden={editing}>
-        <ApiRequestAction />
+        {showApiRequest && <ApiRequestAction />}
         <div className="message-card-actions">
-          {responseTraces && <button type="button" disabled={!trace || !["completed", "cancelled", "error"].includes(context.branchStatus ?? "")}
+          {responseTraces && <button type="button" disabled={!trace}
             onClick={() => setTraceOpen(true)}>查看响应过程</button>}
           {workbench && displayContent && context.branchStatus !== "running" &&
-            <button type="button" onClick={() => workbench.openReply(source)}>在工作台阅读</button>}
+            <button type="button" onClick={() => workbench.openReply(readSource())}>在工作台阅读</button>}
           {canEdit ? (
             <button ref={editButtonRef} type="button" aria-label="编辑消息"
               onClick={() => setEditing(true)}>

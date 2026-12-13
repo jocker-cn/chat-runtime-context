@@ -2,7 +2,7 @@ import type { WorkerExecution, WorkerReply, WorkerRequest } from "./contract";
 
 interface Job {
   type: string;
-  tabId?: string;
+  tab?: { id: string; allowed(): boolean };
   execution: WorkerExecution;
   input: unknown;
   remaining: number;
@@ -24,7 +24,7 @@ export class ResourceScheduler {
   private queue: Job[] = [];
   private active?: string;
   private running?: Running;
-  private timer?: ReturnType<typeof setTimeout>;
+  private pending?: { job: Job; timer: ReturnType<typeof setTimeout> };
   private nextId = 0;
   private closed = false;
 
@@ -34,15 +34,15 @@ export class ResourceScheduler {
     this.schedule();
   }
 
-  run(type: string, execution: WorkerExecution, input: unknown, signal: AbortSignal, tabId?: string): Promise<unknown> {
+  run(type: string, execution: WorkerExecution, input: unknown, signal: AbortSignal, tab?: Job["tab"]): Promise<unknown> {
     if (this.closed || signal.aborted) return Promise.reject(cancelled());
-    if (this.queue.length >= 32 || (!tabId && this.queue.filter((job) => !job.tabId).length >= 16)) {
+    if (this.queue.length >= 32 || (!tab && this.queue.filter((job) => !job.tab).length >= 16)) {
       return Promise.reject(new Error("等待处理的资源过多，请稍后重试。"));
     }
     return new Promise((resolve, reject) => {
       const abort = () => job.finish(cancelled(), true);
       const job: Job = {
-        type, tabId, input, execution, remaining: execution.timeoutMs ?? 10000,
+        type, tab, input, execution, remaining: execution.timeoutMs ?? 10000,
         finish: (value, failed = false) => {
           const index = this.queue.indexOf(job);
           if (index < 0) return;
@@ -66,13 +66,14 @@ export class ResourceScheduler {
 
   dispose() {
     this.closed = true;
-    clearTimeout(this.timer);
+    clearTimeout(this.pending?.timer);
+    this.pending = undefined;
     for (const job of [...this.queue]) job.finish(cancelled(), true);
   }
 
   private next() {
-    return this.queue.find((job) => !!job.tabId && job.tabId === this.active)
-      ?? this.queue.find((job) => !job.tabId);
+    return this.queue.find((job) => job.tab && job.tab.id === this.active)
+      ?? this.queue.find((job) => !job.tab);
   }
 
   private schedule() {
@@ -83,10 +84,16 @@ export class ResourceScheduler {
       // A busy worker cannot service a cancellation message. Restart from immutable input on resume.
       this.stop();
     }
-    clearTimeout(this.timer);
+    // Later previews must not keep postponing the first one in the queue.
+    if (this.pending?.job === next) return;
+    clearTimeout(this.pending?.timer);
+    this.pending = undefined;
     if (!next) return;
-    // Let the browser paint the tab and process input before copying a payload.
-    this.timer = setTimeout(() => this.start(next), next.tabId ? 0 : 32);
+    const timer = setTimeout(() => {
+      this.pending = undefined;
+      this.start(next);
+    }, next.tab ? 0 : 32);
+    this.pending = { job: next, timer };
   }
 
   private stop() {
@@ -104,6 +111,7 @@ export class ResourceScheduler {
     if (job.remaining <= 0) return job.finish(expired(), true);
     const id = ++this.nextId;
     try {
+      if (job.tab && !job.tab.allowed()) return job.finish(new Error("资源不可用或无权访问。"), true);
       const worker = job.execution.createWorker();
       const current = () => this.running?.worker === worker;
       this.running = {
@@ -122,7 +130,7 @@ export class ResourceScheduler {
         if (data.ok === true) job.finish(data.output);
         else job.finish(new Error(typeof data.error === "string" ? data.error.slice(0, 200) : "资源计算结果无效。"), true);
       };
-      worker.postMessage({ id, mode: job.tabId ? job.execution.mode : "worker", input: job.input } satisfies WorkerRequest);
+      worker.postMessage({ id, mode: job.tab ? job.execution.mode : "worker", input: job.input } satisfies WorkerRequest);
     } catch {
       job.finish(new Error("无法启动资源计算，请检查浏览器的 Worker 支持和站点权限。"), true);
     }

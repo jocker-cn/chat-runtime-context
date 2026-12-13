@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ChartPreview, describePoint, parseChart, tableChart } from "../../../src/features/message-chart";
+import { createChartTranscript } from "../../../src/chat/demo/extension-poc/workbench/chartTranscript";
 import { MarkdownMessage, type MarkdownBlock } from "../../../src/chat/demo/MarkdownMessage";
 
 afterEach(cleanup);
@@ -27,6 +28,44 @@ describe("declarative message charts", () => {
     fireEvent.click(screen.getByRole("button", { name: /在工作台打开图表/ }));
     expect(onOpen).toHaveBeenCalledWith(0);
     expect(container.innerHTML).not.toMatch(/NaN|Infinity/);
+  });
+
+  it("keeps original block offsets when folding long streamed charts and skips fenced examples", () => {
+    const code = "x".repeat(9500);
+    const prefix = "````md\n```chart\n" + code + "\n```\n````\n\n";
+    const chart = "~~~chart\n" + code + "\n~~~";
+    const calls: MarkdownBlock[] = [];
+    const renderBlock = (block: MarkdownBlock) => { calls.push(block); return null; };
+    const { rerender, container } = render(<MarkdownMessage content={chart.slice(0, -3)} renderBlock={renderBlock}/>);
+    expect(container.textContent).toContain("正在接收图表数据");
+    expect(container.textContent).not.toContain(code);
+    expect(calls).toHaveLength(0);
+    const content = prefix + chart + "\n\n" + chart + "\n\n" + block + "\n\n| 名 | 值 |\n|----|----|\n|甲|1|";
+    rerender(<MarkdownMessage content={content} renderBlock={renderBlock}/>);
+    expect(calls.map(({ offset }) => offset)).toEqual([0, prefix.length, prefix.length + chart.length + 2,
+      content.lastIndexOf("```chart"), content.indexOf("| 名")]);
+    expect(calls[1]).toMatchObject({ kind: "code", text: code + "\n", language: "chart" });
+    expect(calls[0]).toMatchObject({ kind: "code", language: "md" });
+  });
+
+  it("expands only completed compact blocks, preserves source offsets and never displays the private key", () => {
+    const transcript = createChartTranscript();
+    const big = "~~~ chart\r\n" + "x".repeat(14000) + "\r\n~~~\r\n\r\n";
+    const raw = big + block + "\n\n" + big + block;
+    const compact = (content: string) =>
+      transcript.compact({ role: "assistant", id: "m", content }).content as string;
+    const calls: MarkdownBlock[] = [];
+    const renderBlock = (item: MarkdownBlock) => { calls.push(item); return <span>图表</span>; };
+    const view = (content: string) => <MarkdownMessage content={compact(content)}
+      renderBlock={renderBlock} restoreChart={transcript.restoreChart}/>;
+    const { rerender, container } = render(view(big.slice(0, -10)));
+    expect(container.textContent).toContain("正在接收图表数据");
+    expect(container.textContent).not.toContain("\uE000");
+    rerender(view(raw));
+    expect(calls.map(({ offset }) => offset)).toEqual([0, big.length, big.length + block.length + 2, raw.lastIndexOf(block)]);
+    expect(calls[0]).toMatchObject({ kind: "code", text: "x".repeat(14000) + "\r\n" });
+    expect(container.textContent).not.toContain("\uE000");
+    transcript.dispose();
   });
 
   it("rejects malformed dimensions, arbitrary options, huge or non-finite data", () => {

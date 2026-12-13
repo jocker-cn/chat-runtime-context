@@ -10,6 +10,26 @@ function recording() {
 }
 
 describe("native backend events handled by the AG-UI response trace plugin", () => {
+  it("shares frozen frames without recopying a chart or exposing the sender's mutable data", () => {
+    const { store, receive } = recording();
+    const chunk = { event: "streaming", message: { id: "answer", content: "x".repeat(100_000) } };
+    receive(chunk);
+    const first = store.getSnapshot("response")!.entries[0]!;
+    chunk.message.content = "end";
+    receive(chunk);
+    receive({ event: "streaming_completed", message: { id: "answer" } });
+    const last = store.getSnapshot("response")!.entries[0]!;
+    expect(first.details).toHaveLength(1);
+    expect(last.details).toHaveLength(3);
+    const frame = (last.details as { payload: typeof chunk }[])[0]!;
+    expect(frame).toBe((first.details as unknown[])[0]);
+    expect(Object.isFrozen(frame.payload.message)).toBe(true);
+    expect(frame.payload.message.content).toBe("x".repeat(100_000));
+    expect(last.content).toBe(first.content + "end");
+    expect(last).not.toHaveProperty("appendDetail");
+    expect(last.endedAt).toBe(102);
+  });
+
   it("reports streaming groups and unknown native payloads directly without AG-UI RAW events", () => {
     const { store, receive } = recording();
     receive({ event: "thinking_started", message: { id: "first" } });

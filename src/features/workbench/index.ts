@@ -1,3 +1,4 @@
+export { WorkbenchSplit, type WorkbenchSplitHandle } from "./WorkbenchSplit";
 export { WorkbenchStore } from "./WorkbenchStore";
 export { Workbench, type WorkbenchProps } from "./Workbench";
 export { registerLocalFiles } from "./files";

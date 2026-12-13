@@ -14,6 +14,8 @@ export interface ResponseTraceEntry {
 export type ResponseTraceReport = Omit<ResponseTraceEntry, "id" | "startedAt"> & {
   id?: string;
   startedAt?: number;
+  /** Append one detail to a stream without cloning the entire history on every delta. */
+  appendDetail?: unknown;
 };
 
 export interface ResponseTraceRecord {
@@ -32,10 +34,31 @@ export interface ResponseTraceStore {
   dispose(): void;
 }
 
+interface DetailFrame { value: unknown; previous?: DetailFrame }
+interface StoredEntry { fields: ResponseTraceEntry; tail?: DetailFrame; snapshot: ResponseTraceEntry }
+
+// Only the inspector needs the full list. Each snapshot pins an immutable tail, so a
+// stream of n deltas neither copies n² array slots nor changes a previous snapshot.
+function withFrames(fields: ResponseTraceEntry, tail: DetailFrame): ResponseTraceEntry {
+  let cached: readonly unknown[] | undefined;
+  return Object.freeze({
+    ...fields,
+    get details() {
+      if (!cached) {
+        const frames = [];
+        for (let item: DetailFrame | undefined = tail; item; item = item.previous) frames.push(item.value);
+        const initial = Array.isArray(fields.details) ? fields.details : [];
+        cached = Object.freeze(initial.concat(frames.reverse()));
+      }
+      return cached;
+    },
+  });
+}
+
 /** Read-only event snapshots, scoped to the caller's chosen response ID. */
 export function createResponseTraceStore(): ResponseTraceStore {
   const responses = new Map<string, {
-    entries: Map<string, ResponseTraceEntry>;
+    entries: Map<string, StoredEntry>;
     sequence: number;
     record?: ResponseTraceRecord;
   }>();
@@ -54,13 +77,25 @@ export function createResponseTraceStore(): ResponseTraceStore {
         do { id = `event-${++response.sequence}`; } while (response.entries.has(id));
       }
       const previous = response.entries.get(id);
+      const { appendDetail, ...payload } = event;
+      // Strings are immutable. Cloning accumulated text would copy a whole chart per token.
+      const text = typeof payload.content === "string" ? payload.content : undefined;
+      if (text !== undefined) delete payload.content;
+      const fields = structuredClone(payload);
+      if (text !== undefined) fields.content = text;
+      let tail = "details" in fields ? undefined : previous?.tail;
+      if (appendDetail !== undefined) {
+        const value = structuredClone(appendDetail);
+        freeze(value);
+        tail = { value, previous: tail };
+      }
       const entry: ResponseTraceEntry = {
-        ...previous, ...structuredClone(event), id,
-        startedAt: event.startedAt ?? previous?.startedAt ?? Date.now(),
+        ...previous?.fields, ...fields, id,
+        startedAt: event.startedAt ?? previous?.fields.startedAt ?? Date.now(),
       };
       freeze(entry);
-      response.entries.set(id, entry);
-      const entries = Object.freeze([...response.entries.values()]);
+      response.entries.set(id, { fields: entry, tail, snapshot: tail ? withFrames(entry, tail) : entry });
+      const entries = Object.freeze(Array.from(response.entries.values(), (item) => item.snapshot));
       let startedAt = Infinity;
       let endedAt = -Infinity;
       for (const item of entries) {
@@ -97,7 +132,7 @@ export function useResponseTrace(store?: ResponseTraceStore, responseId?: string
 }
 
 function freeze(value: unknown, seen = new WeakSet<object>()): void {
-  if (!value || typeof value !== "object" || seen.has(value)) return;
+  if (!value || typeof value !== "object" || Object.isFrozen(value) || seen.has(value)) return;
   seen.add(value);
   Object.freeze(value);
   Object.values(value).forEach((item) => freeze(item, seen));

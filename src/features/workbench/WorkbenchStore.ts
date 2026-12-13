@@ -294,19 +294,21 @@ export class WorkbenchStore {
     lifetime.timer = setTimeout(() => this.fail(tab, new Error("资源加载超时。")), 15000);
     try {
       if (provider.canOpen?.(tab.target) === false) throw new Error("资源不可用或无权访问。");
-      const view = await provider.resolve(tab.target, tab.signal);
+      const { output: resolved, ...view } = await provider.resolve(tab.target, tab.signal);
       if (tab.signal.aborted) return;
       const renderer = this.views.get(view.view);
       const execution = provider.execution;
       if (!provider.views.includes(view.view) || !renderer || renderer.sandbox !== (execution?.mode === "sandbox") ||
           !view.title || provider.canOpen?.(tab.target) === false) throw new Error("该资源没有可用的视图。");
       clearTimeout(lifetime.timer);
-      let output: unknown;
+      let output = !execution || execution.mode === "native" ? resolved : undefined;
       if (execution?.mode === "worker" || execution?.mode === "worker-canvas") {
         const input = execution.input(tab.target);
         if (input !== undefined) {
           this.update(tab.id, { title: view.title, view });
-          output = await this.jobs.run(provider.type, execution, input, tab.signal, tab.id);
+          output = await this.jobs.run(provider.type, execution, input, tab.signal, {
+            id: tab.id, allowed: () => provider.canOpen?.(tab.target) !== false,
+          });
           if (tab.signal.aborted) return;
           if (this.views.get(view.view) !== renderer || provider.canOpen?.(tab.target) === false) {
             throw new Error("资源不可用或无权访问。");

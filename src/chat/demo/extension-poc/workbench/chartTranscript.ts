@@ -8,14 +8,30 @@ interface Segment { text: string }
 // Keep only the large part of a chart outside these copies, scoped to this session.
 // Raw protocol events, markdown shown to the user and persisted history stay intact.
 export function createChartTranscript() {
-  const prefix = `\uE000${crypto.randomUUID()}/`;
+  const session = crypto.getRandomValues(new Uint32Array(4)).join("-");
+  const prefix = `\uE000${session}/`;
   const key = new RegExp(prefix + "(\\d+)\\uE001", "g");
   const parts: Segment[] = [];
+  const closedCharts = new Map<string, string>();
+
+  function expand(content: string) {
+    return content.replace(key, (token, n: string) => parts[Number(n)]?.text ?? token);
+  }
+
+  // The compact body stays identical while successive paragraphs stream in. Expand a
+  // closed block once, independently of the rest of the containing message.
+  function restoreChart(body: string) {
+    if (!body.includes(prefix)) return body;
+    const cached = closedCharts.get(body);
+    if (cached !== undefined) return cached;
+    const code = expand(body);
+    closedCharts.set(body, code);
+    return code;
+  }
 
   function restore(message: DemoMessage) {
     if (message.role !== "assistant" || typeof message.content !== "string" || !message.content.includes(prefix)) return message;
-    const content = message.content.replace(key, (token, n: string) => parts[Number(n)]?.text ?? token);
-    return { ...message, content };
+    return { ...message, content: expand(message.content) };
   }
 
   function encoder() {
@@ -49,6 +65,15 @@ export function createChartTranscript() {
         if (fence) {
           if (!marker.startsWith(fence) || info) continue;
           result += append(source.slice(cursor, match.index));
+          if (part) {
+            // Keep the newline and a split closing fence visible to Markdown. The
+            // previous chunk may have stored the first one or two backticks.
+            let cut = part.text.length - Math.max(0, cursor - match.index);
+            if (part.text[cut - 1] === "\n") cut--;
+            if (part.text[cut - 1] === "\r") cut--;
+            result += part.text.slice(cut);
+            part.text = part.text.slice(0, cut);
+          }
           cursor = Math.max(cursor, match.index);
           fence = "";
           chart = false;
@@ -71,7 +96,8 @@ export function createChartTranscript() {
   }
 
   function compact(message: DemoMessage): DemoMessage {
-    if (message.role !== "assistant" || typeof message.content !== "string" || message.content.length <= 8192) return message;
+    if (message.role !== "assistant" || typeof message.content !== "string" ||
+        message.content.length <= 8192 || message.content.includes(prefix)) return message;
     return { ...message, content: encoder()(message.content) };
   }
 
@@ -99,8 +125,8 @@ export function createChartTranscript() {
   };
 
   return {
-    middleware, compact, restore,
+    middleware, compact, restore, restoreChart,
     readText: (message: DemoMessage) => getDemoMessageText(restore(message)),
-    dispose: () => { parts.length = 0; },
+    dispose: () => { parts.length = 0; closedCharts.clear(); },
   };
 }

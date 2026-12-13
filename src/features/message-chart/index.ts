@@ -1,6 +1,6 @@
 import type { ChartTask } from "./chartTask";
 
-export { parseChart, tableChart, describePoint, type ChartData, type ChartSample, type ChartColumns } from "./chartData";
+export { parseChart, tableChart, describePoint, readChartColumns, type ChartData, type ChartSample, type ChartColumns } from "./chartData";
 export { ChartDetail, ChartPreview } from "./Chart";
 export { ChartBlock } from "./ChartBlock";
 

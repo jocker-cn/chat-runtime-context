@@ -70,6 +70,42 @@ describe("MCP 服务", () => {
     expect((screen.getByLabelText("服务地址") as HTMLInputElement).value).toBe("https://other.example.com/mcp");
   });
 
+  it("opens the plugin and its linked Skill and MCP in separate tabs, with back and directory navigation", async () => {
+    const { server } = await setup();
+    click("新建插件");
+    fill("插件名称", "发布助手");
+    click(/添加 发布风险检查/);
+    click("MCP");
+    click(/添加 工作区工具/);
+    click("发布");
+    await screen.findByText(/已发布.*发布助手/);
+    server.request.mockClear();
+    click("发布助手");
+    await screen.findByRole("tabpanel", { name: "发布助手" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    click(/查看详情 发布风险检查/);
+    await screen.findByRole("heading", { name: "风险清单" });
+    click("返回");
+    expect(screen.getByRole("tab", { name: "发布助手", selected: true })).toBeTruthy();
+    click(/查看详情 工作区工具/);
+    await screen.findByRole("tabpanel", { name: "工作区工具" });
+    expect(server.request.mock.calls.map(([path]) => path)).toEqual(["/skills/release-skill/versions/1"]);
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    click("测试连接");
+    await screen.findByText("Server Clock");
+    click("MCP 服务");
+    click("工作区工具");
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(screen.getByText("Server Clock")).toBeTruthy();
+    click("插件");
+    click("定位到目录");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "工作区工具" })));
+    server.mcp.splice(0);
+    click("刷新目录");
+    await waitFor(() => expect(screen.queryByRole("tab", { name: "工作区工具" })).toBeNull());
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+  });
+
   it("keeps a failed connection editable and supports the full service lifecycle", async () => {
     const { server } = await setup();
     click("MCP 服务");
@@ -82,11 +118,13 @@ describe("MCP 服务", () => {
     click("发布");
     await screen.findByText(/已发布.*时钟服务/);
     click("时钟服务");
+    await screen.findByRole("button", { name: "编辑" });
     click("编辑");
     fill("服务名称", "更新时钟");
     click("发布");
     await screen.findByText(/更新时钟.*v2/);
     click("更新时钟");
+    await screen.findByRole("button", { name: "删除" });
     vi.spyOn(window, "confirm").mockReturnValue(true);
     click("删除");
     await screen.findByText(/已删除.*更新时钟/);

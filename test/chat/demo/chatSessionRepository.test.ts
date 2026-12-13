@@ -36,6 +36,23 @@ describe("session data repository", () => {
 describe("workspace session transport", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it("accepts empty responses for display without inventing a session or a revision", async () => {
+    const client = createChatData();
+    const request = vi.spyOn(api, "workspaceRequest");
+    for (const empty of [undefined, null, []]) {
+      request.mockResolvedValue(empty);
+      expect(await client.listSessions()).toEqual([]);
+      expect(await client.getSession("empty")).toEqual({ id: "empty", title: "新对话" });
+      expect(await client.getHistory("empty")).toEqual([]);
+      await expect(client.createSession()).rejects.toThrow(/创建对话/);
+      await expect(client.saveHistory("empty", [])).rejects.toThrow(/加载/);
+    }
+    request.mockResolvedValueOnce({ revision: 0, messages: null }).mockResolvedValueOnce({ revision: 1 });
+    expect(await client.getHistory("valid")).toEqual([]);
+    await client.saveHistory("valid", []);
+    expect(request).toHaveBeenLastCalledWith("/sessions/valid/messages", "PUT", { revision: 0, messages: [] });
+  });
+
   it("serializes writes for a session and reloads its latest revision without blocking other sessions", async () => {
     const client = createChatData();
     const messages = [{ id: "one", role: "user" as const, content: "hello" }];
@@ -58,6 +75,29 @@ describe("workspace session transport", () => {
     await Promise.all([a1, a2, reload]);
     expect(request.mock.calls[3]?.[2]).toMatchObject({ revision: 4, messages: [{ id: "one" }, { id: "two" }] });
     expect(request.mock.calls[4]).toEqual(["/sessions/a/messages"]);
+  });
+
+  it("captures a large chart before yielding and sends the unchanged JSON body in revision order", async () => {
+    const client = createChatData();
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ revision: 10, messages: [] }))
+      .mockResolvedValueOnce(Response.json({ revision: 11 }))
+      .mockResolvedValueOnce(Response.json({ revision: 12 }));
+    await client.getHistory("a");
+    const content = "```chart\n" + "月度📈".repeat(20000) + "\n```";
+    const history = [{ id: "first", role: "assistant" as const, content }];
+    const first = client.saveHistory("a", history);
+    history[0]!.content = "next";
+    const second = client.saveHistory("a", history);
+    await Promise.all([first, second]);
+    const request = fetch.mock.calls[1]![1]!;
+    expect(request.keepalive).toBe(false);
+    expect(request.body).toBeInstanceOf(Blob);
+    expect(JSON.parse(await (request.body as Blob).text())).toEqual({
+      revision: 10, messages: [{ id: "first", role: "assistant", content }],
+    });
+    expect(fetch.mock.calls[2]![1]?.keepalive).toBe(true);
+    expect(JSON.parse(fetch.mock.calls[2]![1]!.body as string)).toEqual({ revision: 11, messages: history });
   });
 
   it("does not write before hydration or advance the revision on a failed save", async () => {

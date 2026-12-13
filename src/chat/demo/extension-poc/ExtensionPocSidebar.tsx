@@ -1,87 +1,122 @@
-import {useEffect, useState, type ReactNode} from "react";
+import {useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode} from "react";
 import {chatData, type PocChatSession} from "./chatHistory";
 import styles from "./ExtensionPocPage.module.css";
 
-export function ExtensionPocSidebar({activeSessionId, settings, onSelectSession, onOpenSettings, canNavigate}: {
-    activeSessionId?: string;
+export type ChatDestination = {kind: "session"; id: string} | {kind: "empty"} | {kind: "example"};
+
+export function ExtensionPocSidebar({selection, settings, onSelectSession, onOpenSettings, canNavigate}: {
+    selection?: ChatDestination;
     settings: boolean;
-    onSelectSession(id: string): void;
+    onSelectSession(destination: ChatDestination): void;
     onOpenSettings(): void;
     canNavigate(): boolean;
 }) {
+    const [collapsed, setCollapsed] = useState(() => globalThis.matchMedia?.("(max-width: 700px)").matches ?? false);
+    const historyId = useId();
+    const toggleLabel = collapsed ? "展开侧边栏" : "收起侧边栏";
     return (
-        <aside className={styles.sidebar} aria-label="工作台导航">
+        <aside className={styles.sidebar} aria-label="工作台导航" data-collapsed={collapsed}>
             <div className={styles.sidebarHeader}>
-                <span className={styles.overline}>AI WORKSPACE</span>
-                <h1>你的工作台</h1>
+                {!collapsed && <h1>你的工作台</h1>}
+                <button type="button" className={styles.sidebarToggle} title={toggleLabel} aria-label={toggleLabel}
+                        aria-controls={historyId} aria-expanded={!collapsed} onClick={() => setCollapsed((value) => !value)}>
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                         strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="16" rx="3"/>
+                        <path d="M9 4v16"/>
+                    </svg>
+                </button>
             </div>
             <ChatSessionList
-                activeSessionId={activeSessionId}
+                collapsed={collapsed}
+                historyId={historyId}
+                selection={selection}
                 settings={settings}
                 onSelect={onSelectSession}
                 canNavigate={canNavigate}
                 featureNav={(
                     <nav className={styles.featureNav} aria-label="功能选择">
                         <h2>功能</h2>
-                        <button type="button" aria-current={settings ? "page" : undefined} onClick={onOpenSettings}>
+                        <button type="button" aria-label="插件管理" title={collapsed ? "插件管理" : undefined}
+                                aria-current={settings ? "page" : undefined} onClick={onOpenSettings}>
                             <span className={styles.featureIcon} aria-hidden="true">
                                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
                                      strokeLinecap="round" strokeLinejoin="round">
                                     <path d="M6 2.5v3M10 2.5v3M4.2 5.5h7.6v2a3.8 3.8 0 0 1-7.6 0v-2ZM8 11.3v2.2"/>
                                 </svg>
                             </span>
-                            插件管理
+                            {!collapsed && "插件管理"}
+                        </button>
+                        <button type="button" aria-label="图表示例" title={collapsed ? "图表示例" : undefined}
+                                aria-current={!settings && selection?.kind === "example" ? "page" : undefined}
+                                onClick={() => onSelectSession({kind: "example"})}>
+                            <span className={styles.featureIcon} aria-hidden="true">
+                                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"
+                                     strokeLinecap="round" strokeLinejoin="round">
+                                    <path d="M2 2v12h12M5 10l3-4 2 2 4-5"/>
+                                </svg>
+                            </span>
+                            {!collapsed && <>图表示例<small aria-hidden="true">本地</small></>}
                         </button>
                     </nav>
                 )}
             />
-            <footer className={styles.sidebarFooter}>
-                <small>聊天记录由工作区保存。</small>
-            </footer>
+            {!collapsed && <footer className={styles.sidebarFooter}>
+                <small>{selection?.kind === "example" ? "示例内容仅在本页展示。" : "聊天记录由工作区保存。"}</small>
+            </footer>}
         </aside>
     );
 }
 
 /** Owns session directory data; it never creates or caches a chat Runtime. */
-function ChatSessionList({activeSessionId, settings, onSelect, canNavigate, featureNav}: {
-    activeSessionId?: string;
+function ChatSessionList({selection, settings, onSelect, canNavigate, featureNav, collapsed, historyId}: {
+    collapsed: boolean;
+    historyId: string;
+    selection?: ChatDestination;
     settings: boolean;
-    onSelect(id: string): void;
+    onSelect(destination: ChatDestination): void;
     canNavigate(): boolean;
     featureNav?: ReactNode;
 }) {
     const [sessions, setSessions] = useState<PocChatSession[]>([]);
-    const [error, setError] = useState("");
+    const [retry, setRetry] = useState(0);
+    const [loading, setLoading] = useState(true);
+    const [creating, setCreating] = useState(false);
+    // A pending POST may refresh the directory, but must not replace a more recent navigation.
+    const navigation = useRef(0);
+    useLayoutEffect(() => () => { navigation.current++; }, [selection, settings]);
+    const selectInitial = useEffectEvent((first?: PocChatSession) => {
+        if (!selection && !settings && !creating) onSelect(first ? {kind: "session", id: first.id} : {kind: "empty"});
+    });
     useEffect(() => {
         let active = true;
         let request = 0;
         const load = async () => {
             const version = ++request;
-            try {
-                const items = await chatData.listSessions();
-                if (!active || version !== request) return;
-                setSessions(items);
-                setError("");
-                if (!activeSessionId && items[0]) onSelect(items[0].id);
-            } catch (reason) {
-                if (active) setError(String(reason));
-            }
+            const items = await chatData.listSessions().catch(() => []);
+            if (!active || version !== request) return;
+            setSessions(items);
+            setLoading(false);
+            selectInitial(items[0]);
         };
         const unsubscribe = chatData.subscribe(() => { void load(); });
         void load();
         return () => { active = false; unsubscribe(); };
-    }, [activeSessionId, onSelect]);
+    }, [retry]);
 
     const newChat = async () => {
-        if (!canNavigate()) return;
-        try {
-            const session = await chatData.createSession();
-            onSelect(session.id);
-        } catch (reason) { setError(String(reason)); }
+        if (creating || !canNavigate()) return;
+        const origin = navigation.current;
+        setCreating(true);
+        const session = await chatData.createSession().catch(() => undefined);
+        setCreating(false);
+        if (origin !== navigation.current) return;
+        onSelect(session ? {kind: "session", id: session.id} : {kind: "empty"});
     };
     return (
         <>
-            <button className={styles.newChatButton} type="button" onClick={() => { void newChat(); }}>
+            <button className={styles.newChatButton} type="button" aria-label="新建对话" title={collapsed ? "新建对话" : undefined}
+                    disabled={creating} onClick={() => { void newChat(); }}>
                 <span className={styles.featureIcon} aria-hidden="true">
                     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
                          strokeLinecap="round" strokeLinejoin="round">
@@ -89,18 +124,24 @@ function ChatSessionList({activeSessionId, settings, onSelect, canNavigate, feat
                         <path d="M11.6 2.2a1.3 1.3 0 0 1 1.9 1.9L8.3 9.3l-2.4.5.5-2.4 5.2-5.2Z"/>
                     </svg>
                 </span>
-                新建对话
+                {!collapsed && "新建对话"}
             </button>
             {featureNav}
-            <section className={styles.historySection} aria-label="聊天历史">
+            <section id={historyId} hidden={collapsed} className={styles.historySection} aria-label="聊天历史">
                 <h2>聊天历史</h2>
-                {error && <p role="alert" className={styles.formError}>{error}</p>}
+                {!loading && !sessions.length && <div className={styles.historyEmpty}>
+                    暂无对话
+                    <button type="button" aria-label="刷新聊天历史" onClick={() => {
+                        setLoading(true);
+                        setRetry((value) => value + 1);
+                    }}>刷新</button>
+                </div>}
                 <div className={styles.historyList}>
                     {sessions.map((session) => (
                         <button key={session.id} type="button" className={styles.historyItem}
                                 title={session.title}
-                                aria-current={!settings && activeSessionId === session.id ? "page" : undefined}
-                                onClick={() => onSelect(session.id)}>
+                                aria-current={!settings && selection?.kind === "session" && selection.id === session.id ? "page" : undefined}
+                                onClick={() => onSelect({kind: "session", id: session.id})}>
                             <span>{session.title}</span>
                         </button>
                     ))}

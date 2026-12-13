@@ -22,6 +22,53 @@ async function startChat() {
   return { controller, handle, a: a!, b: b! };
 }
 
+describe("large chart streaming", () => {
+  it("keeps compact branch snapshots and restores exact, independent A/B source even across split fences", async () => {
+    const { controller, handle, a, b } = await startChat();
+    const chunks = (id: string) => ["报告\n\n`", "``ch", "art\r\n", id.repeat(4096), id.repeat(30000),
+      "\r\n`", "`", "`", "\n\n后续正文\n~~~chart\n", "指标".repeat(15000), "\n~~~\n\n结束"];
+    const send = (stream: FakeSse, event: string, content = "") =>
+      stream.message({ event, runId: stream.input.runId, message: { id: "same", content } });
+    for (const stream of [a, b]) send(stream, "streaming_started");
+    chunks("A").forEach((part, i) => {
+      send(a, "streaming", part);
+      send(b, "streaming", chunks("B")[i]);
+    });
+    for (const stream of [a, b]) {
+      send(stream, "streaming_completed");
+      send(stream, "completed");
+    }
+    await vi.waitFor(() => expect(controller.runtime.getSnapshot().status).not.toBe("running"));
+    for (const [index, branchId] of handle.branchIds.entries()) {
+      const branch = controller.runtime.getSnapshot().branchesById[branchId]!;
+      const message = branch.messageReader.getMessages().find((item) => item.id === "same")!;
+      expect((message.content as string).length).toBeLessThan(9000);
+      expect(controller.readText(message)).toBe(chunks(index ? "B" : "A").join(""));
+    }
+    expect(controller.historyKey().length).toBeLessThan(10000);
+    const saved = controller.readHistory();
+    expect(saved.at(-1)?.content).toBe(chunks("A").join(""));
+    const restored = createExtensionPocRuntime({ history: saved });
+    controllers.push(restored);
+    expect(restored.historyKey().length).toBeLessThan(1000);
+    expect(restored.readHistory()).toEqual(saved);
+  });
+
+  it("does not compact a quoted fence in ordinary code and restores an unfinished chart on interruption", async () => {
+    const { controller, a, b } = await startChat();
+    const literal = "````md\n```chart\n" + "x".repeat(14000) + "\n```\n````\n";
+    const partial = "```chart\n" + "y".repeat(30000);
+    a.message({ event: "streaming_started", message: { id: "pending" } });
+    a.message({ event: "streaming", message: { id: "pending", content: literal + partial } });
+    a.message({ event: "error", error: "interrupted" });
+    b.message({ event: "completed" });
+    await vi.waitFor(() => expect(controller.runtime.getSnapshot().status).toBe("error"));
+    expect(controller.historyKey()).toContain("x".repeat(14000));
+    expect(controller.historyKey()).not.toContain("y".repeat(30000));
+    expect(controller.readHistory().find((m) => m.id === "pending")?.content).toBe(literal + partial);
+  });
+});
+
 describe("extension-poc branch errors", () => {
   it.each(["backend", "disconnect", "parse"])("owns %s failures in A's original branch without stopping B", async (failure) => {
     const { controller, handle, a, b } = await startChat();

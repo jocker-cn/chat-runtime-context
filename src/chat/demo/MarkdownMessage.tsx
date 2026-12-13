@@ -10,6 +10,7 @@ export type MarkdownBlock =
 export interface MarkdownMessageProps {
   onOpenLink?(url: string): void;
   renderBlock?(block: MarkdownBlock): ReactNode;
+  restoreChart?(body: string): string;
   content: string;
   actions?: readonly DemoMessageAction[];
 }
@@ -29,11 +30,12 @@ interface MarkdownSource {
 
 // A streaming revision must not send megabytes of chart JSON back through remark on every token.
 // Fold only standalone fences, leave other code intact, and keep source offsets for resource IDs.
-function foldCharts(content: string): MarkdownSource {
+function foldCharts(content: string, restoreChart?: MarkdownMessageProps["restoreChart"]): MarkdownSource {
   const fences: FoldedFence[] = [];
-  if (content.length <= 8192) return { text: content, fences };
+  if (!restoreChart && content.length <= 8192) return { text: content, fences };
   const opening = /^ {0,3}(`{3,}|~{3,})([^\n]*)\n/gm;
-  let copied = 0, removed = 0;
+  // Positions are measured in three strings: compact input, folded Markdown and original text.
+  let copied = 0, inputShrink = 0, originalShrink = 0;
   const parts: string[] = [];
   for (let start; (start = opening.exec(content));) {
     const marker = start[1]!, info = start[2]!.trim();
@@ -53,14 +55,21 @@ function foldCharts(content: string): MarkdownSource {
       break;
     }
     const limit = end < 0 ? content.length : end;
-    if (/^chart(?:\s|$)/i.test(info) && limit - body > 8192) {
+    if (/^chart(?:\s|$)/i.test(info)) {
+      const raw = content.slice(body, limit);
+      const text = end < 0 ? undefined : restoreChart?.(raw) ?? raw;
+      if (raw.length <= 8192 && (text === raw || (!restoreChart && end < 0))) {
+        if (end < 0) break;
+        continue;
+      }
       const markerOffset = start.index + start[0].indexOf(marker);
       const replacement = end < 0 ? "正在接收图表数据…" : "图表数据\n";
       parts.push(content.slice(copied, body), replacement);
       copied = limit;
-      const offset = markerOffset - removed;
-      removed += limit - body - replacement.length;
-      fences.push({ offset, removed, text: end < 0 ? undefined : content.slice(body, limit) });
+      const offset = markerOffset - inputShrink;
+      inputShrink += raw.length - replacement.length;
+      originalShrink += (text?.length ?? raw.length) - replacement.length;
+      fences.push({ offset, removed: originalShrink, text });
     }
     if (end < 0) break;
   }
@@ -149,11 +158,12 @@ export function MarkdownMessage({
   content,
   actions = [],
   renderBlock,
+  restoreChart,
   onOpenLink,
 }: MarkdownMessageProps) {
   const [result, setResult] = useState<string>();
   const hasBlocks = !!renderBlock;
-  const source = useMemo(() => hasBlocks ? foldCharts(content) : { text: content, fences: [] }, [content, hasBlocks]);
+  const source = useMemo(() => hasBlocks ? foldCharts(content, restoreChart) : { text: content, fences: [] }, [content, hasBlocks, restoreChart]);
   const messageComponents = useMemo<Components>(
     () => ({
       ...components,

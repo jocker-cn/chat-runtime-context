@@ -43,10 +43,32 @@ describe("Skill directory and package dialog", () => {
     expect(request).toHaveBeenCalledTimes(1);
     click("发布风险检查");
     await screen.findByRole("heading", { name: "风险清单" });
+    click("发布风险检查");
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    expect(request.mock.calls.map(([path]) => path)).toEqual(["/catalog", "/skills/release-skill/versions/1"]);
     expect(screen.getByText("P0").tagName).toBe("STRONG");
-    expect(screen.getByRole("dialog").textContent).not.toContain("description:");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("tabpanel", { name: "发布风险检查" }).textContent).not.toContain("description:");
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByText("编辑")).toBeNull();
+  });
+
+  it("cancels a pending read on tab close and retries failed reads only in the affected tab", async () => {
+    const { workspace } = await setup();
+    const read = vi.spyOn(workspace, "loadSkill")
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockRejectedValueOnce(new Error("内容不可用"));
+    click("发布风险检查");
+    expect(read.mock.calls[0]![1]?.aborted).toBe(false);
+    click("关闭标签：正在打开…");
+    expect(read.mock.calls[0]![1]?.aborted).toBe(true);
+    click("发布风险检查");
+    await screen.findByText("内容不可用");
+    expect(button("新建 Skill")).toBeTruthy();
+    click("重试");
+    await screen.findByRole("heading", { name: "风险清单" });
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("creates references/guide.md, previews it, and publishes assets without rewriting their data", async () => {
@@ -128,7 +150,7 @@ describe("Skill directory and package dialog", () => {
     await screen.findByText(/已发布.*v2/);
     click("上线流程");
     await screen.findByRole("heading", { name: "新版检查" });
-    fill("查看 Skill 版本", "1");
+    fireEvent.change(screen.getByRole("combobox", { name: "查看 Skill 版本" }), { target: { value: "1" } });
     await screen.findByRole("heading", { name: "检查" });
     expect(button("以此版本编辑")).toBeTruthy();
   });
@@ -157,12 +179,12 @@ describe("Skill directory and package dialog", () => {
     await screen.findByRole("heading", { name: "风险清单" });
     click("导出 ZIP");
     expect(download).toHaveBeenCalledOnce();
-    const toggle = within(screen.getByRole("dialog")).getByRole("switch");
+    const toggle = within(screen.getByRole("tabpanel", { name: "发布风险检查" })).getByRole("switch");
     await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(toggle);
     await waitFor(() => expect(workspace.getSnapshot().skills[0]?.enabled).toBe(false));
     expect(skills[0]?.enabled).toBe(false);
-    click("关闭");
+    click("关闭标签：发布风险检查");
     click("启用 发布风险检查");
     await waitFor(() => expect(skills[0]?.enabled).toBe(true));
   });

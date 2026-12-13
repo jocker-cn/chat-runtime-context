@@ -38,6 +38,25 @@ describe("protocol-independent response trace records", () => {
     expect(listener).toHaveBeenCalledTimes(3);
   });
 
+  it("materializes immutable details only for the selected snapshot and supports explicit replacement", () => {
+    const store = createResponseTraceStore();
+    const event = { type: "deltas", id: "line" };
+    store.report("answer", { ...event, details: ["start"] });
+    store.report("answer", { ...event, appendDetail: { n: 1 } });
+    const first = store.getSnapshot("answer")!.entries[0]!;
+    for (let n = 2; n <= 2000; n++) store.report("answer", { ...event, appendDetail: { n } });
+    store.report("answer", { ...event, endedAt: 123 });
+    const last = store.getSnapshot("answer")!.entries[0]!;
+    store.report("answer", { ...event, details: ["reset"], appendDetail: 1 });
+    expect(store.getSnapshot("answer")!.entries[0]!.details).toEqual(["reset", 1]);
+    expect(first.details).toEqual(["start", { n: 1 }]);
+    expect(last.details).toHaveLength(2001);
+    expect(last.details).toBe(last.details);
+    expect(Object.isFrozen(last.details)).toBe(true);
+    expect((last.details as unknown[]).at(-1)).toEqual({ n: 2000 });
+    expect(structuredClone(first).details).toEqual(first.details);
+  });
+
   it("treats error and completion as ordinary events and never invents a terminal state", () => {
     const store = createResponseTraceStore();
     for (const type of ["my_step", "error", "completed", "another_step"]) {

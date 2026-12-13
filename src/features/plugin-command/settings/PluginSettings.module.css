@@ -1,4 +1,4 @@
-.settings {
+.library {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
@@ -177,10 +177,7 @@
 .dialogTools { gap: var(--ui-space-2); margin-bottom: var(--ui-space-1); }
 .dialogHeader .icon { border-radius: var(--ui-radius-pill); }
 .dialogHeader[data-editing=true] { display: flex; align-items: center; gap: var(--ui-space-3); }
-.dialogHeader[data-editing=true] .dialogTools { display: contents; }
-.dialogHeader[data-editing=true] .spacer { display: none; }
 .dialogHeader[data-editing=true] h2 { flex: 1; }
-.dialogHeader[data-editing=true] .round { order: 1; }
 .spacer { flex: 1; }
 .settings .switch {
   width: 38px;
@@ -291,3 +288,35 @@
 .serviceTools .check:has(input) { cursor: pointer; }
 .serviceTools .check:has(:checked) { background: var(--ui-reference); }
 .serviceTools .check small { display: block; font-size: var(--ui-text-md); color: var(--ui-text-secondary); }
+
+.settings.preview {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--ui-space-5);
+  gap: var(--ui-space-4);
+}
+.preview .kind { color: var(--ui-text-muted); font-size: var(--ui-text-md); }
+.preview .dialogBody { flex: 1; scrollbar-width: thin; }
+.preview .dialogHeader p { color: var(--ui-text-secondary); }
+.preview .actions > button, .preview .row > button, .preview .resource header button {
+  padding: var(--ui-space-2) var(--ui-space-3);
+  min-height: 34px;
+}
+.preview .actions {
+  flex-wrap: wrap;
+  border-top: 1px solid var(--ui-border);
+  padding-top: var(--ui-space-3);
+  gap: var(--ui-space-2);
+}
+@container workbench (width < 440px) {
+  .settings.preview { padding: var(--ui-space-3); }
+  .preview .actions > button { padding: var(--ui-space-2); font-size: var(--ui-text-sm); }
+  .preview .dialogTools { flex-wrap: wrap; }
+}
+.preview .dialogTools select { max-width: 9rem; }
+.preview .resource header button { margin-inline-start: auto; color: var(--ui-reference-text); }
+.preview .serviceTools { max-height: none; }
+.settings .detail:focus-visible { outline: 2px solid var(--ui-focus); }

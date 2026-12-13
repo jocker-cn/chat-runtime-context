@@ -1,7 +1,8 @@
-import type { LibraryItem } from "./ResourceDialog";
+import type { LibraryItem } from "./library";
 import styles from "./PluginSettings.module.css";
 
 const paths = {
+  panel: "M3 4h18v16H3zM14 4v16",
   plus: "M12 5v14M5 12h14",
   check: "m5 12 4 4 10-10",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6",

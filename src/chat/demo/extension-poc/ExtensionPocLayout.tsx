@@ -1,13 +1,13 @@
 import {useCallback, useRef, useState} from "react";
 import {ExtensionPocPage} from "./ExtensionPocPage";
-import {ExtensionPocSidebar} from "./ExtensionPocSidebar";
+import {ExtensionPocSidebar, type ChatDestination} from "./ExtensionPocSidebar";
 import {PluginSettings} from "../../../features/plugin-command";
 import styles from "./ExtensionPocPage.module.css";
 import "../../../theme/tokens.css";
 import {ExtensionPocAnalytics, PendoWorkspaceSidecar} from "./analytics/sidecars";
 
 export function ExtensionPocLayout() {
-    const [sessionId, setSessionId] = useState<string>();
+    const [chat, setChat] = useState<ChatDestination & {key: number}>();
     const [settings, setSettings] = useState(false);
     const [visited, setVisited] = useState(false);
     const settingsDirty = useRef(false);
@@ -18,11 +18,21 @@ export function ExtensionPocLayout() {
         settingsDirty.current = false;
         return true;
     }, []);
-    const openChat = useCallback((id: string) => {
+    const openChat = useCallback((destination: ChatDestination) => {
         if (!canNavigate()) return;
-        setSessionId(id);
+        setChat((current) => {
+            if (current?.kind === destination.kind &&
+                (current.kind !== "session" || destination.kind === "session" && current.id === destination.id)) {
+                return current;
+            }
+            return {...destination, key: (current?.key ?? 0) + 1};
+        });
         setSettings(false);
     }, [canNavigate]);
+    const onCreated = useCallback((id: string) => {
+        // Keep the initiating page alive until it hands its first submission to the new runtime.
+        setChat((current) => current?.kind === "empty" ? {kind: "session", id, key: current.key} : current);
+    }, []);
     const openSettings = () => {
         setVisited(true);
         setSettings(true);
@@ -30,11 +40,12 @@ export function ExtensionPocLayout() {
     return (
         <ExtensionPocAnalytics><main className={styles.page}>
             <PendoWorkspaceSidecar view={settings ? "plugin" : "chat"}/>
-            <ExtensionPocSidebar activeSessionId={sessionId} settings={settings}
+            <ExtensionPocSidebar selection={chat} settings={settings}
                                  onSelectSession={openChat} onOpenSettings={openSettings} canNavigate={canNavigate}/>
             <div className={styles.contentArea}>
                 <div hidden={settings} className={styles.conversationArea}>
-                    {sessionId && <ExtensionPocPage key={sessionId} sessionId={sessionId}/>}
+                    {chat && <ExtensionPocPage key={chat.key} sessionId={chat.kind === "session" ? chat.id : undefined}
+                                               example={chat.kind === "example"} onCreated={onCreated}/>}
                 </div>
                 <section className={styles.settingsPage} aria-label="插件管理页面" hidden={!settings}>
                     {visited && <PluginSettings active={settings} onDirtyChange={onDirtyChange}/>}

@@ -23,11 +23,14 @@ import "../../../theme/tokens.css";
 
 export interface CommandComposerProps {
   catalog: CommandCatalog;
-  onSend(submission: CommandSubmission, draft: CommandDraft): void | Promise<void>;
+  /** When omitted, the host only offers drafting and reference insertion. */
+  onSend?(submission: CommandSubmission, draft: CommandDraft): void | Promise<void>;
   disabled?: boolean;
   menuPlacement?: "above" | "below";
   /** Host-owned content, e.g. a reply to a previous message. */
   children?: ReactNode;
+  /** Host controls next to Send, independent of the command registry and submission. */
+  toolbarExtra?: ReactNode;
   ref?: Ref<ComposerApi>;
 }
 
@@ -40,7 +43,7 @@ function cursor(editor: Editor): CommandRange {
   return { from, to };
 }
 
-export function CommandComposer({ catalog, disabled = false, menuPlacement = "above", onSend, children, ref }: CommandComposerProps) {
+export function CommandComposer({ catalog, disabled = false, menuPlacement = "above", onSend, children, toolbarExtra, ref }: CommandComposerProps) {
   const root = useRef<HTMLDivElement>(null);
   const listId = useId();
   const menu = useRef<MenuApi>(null);
@@ -300,7 +303,7 @@ export function CommandComposer({ catalog, disabled = false, menuPlacement = "ab
   }
 
   async function send() {
-    if (!editor || disabled || menu.current || activePicker.current || preparation.current || composing.current) return;
+    if (!onSend || !editor || disabled || menu.current || activePicker.current || preparation.current || composing.current) return;
     const snapshot = readDraft(editor.state.doc);
     const controller = new AbortController();
     preparation.current = controller;
@@ -411,7 +414,9 @@ export function CommandComposer({ catalog, disabled = false, menuPlacement = "ab
             <b>{trigger}</b> <span>{trigger === "@" ? "全部工具" : "内部功能"}</span>
           </button>
         ))}
-        <button className={styles.send} type="button" disabled={!editor || disabled || empty || !!query || busy || !!picker}
+        {toolbarExtra && <div className={styles.toolbarExtra} onPointerDownCapture={() => setQuery(undefined)}
+          onFocusCapture={() => setQuery(undefined)}>{toolbarExtra}</div>}
+        <button className={styles.send} type="button" disabled={!onSend || !editor || disabled || empty || !!query || busy || !!picker}
           onClick={() => void send()}>{busy ? "准备中…" : "发送 ↑"}</button>
       </div>
     </div>

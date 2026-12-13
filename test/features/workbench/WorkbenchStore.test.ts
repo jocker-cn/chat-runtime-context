@@ -13,6 +13,24 @@ function create(resolve = resolveDoc) {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("workbench resource lifetime", () => {
+  it("keeps resolved native data and selection local to each tab, including explicit duplicates", async () => {
+    let reads = 0;
+    const { store, tab } = create(({ id }) => ({ view: "read", title: id, output: { read: ++reads } }));
+    const a = store.open(target("guide"));
+    await Promise.resolve();
+    store.setSelection(tab(a), { kind: "line", ids: ["4"] });
+    const duplicate = store.open(target("guide"), { mode: "new" });
+    await Promise.resolve();
+    expect(tab(a).output).toEqual({ read: 1 });
+    expect(tab(a).selection?.ids).toEqual(["4"]);
+    expect(tab(duplicate).output).toEqual({ read: 2 });
+    expect(tab(duplicate).selection).toBeNull();
+    store.close(a);
+    expect(tab(duplicate).signal.aborted).toBe(false);
+    expect(tab(duplicate).output).toEqual({ read: 2 });
+    store.dispose();
+  });
+
   it("separates canonical identity from reading position, snapshots, explicit duplicates and origins", async () => {
     const resolve = vi.fn(resolveDoc);
     const { store, tab } = create(resolve);

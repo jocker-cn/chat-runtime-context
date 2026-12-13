@@ -54,9 +54,18 @@ function Workspace({ workbench, visible = true, expanded, onExpand, onClose }: W
   const drag = useRef("");
   const active = tabs.find((tab) => tab.id === activeId);
   useEffect(() => {
-    if (visible) strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-    if (!visible) workbench.cancelAction(activeId);
-  }, [activeId, visible, workbench]);
+    if (!visible) { workbench.cancelAction(activeId); return; }
+    const tabs = strip.current;
+    if (!tabs) return;
+    const reveal = () => tabs.querySelector('[aria-selected="true"]')?.parentElement?.scrollIntoView?.({
+      block: "nearest", inline: "nearest",
+    });
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(tabs);
+    return () => observer.disconnect();
+  }, [activeId, active?.title, visible, workbench]);
 
   function focusActive() {
     requestAnimationFrame(() => strip.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus());
