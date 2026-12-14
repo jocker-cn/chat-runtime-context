@@ -41,6 +41,9 @@ function checkIf(node, report) {
 function returnsMarkup(value) {
   if (!value) { return false; }
   if (ts.isParenthesizedExpression(value)) { return returnsMarkup(value.expression); }
+  if (ts.isCallExpression(value) && ts.isIdentifier(value.expression) && value.expression.text === "createPortal") {
+    return returnsMarkup(value.arguments[0]);
+  }
   if (ts.isConditionalExpression(value)) {
     return returnsMarkup(value.whenTrue) || returnsMarkup(value.whenFalse);
   }

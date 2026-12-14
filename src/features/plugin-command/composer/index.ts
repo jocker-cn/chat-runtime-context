@@ -1,4 +1,5 @@
 /** Standalone editor and registry. No settings, backend client or Workbench imports. */
+export { CommandComposer, type CommandComposerProps } from "./CommandComposer";
 export type {
   Choice, Command, CommandBinding, CommandDraft, CommandKey, CommandReference, CommandSubmission, ComposerApi,
   DraftPart, DraftView, Json, PickerProps, PickerResult, PluginBindings, PluginManifest, Prepared, PrepareInput, Resource,
@@ -6,5 +7,4 @@ export type {
 } from "../contract";
 export { CommandCatalog, validatePlugin, type CatalogOptions, type RegisteredCommand } from "../catalog";
 export { prepareSubmission, SubmissionError, toCommandRequest } from "../submission";
-export { CommandComposer, type CommandComposerProps } from "./CommandComposer";
 export { CommandMessageContent } from "../CommandMessageContent";

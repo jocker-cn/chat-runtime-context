@@ -18,36 +18,19 @@ interface PickerProps {
   cancel(): void;
 }
 
-function useDialog() {
+export function PickerDialog({ session, error, confirm, cancel }: PickerProps) {
+  const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const { entry, previous, controller } = session;
+  const Picker = entry.binding.Picker!;
+
   useLayoutEffect(() => {
     const element = dialog.current!;
     if (element.showModal) { element.showModal(); }
     else { element.setAttribute("open", ""); }
     return () => element.close?.();
   }, []);
-  return dialog;
-}
 
-function PickerContent({ session, error, confirm, cancel, title }: PickerProps & { title: string }) {
-  const { entry, previous, controller } = session;
-  const Picker = entry.binding.Picker!;
-  return <div>
-    <header>
-      <div><small>{entry.pluginName}</small><h3 id={title}>{entry.command.name}</h3></div>
-      <button type="button" aria-label="关闭选择器" onClick={cancel}>×</button>
-    </header>
-    <PickerBoundary>
-      <Picker initial={previous?.value} signal={controller.signal} confirm={confirm} cancel={cancel}/>
-    </PickerBoundary>
-    {error && <p role="alert" className={styles.error}>{error}</p>}
-  </div>;
-}
-
-export function PickerDialog(props: PickerProps) {
-  const title = useId();
-  const dialog = useDialog();
-  const { session: { entry }, cancel } = props;
   return createPortal(
     <dialog className={styles.dialog} data-size={entry.binding.pickerSize} aria-labelledby={title} ref={dialog}
       onCancel={(event) => { event.preventDefault(); cancel(); }}
@@ -55,7 +38,16 @@ export function PickerDialog(props: PickerProps) {
         if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); cancel(); }
       }}
       onClick={(event) => { if (event.target === event.currentTarget) { cancel(); } }}>
-      <PickerContent {...props} title={title}/>
+      <div>
+        <header>
+          <div><small>{entry.pluginName}</small><h3 id={title}>{entry.command.name}</h3></div>
+          <button type="button" aria-label="关闭选择器" onClick={cancel}>×</button>
+        </header>
+        <PickerBoundary>
+          <Picker initial={previous?.value} signal={controller.signal} confirm={confirm} cancel={cancel}/>
+        </PickerBoundary>
+        {error && <p role="alert" className={styles.error}>{error}</p>}
+      </div>
     </dialog>, document.body,
   );
 }

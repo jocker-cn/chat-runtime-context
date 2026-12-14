@@ -2,11 +2,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CommandCatalog } from "../../../src/features/plugin-command/catalog";
-import { CommandComposer } from "../../../src/features/plugin-command/composer/CommandComposer";
-import type {
-  CommandBinding, CommandDraft, CommandSubmission, ComposerApi, PickerProps, Prepared,
-} from "../../../src/features/plugin-command/contract";
+import {
+  CommandCatalog, CommandComposer,
+  type CommandBinding, type CommandDraft, type CommandSubmission, type ComposerApi, type PickerProps, type Prepared,
+} from "../../../src/features/plugin-command/composer";
 import { stockCommands } from "../../../src/features/stocks/commands";
 import { stockChoices } from "../../../src/features/stocks";
 import { research, fundBinding } from "../../../src/chat/demo/extension-poc/plugins/research";

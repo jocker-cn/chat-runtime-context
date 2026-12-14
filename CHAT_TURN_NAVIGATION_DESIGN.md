@@ -1811,10 +1811,12 @@ const unregister = catalog.register(research, {
 
 | 需要的功能 | 复制和接入范围 |
 | --- | --- |
-| 独立输入框 | 从 [plugin-command/composer](src/features/plugin-command/composer/index.ts) 导入。保留 `composer/`、同级的 `contract.ts`、`catalog.ts`、`submission.ts`、`CommandMessageContent.tsx` 和 [主题变量](src/theme/tokens.css)。该入口不加载管理页、工作台或后端请求。 |
+| 独立输入框 | [CommandComposer.tsx](src/features/plugin-command/composer/CommandComposer.tsx) 是主组件，从 [plugin-command/composer](src/features/plugin-command/composer/index.ts) 导入。保留 `composer/`、同级的 `contract.ts`、`catalog.ts`、`submission.ts`、`CommandMessageContent.tsx` 和 [主题变量](src/theme/tokens.css)。该入口不加载管理页、工作台或后端请求。 |
 | 资源注册与管理 | [plugin-command](src/features/plugin-command/index.ts) 包含上面的能力和管理入口。管理页使用 [Skill 文件包与编辑器](src/features/ai-config/skill.ts)、[工作区请求](src/features/workspaceApi.ts) 和独立 Workbench。当前路径不依赖旧版 IndexedDB 仓库。 |
 | 聊天业务 | [接入配置](src/chat/demo/extension-poc/plugins/resources.ts)提供投研、基金、时钟等资源模板和可信绑定。设置和聊天用同一份稳定的 `pocResources` 调用 `getPluginWorkspace`。不同宿主使用各自的数组或显式创建 `PluginWorkspace`。`systemIcons` 由宿主提供。 |
 | 工作台 | 从 [workbench](src/features/workbench/index.ts) 导入并保留主题变量。聊天专用的来源定位、图表、看板、股票和回填动作在 [会话适配器](src/chat/demo/extension-poc/workbench/chatWorkbench.tsx) 注册。 |
+
+从[聊天页](src/chat/demo/extension-poc/ExtensionPocPage.tsx)的 `<CommandComposer>` 进入[输入框主组件](src/features/plugin-command/composer/CommandComposer.tsx)。`useEditor` 初始化 Tiptap，`<EditorContent>` 是编辑区。同一个 `return` 中可调整引用区、`@` 和 `/` 按钮、模型控件插槽与发送按钮。[命令菜单](src/features/plugin-command/composer/CommandMenu.tsx)负责检索和键盘选择，[资源弹窗](src/features/plugin-command/composer/PickerDialog.tsx)挂载插件注册的选择器。
 
 [ComposerSession](src/features/plugin-command/composer/ComposerSession.ts)按输入框管理选择、异步取消、撤销和发送状态。[提交模块](src/features/plugin-command/submission.ts)校验引用并通过 `toCommandRequest` 生成结构化请求。宿主负责入队、会话历史和网络发送。资源清单只包含可序列化数据，选择器和处理函数留在宿主。
 
