@@ -26,8 +26,12 @@ export function WorkflowThinkingCard({ message, context }: FrameCardProps<DemoMe
   if (workflowMode === "single" && workflowStarted !== undefined) { return null; }
   const typing = !workflowStarted && phase === "thought";
   return (
-    <ThinkContent title={thinkingTitles[phase]} phase={phase} typing={typing}
-      autoExpand={workflowStarted === undefined ? undefined : typing}>
+    <ThinkContent
+      title={thinkingTitles[phase]}
+      phase={phase}
+      autoExpand={workflowStarted === undefined ? undefined : typing}
+      typing={typing}
+    >
       {text}
     </ThinkContent>
   );
@@ -118,21 +122,19 @@ function SingleLineWorkflow({ content, context }: { content: WorkflowContent; co
   if (!active && !isThinking && content.phase !== "executing" && !(content.phase === "failed" && failure)) { return null; }
   return (
     <div className={styles.workflowSingle} aria-label="Current activity">
-      {item ? <ItemLabel item={item} showIcon /> : <ThinkingStatus think={think} />}
+      {item ? <ItemLabel item={item} showIcon /> : (
+        <>
+          <span className={styles.workflowPulse} aria-hidden="true" />
+          <span>Thinking</span>
+          {think && isThinkingActivityMessage(think) && think.content.text && (
+            <span className={styles.workflowExcerpt}>
+              <TypewriterText text={think.content.text} active={think.content.phase === "thought"} />
+            </span>
+          )}
+        </>
+      )}
     </div>
   );
-}
-
-function ThinkingStatus({ think }: { think?: DemoMessage }) {
-  return <>
-    <span className={styles.workflowPulse} aria-hidden="true" />
-    <span>Thinking</span>
-    {think && isThinkingActivityMessage(think) && think.content.text && (
-      <span className={styles.workflowExcerpt}>
-        <TypewriterText text={think.content.text} active={think.content.phase === "thought"} />
-      </span>
-    )}
-  </>;
 }
 
 function WorkflowList({ items }: { items: readonly WorkflowItem[] }) {

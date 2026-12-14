@@ -32,41 +32,35 @@ function isSelection(value: Readonly<Json> | undefined): value is { ids: string[
     && value.ids.every((id) => funds.some((fund) => fund.id === id));
 }
 
-interface FundListProps {
-  ids: string[];
-  setIds(ids: string[]): void;
-  filter: string;
-}
-
-function FundList({ ids, setIds, filter }: FundListProps) {
-  const visible = funds.filter(({ name, category, id }) =>
-    `${name} ${category} ${id}`.toLowerCase().includes(filter.trim().toLowerCase()));
-  return <div role="group" aria-label="示例基金">
-    {visible.map(({ id, name, category }) => (
-      <label key={id}>
-        <input type="checkbox" checked={ids.includes(id)}
-          onChange={(e) => setIds(e.target.checked ? [...ids, id] : ids.filter((item) => item !== id))}/>
-        <span>{name}</span><small>{category} · {id}</small>
-      </label>
-    ))}
-    {!visible.length && <p role="status">没有匹配的基金</p>}
-  </div>;
-}
-
 function FundPicker({ initial, confirm, cancel }: PickerProps) {
   const [ids, setIds] = useState(() => isSelection(initial) ? [...initial.ids] : []);
   const [filter, setFilter] = useState("");
-  const label = ids.map((id) => funds.find((fund) => fund.id === id)!.name).join("、");
-  return <div className={styles.picker}>
-    <input type="search" aria-label="搜索基金" placeholder="搜索示例基金、类型或代码"
-      value={filter} onChange={(e) => setFilter(e.target.value)}/>
-    <FundList ids={ids} setIds={setIds} filter={filter}/>
-    <footer>
-      <small>已选 {ids.length} 只</small>
-      <button type="button" onClick={cancel}>取消</button>
-      <button type="button" disabled={!ids.length} onClick={() => confirm({ label, value: { ids } })}>{initial ? "更新选择" : "加入输入框"}</button>
-    </footer>
-  </div>;
+  const visible = funds.filter(({ name, category, id }) =>
+    `${name} ${category} ${id}`.toLowerCase().includes(filter.trim().toLowerCase()));
+  return (
+    <div className={styles.picker}>
+      <input type="search" aria-label="搜索基金" placeholder="搜索示例基金、类型或代码"
+        value={filter} onChange={(e) => setFilter(e.target.value)}/>
+      <div role="group" aria-label="示例基金">
+        {visible.map(({ id, name, category }) => (
+          <label key={id}>
+            <input type="checkbox" checked={ids.includes(id)}
+              onChange={(e) => setIds(e.target.checked ? [...ids, id] : ids.filter((item) => item !== id))}/>
+            <span>{name}</span><small>{category} · {id}</small>
+          </label>
+        ))}
+        {!visible.length && <p role="status">没有匹配的基金</p>}
+      </div>
+      <footer>
+        <small>已选 {ids.length} 只</small>
+        <button type="button" onClick={cancel}>取消</button>
+        <button type="button" disabled={!ids.length} onClick={() => confirm({
+          label: ids.map((id) => funds.find((fund) => fund.id === id)!.name).join("、"),
+          value: { ids },
+        })}>{initial ? "更新选择" : "加入输入框"}</button>
+      </footer>
+    </div>
+  );
 }
 
 export const fundBinding: CommandBinding = {

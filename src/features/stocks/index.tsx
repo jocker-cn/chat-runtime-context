@@ -37,66 +37,48 @@ export function stockChoices(codes: readonly string[]) {
   return codes.map((code) => ({ value: code, label: stockLabel(code) }));
 }
 
-interface SelectorProps {
+export function StockSelector({ selected, onChange }: {
   selected: readonly string[];
   onChange(codes: string[]): void;
-}
-
-function useStockFilter() {
+}) {
   const [query, setQuery] = useState("");
   const [market, setMarket] = useState("全部");
   const search = query.trim().toLowerCase();
   const visible = Array.from(stocks).filter(([code, name]) =>
     (market === "全部" || market === board(code)) && (code.includes(search) || name.toLowerCase().includes(search)));
-  return { visible, query, market, setQuery, setMarket };
-}
 
-function StockFilter({ query, market, setQuery, setMarket }: ReturnType<typeof useStockFilter>) {
-  return <div className={styles.tools}>
-    <input type="search" aria-label="搜索股票" placeholder="搜索股票名称或代码"
-      value={query} onChange={(event) => setQuery(event.target.value)}/>
-    <div className={styles.markets} role="group" aria-label="市场">
-      {["全部", "沪市主板", "深市主板", "创业板", "科创板"].map((item) =>
-        <button key={item} type="button" aria-pressed={item === market} onClick={() => setMarket(item)}>{item}</button>)}
-    </div>
-  </div>;
-}
-
-interface Toggle {
-  selected: readonly string[];
-  toggle(code: string): void;
-}
-
-function StockRows({ visible, selected, toggle }: Toggle & { visible: [string, string][] }) {
-  return <div className={styles.rows} role="group" aria-label="A 股列表">
-    {visible.map(([code, name]) => (
-      <label key={code}>
-        <input type="checkbox" checked={selected.includes(code)} onChange={() => toggle(code)}/>
-        <span>{name}</span><small>{code}</small>
-      </label>
-    ))}
-    {!visible.length && <p role="status">没有找到匹配的股票</p>}
-  </div>;
-}
-
-function Selection({ selected, toggle }: Toggle) {
-  return <div className={styles.selection} role="group" aria-label="已选股票">
-    {selected.map((code) => (
-      <button type="button" key={code} aria-label={`取消选择${stocks.get(code)}`} onClick={() => toggle(code)}>
-        {stocks.get(code)} <span aria-hidden="true">×</span>
-      </button>
-    ))}
-  </div>;
-}
-
-export function StockSelector({ selected, onChange }: SelectorProps) {
-  const filter = useStockFilter();
   function toggle(code: string) {
     onChange(selected.includes(code) ? selected.filter((item) => item !== code) : [...selected, code]);
   }
-  return <div className={styles.selector}>
-    <StockFilter {...filter}/>
-    <StockRows visible={filter.visible} selected={selected} toggle={toggle}/>
-    {!!selected.length && <Selection selected={selected} toggle={toggle}/>}
-  </div>;
+
+  return (
+    <div className={styles.selector}>
+      <div className={styles.tools}>
+        <input type="search" aria-label="搜索股票" placeholder="搜索股票名称或代码"
+          value={query} onChange={(event) => setQuery(event.target.value)}/>
+        <div className={styles.markets} role="group" aria-label="市场">
+          {["全部", "沪市主板", "深市主板", "创业板", "科创板"].map((item) =>
+            <button key={item} type="button" aria-pressed={item === market} onClick={() => setMarket(item)}>{item}</button>)}
+        </div>
+      </div>
+      <div className={styles.rows} role="group" aria-label="A 股列表">
+        {visible.map(([code, name]) => (
+          <label key={code}>
+            <input type="checkbox" checked={selected.includes(code)} onChange={() => toggle(code)}/>
+            <span>{name}</span><small>{code}</small>
+          </label>
+        ))}
+        {!visible.length && <p role="status">没有找到匹配的股票</p>}
+      </div>
+      {!!selected.length && (
+        <div className={styles.selection} role="group" aria-label="已选股票">
+          {selected.map((code) => (
+            <button type="button" key={code} aria-label={`取消选择${stocks.get(code)}`} onClick={() => toggle(code)}>
+              {stocks.get(code)} <span aria-hidden="true">×</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

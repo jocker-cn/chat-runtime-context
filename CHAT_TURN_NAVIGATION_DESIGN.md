@@ -1818,7 +1818,7 @@ const unregister = catalog.register(research, {
 
 [ComposerSession](src/features/plugin-command/composer/ComposerSession.ts)按输入框管理选择、异步取消、撤销和发送状态。[提交模块](src/features/plugin-command/submission.ts)校验引用并通过 `toCommandRequest` 生成结构化请求。宿主负责入队、会话历史和网络发送。资源清单只包含可序列化数据，选择器和处理函数留在宿主。
 
-运行 `pnpm check:extensions` 可复查[已列入的前端模块](scripts/check-extensions.mjs)。核心函数按声明到结束的物理行数计算，包含首尾和回调，最多 15 行。业务渲染及示例接入不检查长度。两类代码都检查条件分支大括号、控制流和函数嵌套最多 4 层，以及在同一函数的 `try` 内直接抛出又自行捕获的异常。脚本还检查工作台和输入框的直接依赖。前端错误和校验提示用英文，业务名称、操作标签和服务端返回的错误原文保留。
+运行 `pnpm check:extensions` 可复查[已列入的前端模块](scripts/check-extensions.mjs)。可复用模块、业务组件、`extension-poc` 和股票模块中的普通函数最多 15 行，按声明到结束的物理行数计算，包含首尾。返回 JSX 的 React 组件本身不限制长度，组件内的函数、箭头函数和事件回调仍单独检查。所有列入的文件都检查条件分支大括号、控制流和函数嵌套最多 4 层，以及在同一函数的 `try` 内直接抛出又自行捕获的异常。脚本还检查工作台和输入框的直接依赖。前端错误和校验提示用英文，业务名称、操作标签和服务端返回的错误原文保留。
 
 #### 开发者添加内置功能
 

@@ -11,7 +11,7 @@ const core = [
   `${features}/workspaceApi.ts`,
   ...sources("src/plugins/ag-ui-response-trace"),
 ];
-// Host views and sample plugins keep their own layout. Only reusable code has a 15-line limit.
+// Keep host integration checks separate from the import restrictions on reusable modules.
 const host = [
   ...sources(`${features}/stocks`), ...sources(`${demo}/extension-poc`), ...sources(`${demo}/adapters`),
   ...["demoRenderer.tsx", "MarkdownMessage.tsx", "demoMessage.ts", "ApiRequestAction.tsx",
@@ -38,9 +38,26 @@ function checkIf(node, report) {
   if (other && !ts.isBlock(other) && !ts.isIfStatement(other)) { report("Wrap the else branch in braces."); }
 }
 
-function checkFunction(node, depth, report, portable) {
+function returnsMarkup(value) {
+  if (!value) { return false; }
+  if (ts.isParenthesizedExpression(value)) { return returnsMarkup(value.expression); }
+  if (ts.isConditionalExpression(value)) {
+    return returnsMarkup(value.whenTrue) || returnsMarkup(value.whenFalse);
+  }
+  return ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || ts.isJsxFragment(value);
+}
+
+// Ignore the component shell only. visit() still checks every nested handler and hook callback.
+function isComponent(node) {
+  const name = node.name ?? node.parent?.name;
+  if (!name || !ts.isIdentifier(name) || !/^[A-Z]/.test(name.text)) { return false; }
+  if (!ts.isBlock(node.body)) { return returnsMarkup(node.body); }
+  return node.body.statements.some((item) => ts.isReturnStatement(item) && returnsMarkup(item.expression));
+}
+
+function checkFunction(node, depth, report, checkLength) {
   if (depth > 4) { report(`Function nesting is ${depth} levels (maximum 4).`); }
-  if (!portable) { return; }
+  if (!checkLength || isComponent(node)) { return; }
   const source = node.getSourceFile();
   const line = (offset) => source.getLineAndCharacterOfPosition(offset).line;
   const length = line(node.end - 1) - line(node.getStart()) + 1;
@@ -48,10 +65,10 @@ function checkFunction(node, depth, report, portable) {
   if (length > 15) { report(`Function spans ${length} lines (maximum 15).`); }
 }
 
-function visit(node, portable, functions = 0, controls = 0, caught = false) {
+function visit(node, checkLength, functions = 0, controls = 0, caught = false) {
   const report = (message) => problem(node, message);
   if (ts.isFunctionLike(node) && node.body) {
-    checkFunction(node, ++functions, report, portable);
+    checkFunction(node, ++functions, report, checkLength);
     controls = 0;
     caught = false;
   }
@@ -60,7 +77,7 @@ function visit(node, portable, functions = 0, controls = 0, caught = false) {
   if (isControl(node) && ++controls > 4) { report(`Control flow nests ${controls} levels (maximum 4).`); }
   ts.forEachChild(node, (child) => {
     const handled = ts.isTryStatement(node) && !!node.catchClause && node.tryBlock === child;
-    visit(child, portable, functions, controls, caught || handled);
+    visit(child, checkLength, functions, controls, caught || handled);
   });
 }
 
@@ -93,13 +110,15 @@ function checkImports(source) {
 
 function check(file, portable) {
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
-  visit(source, portable);
+  const checkLength = portable || file.endsWith(".tsx") || file.startsWith(`${demo}/extension-poc/`) ||
+    file.startsWith(`${features}/stocks/`);
+  visit(source, checkLength);
   if (portable) { checkImports(source); }
 }
 
 for (const file of core) { check(file, true); }
 for (const file of host) { check(file, false); }
-console.log(`Checked ${core.length} reusable files (longest function: ${maxLength} lines) and ${host.length} host files. ${problems.length} issues.`);
+console.log(`Checked ${core.length} reusable files and ${host.length} host files. Longest checked function: ${maxLength} lines. ${problems.length} issues.`);
 if (problems.length) {
   console.error(problems.join("\n"));
   process.exitCode = 1;

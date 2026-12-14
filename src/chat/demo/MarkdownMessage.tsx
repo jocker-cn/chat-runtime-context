@@ -28,13 +28,16 @@ function codeBlock(node: Element, source: MarkdownSource): MarkdownBlock | undef
     if (folded.text === undefined) { return; }
     return { kind: "code", language: "chart", text: folded.text, offset: originalOffset(offset, source) };
   }
-  const raw = source.text.slice(offset, end);
+  return fencedCode(node, source.text.slice(offset, end), originalOffset(offset, source));
+}
+
+function fencedCode(node: Element, raw: string, offset: number): MarkdownBlock | undefined {
   const start = raw.match(/^(`{3,}|~{3,})[ \t]*([^\s]+)[^\n]*\n/);
   const close = raw.match(/\n {0,3}(`{3,}|~{3,})[ \t]*$/);
   const code = node.children[0];
   if (!start || !close || !close[1]!.startsWith(start[1]!) || code?.type !== "element") { return; }
   const text = code.children[0];
-  if (text?.type === "text") { return { kind: "code", language: start[2]!, text: text.value, offset: originalOffset(offset, source) }; }
+  if (text?.type === "text") { return { kind: "code", language: start[2]!, text: text.value, offset }; }
 }
 
 function plainCells(row: Element) {
@@ -116,26 +119,36 @@ const readerComponents: Components = {
   img: ({ alt }) => <span>{alt || "图片"}</span>,
 };
 
-function MessageActions({ actions, setResult }: { actions: readonly DemoMessageAction[]; setResult(value: string): void }) {
-  return <div className="markdown-message-actions" aria-label="Message actions">
-    {actions.map((action) => (
-      <button key={action.id} type="button" onClick={() => setResult(action.result)}>{action.label}</button>
-    ))}
-  </div>;
-}
-
 export function MarkdownMessage({ content, actions = [], renderBlock, restoreChart, onOpenLink }: MarkdownMessageProps) {
   const [result, setResult] = useState<string>();
   const hasBlocks = !!renderBlock;
   const source = useMemo(() => hasBlocks ? foldCharts(content, restoreChart) : { text: content, fences: [] },
     [content, hasBlocks, restoreChart]);
-  return <div className="markdown-message">
-    <BlockContext.Provider value={{ source, renderBlock, actions, onOpenLink, setResult }}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={onOpenLink ? readerComponents : components}>
-        {source.text}
-      </ReactMarkdown>
-    </BlockContext.Provider>
-    {actions.length > 0 && <MessageActions actions={actions} setResult={setResult}/>}
-    {result && <output className="markdown-message-result" role="status">{result}</output>}
-  </div>;
+  return (
+    <div className="markdown-message">
+      <BlockContext.Provider value={{ source, renderBlock, actions, onOpenLink, setResult }}>
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={onOpenLink ? readerComponents : components}>
+          {source.text}
+        </ReactMarkdown>
+      </BlockContext.Provider>
+      {actions.length > 0 && (
+        <div className="markdown-message-actions" aria-label="Message actions">
+          {actions.map((action) => (
+            <button
+              key={action.id}
+              type="button"
+              onClick={() => setResult(action.result)}
+            >
+              {action.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {result && (
+        <output className="markdown-message-result" role="status">
+          {result}
+        </output>
+      )}
+    </div>
+  );
 }

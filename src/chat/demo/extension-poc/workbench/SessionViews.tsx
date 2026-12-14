@@ -40,15 +40,13 @@ export function recentReplies(runtime: Runtime, query: string, limit: number, re
   return found;
 }
 
-interface RepliesProps {
-  readText: ReadText;
+export function Replies({ runtime, readText, entry, requestOpen, active }: {
+  readText: ExtensionPocRuntimeController["readText"];
   active: boolean;
   runtime: Runtime;
   entry(source: ReplySource): WorkbenchEntry;
   requestOpen: WorkbenchViewProps["requestOpen"];
-}
-
-export function Replies({ runtime, readText, entry, requestOpen, active }: RepliesProps) {
+}) {
   useSyncExternalStore(active ? runtime.subscribe : paused, runtime.getSnapshot, runtime.getSnapshot);
   const [query, setQuery] = useState("");
   const replies = recentReplies(runtime, query.trim(), 50, readText);
@@ -56,20 +54,15 @@ export function Replies({ runtime, readText, entry, requestOpen, active }: Repli
     <h2>会话回复</h2>
     <input className={styles.filter} aria-label="搜索会话回复" placeholder="搜索回复内容" value={query}
       onChange={(event) => setQuery(event.target.value)}/>
-    <ReplyList items={replies.map(entry)} query={query} requestOpen={requestOpen}/>
-  </div>;
-}
-
-function ReplyList({ items, query, requestOpen }: Pick<RepliesProps, "requestOpen"> & {
-  items: WorkbenchEntry[]; query: string;
-}) {
-  return <div className={styles.replies}>
-    {items.map(({ target, detail, title }) => (
-      <button key={target.id} type="button" onClick={() => requestOpen(target)}>
-        <small>{detail}</small><span>{title}</span>
-      </button>
-    ))}
-    {!items.length && <p role="status">{query ? "没有匹配的回复" : "暂无已完成的回复"}</p>}
+    <div className={styles.replies}>
+      {replies.map((source) => {
+        const item = entry(source);
+        return <button key={item.target.id} type="button" onClick={() => requestOpen(item.target)}>
+          <small>{item.detail}</small><span>{item.title}</span>
+        </button>;
+      })}
+      {!replies.length && <p role="status">{query ? "没有匹配的回复" : "暂无已完成的回复"}</p>}
+    </div>
   </div>;
 }
 
@@ -89,48 +82,34 @@ function Activity({ reader }: { reader: MessageReader }) {
   </li>);
 }
 
-interface LogProps {
-  snapshot: Snapshot;
-  agent: string;
-  active: boolean;
-  index: number;
-  id: string;
-}
-
-function TurnLog({ snapshot, agent, active, id, index }: LogProps) {
-  const branches = snapshot.turnsById[id]!.branchIds.map((key) => snapshot.branchesById[key]!)
-    .filter((branch) => !agent || branch.sourceId === agent);
-  if (!branches.length) { return null; }
-  return <section className={styles.log}>
-    <h3>第 {snapshot.turnIds.length - index} 轮</h3>
-    {branches.map((branch) => <ul key={branch.id}>
-      <li><b>{branch.label || (branch.sourceId === "agent-b" ? "Agent B" : "Agent A")}</b>
-        <span data-state={branch.status}>{status[branch.status]}</span>
-      </li>
-      {active && <Activity reader={branch.messageReader}/>}
-    </ul>)}
-  </section>;
-}
-
-function AgentFilter({ agent, setAgent }: { agent: string; setAgent(value: string): void }) {
-  return <header><h2>运行日志</h2>
-    <select aria-label="按 Agent 筛选" value={agent} onChange={(event) => setAgent(event.target.value)}>
-      <option value="">全部 Agent</option>
-      <option value="agent-a">Agent A</option>
-      <option value="agent-b">Agent B</option>
-    </select>
-  </header>;
-}
-
 export function RunLog({ runtime, active }: { runtime: Runtime; active: boolean }) {
   const snapshot = useSyncExternalStore(active ? runtime.subscribe : paused, runtime.getSnapshot, runtime.getSnapshot);
   const [agent, setAgent] = useState("");
   const turns = snapshot.turnIds.slice(-30).reverse();
   return <div className={styles.page}>
-    <AgentFilter agent={agent} setAgent={setAgent}/>
+    <header><h2>运行日志</h2>
+      <select aria-label="按 Agent 筛选" value={agent} onChange={(event) => setAgent(event.target.value)}>
+        <option value="">全部 Agent</option>
+        <option value="agent-a">Agent A</option>
+        <option value="agent-b">Agent B</option>
+      </select>
+    </header>
     <p>当前会话最近 30 轮的分支和工具状态</p>
     {!turns.length && <p role="status">还没有运行记录</p>}
-    {turns.map((id, index) => <TurnLog key={id} id={id} index={index} snapshot={snapshot} agent={agent} active={active}/>)}
+    {turns.map((id, index) => {
+      const branches = snapshot.turnsById[id]!.branchIds.map((key) => snapshot.branchesById[key]!)
+        .filter((branch) => !agent || branch.sourceId === agent);
+      if (!branches.length) { return null; }
+      return <section key={id} className={styles.log}>
+        <h3>第 {snapshot.turnIds.length - index} 轮</h3>
+        {branches.map((branch) => <ul key={branch.id}>
+          <li><b>{branch.label || (branch.sourceId === "agent-b" ? "Agent B" : "Agent A")}</b>
+            <span data-state={branch.status}>{status[branch.status]}</span>
+          </li>
+          {active && <Activity reader={branch.messageReader}/>}
+        </ul>)}
+      </section>;
+    })}
   </div>;
 }
 

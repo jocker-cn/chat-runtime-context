@@ -338,15 +338,8 @@ function activityErrorText(message: DemoMessage) {
   if (typeof content === "string") {
     return content;
   }
-
-  if (
-    content &&
-    typeof content === "object" &&
-    "message" in content &&
-    typeof content.message === "string"
-  ) {
+  if (content && typeof content === "object" && "message" in content && typeof content.message === "string") {
     return content.message;
   }
-
   return "The connection was interrupted.";
 }

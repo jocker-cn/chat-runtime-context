@@ -1,6 +1,6 @@
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { McpUiToolResultNotificationSchema } from "@modelcontextprotocol/ext-apps";
-import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import type { DemoMessage } from "../demoMessage";
 import { withMcpAppsClient } from "./plugins/mcpAppsClient";
@@ -35,27 +35,25 @@ const selectionParams = z.object({
   })),
 });
 
-interface AppCardProps {
+export function McpAppCard({ message, onOpenDashboard }: {
   message: DemoMessage;
   onOpenDashboard?: (payload: McpAppPayload) => void;
-}
-
-export function McpAppCard({ message, onOpenDashboard }: AppCardProps) {
+}) {
+  const [selectedCount, setSelectedCount] = useState<number>();
   const payload = useMemo(() => readMcpAppPayload(message.content), [message.content]);
   if (!payload) { return null; }
-  if (payload.resourceUri !== analyticsDashboardUri) { return <EmbeddedApp payload={payload}/>; }
-  if (!onOpenDashboard) { return <AnalyticsDashboardCard payload={payload}/>; }
-  return (
-    <article className="message-card" aria-label="经营分析看板消息" data-message-id={message.id} tabIndex={0}>
-      <button className={styles.mcpOpenButton} type="button" onClick={() => onOpenDashboard(payload)}>
-        在工作台查看经营看板
-      </button>
-    </article>
-  );
-}
 
-function EmbeddedApp({ payload }: { payload: McpAppPayload }) {
-  const [selectedCount, setSelectedCount] = useState<number>();
+  if (payload.resourceUri === analyticsDashboardUri) {
+    if (!onOpenDashboard) { return <AnalyticsDashboardCard payload={payload} />; }
+    return (
+      <article className="message-card" aria-label="经营分析看板消息" data-message-id={message.id} tabIndex={0}>
+        <button className={styles.mcpOpenButton} type="button" onClick={() => onOpenDashboard(payload)}>
+          在工作台查看经营看板
+        </button>
+      </article>
+    );
+  }
+
   const isRecordPicker = payload.resourceUri === recordPickerUri;
   const title = isRecordPicker ? "订单记录选择器" : payload.resourceUri.slice("ui://".length).split("/")[0] || "MCP App";
   return (
@@ -69,39 +67,45 @@ function EmbeddedApp({ payload }: { payload: McpAppPayload }) {
 }
 
 function AnalyticsDashboardCard({ payload }: { payload: McpAppPayload }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
-  const show = () => {
-    dialog.current?.showModal();
-    setOpen(true);
-  };
   return (
     <article className="message-card" aria-label="经营分析看板消息">
-      <button type="button" className={styles.mcpOpenButton} aria-haspopup="dialog" onClick={show}>查看经营看板</button>
-      <DashboardDialog dialog={dialog} payload={open ? payload : undefined} onClose={() => setOpen(false)}/>
+      <button
+        type="button"
+        className={styles.mcpOpenButton}
+        aria-haspopup="dialog"
+        onClick={() => {
+          dialogRef.current?.showModal();
+          setOpen(true);
+        }}
+      >
+        查看经营看板
+      </button>
+      <dialog
+        ref={dialogRef}
+        className={styles.mcpDialog}
+        aria-labelledby={titleId}
+        onClose={(event) => {
+          if (!event.currentTarget.open) { setOpen(false); }
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) { event.currentTarget.close(); }
+        }}
+      >
+        <header className={styles.mcpDialogHeader}>
+          <h2 id={titleId}>经营分析看板</h2>
+          <button type="button" aria-label="关闭经营分析看板" onClick={() => dialogRef.current?.close()}>×</button>
+        </header>
+        {open && (
+          <div className={styles.mcpDialogContent}>
+            <McpAppFrame payload={payload} title="经营分析看板" />
+          </div>
+        )}
+      </dialog>
     </article>
   );
-}
-
-interface DialogProps {
-  dialog: RefObject<HTMLDialogElement | null>;
-  payload?: McpAppPayload;
-  onClose(): void;
-}
-
-function DashboardDialog({ dialog, payload, onClose }: DialogProps) {
-  const titleId = useId();
-  return <dialog ref={dialog} className={styles.mcpDialog} aria-labelledby={titleId}
-    onClose={(event) => { if (!event.currentTarget.open) { onClose(); } }}
-    onClick={(event) => { if (event.target === event.currentTarget) { event.currentTarget.close(); } }}>
-    <header className={styles.mcpDialogHeader}>
-      <h2 id={titleId}>经营分析看板</h2>
-      <button type="button" aria-label="关闭经营分析看板" onClick={() => dialog.current?.close()}>×</button>
-    </header>
-    {payload && <div className={styles.mcpDialogContent}>
-      <McpAppFrame payload={payload} title="经营分析看板" />
-    </div>}
-  </dialog>;
 }
 
 /** The workbench offers only a read-only, already computed dashboard result. */
@@ -210,19 +214,15 @@ class EmbeddedAppSession {
   };
 }
 
-function useFrameStatus(onFailure: FrameProps["onFailure"]) {
+function McpAppFrame({ payload, title, onSelectionCount, readOnly = false, onFailure }: FrameProps) {
+  const iframe = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(420);
   const [state, setState] = useState<FrameState>("loading");
   const fail = useEffectEvent((message = "Could not load the dashboard. Check the MCP service.") => {
     setState("error");
     onFailure?.(new Error(message));
   });
-  return { state, setState, fail };
-}
 
-function useAppFrame({ payload, onSelectionCount, readOnly = false, onFailure }: FrameProps) {
-  const iframe = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState(420);
-  const { state, setState, fail } = useFrameStatus(onFailure);
   useEffect(() => {
     if (!iframe.current?.contentWindow) { return; }
     const result = validatedResult(payload, readOnly);
@@ -231,18 +231,23 @@ function useAppFrame({ payload, onSelectionCount, readOnly = false, onFailure }:
     const app = new EmbeddedAppSession(readOnly, fail);
     return app.mount(iframe.current, payload, result, () => setState("ready"), setHeight, onSelectionCount);
   }, [payload, onSelectionCount, readOnly, setState]);
-  return { iframe, state, height };
-}
 
-function McpAppFrame(props: FrameProps) {
-  const { title } = props;
-  const { iframe, state, height } = useAppFrame(props);
-  return <>
-    {state === "loading" && <p className={styles.mcpSelection} role="status">正在加载{title}…</p>}
-    {state === "error" && <p className={styles.formError} role="alert">Could not load {title}. Check that the MCP service is running.</p>}
-    <iframe ref={iframe} title={title} className={styles.mcpFrame} style={{ height }} hidden={state !== "ready"}
-            tabIndex={0} sandbox="allow-scripts" referrerPolicy="no-referrer"/>
-  </>;
+  return (
+    <>
+      {state === "loading" && <p className={styles.mcpSelection} role="status">正在加载{title}…</p>}
+      {state === "error" && <p className={styles.formError} role="alert">Could not load {title}. Check that the MCP service is running.</p>}
+      <iframe
+        ref={iframe}
+        title={title}
+        className={styles.mcpFrame}
+        style={{ height }}
+        hidden={state !== "ready"}
+        tabIndex={0}
+        sandbox="allow-scripts"
+        referrerPolicy="no-referrer"
+      />
+    </>
+  );
 }
 
 async function readAppHtml(uri: string, signal: AbortSignal) {

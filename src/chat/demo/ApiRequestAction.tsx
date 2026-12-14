@@ -24,7 +24,7 @@ async function requestResult(endpoint: string, fetcher: typeof fetch, signal: Ab
   return { status: "success", result };
 }
 
-function useRequest({ endpoint = DEFAULT_ENDPOINT, fetcher = fetch }: ApiRequestActionProps) {
+export function ApiRequestAction({ endpoint = DEFAULT_ENDPOINT, fetcher = fetch }: ApiRequestActionProps) {
   const [state, setState] = useState<ApiRequestState>({ status: "loading" });
   useEffect(() => {
     const controller = new AbortController();
@@ -37,18 +37,26 @@ function useRequest({ endpoint = DEFAULT_ENDPOINT, fetcher = fetch }: ApiRequest
     });
     return () => controller.abort();
   }, [endpoint, fetcher]);
-  return state;
-}
 
-export function ApiRequestAction(props: ApiRequestActionProps) {
-  const state = useRequest(props);
   return (
     <div className="api-request-action">
-      {state.status === "loading" && <span className="api-request-status" role="status">Loading API response...</span>}
-      {state.status === "success" && (
-        <pre className="api-request-result" aria-label="API response"><code>{state.result}</code></pre>
-      )}
-      {state.status === "error" && <p className="api-request-error" role="alert">{state.message}</p>}
+      {state.status === "loading" ? (
+        <span className="api-request-status" role="status">
+          Loading API response...
+        </span>
+      ) : null}
+
+      {state.status === "success" ? (
+        <pre className="api-request-result" aria-label="API response">
+          <code>{state.result}</code>
+        </pre>
+      ) : null}
+
+      {state.status === "error" ? (
+        <p className="api-request-error" role="alert">
+          {state.message}
+        </p>
+      ) : null}
     </div>
   );
 }
