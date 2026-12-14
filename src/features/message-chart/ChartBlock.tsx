@@ -13,7 +13,7 @@ export function ChartBlock(props: BlockProps) {
   const parsed = useMemo(() => inspectChart(props.code), [props.code]);
   if (parsed === "worker") { return <BackgroundPreview {...props}/>; }
   if (parsed) { return <ChartPreview chart={parsed} onOpen={(index) => props.onOpen(parsed, index)}/>; }
-  if (props.code.length > MAX_CHART_TEXT) { return <p className={styles.pending}>图表内容过大，无法预览。</p>; }
+  if (props.code.length > MAX_CHART_TEXT) { return <p className={styles.pending}>This chart is too large to preview.</p>; }
   return <pre><code className="language-chart">{props.code}</code></pre>;
 }
 
@@ -28,7 +28,7 @@ async function loadPreview(code: string, prepare: BlockProps["prepare"], signal:
     const value = await prepare(code, signal);
     return signal.aborted ? { code } : { code, sample: readChartSample(value) };
   } catch (reason) {
-    return { code, error: reason instanceof Error ? reason.message : "无法生成图表预览。" };
+    return { code, error: reason instanceof Error ? reason.message : "Could not generate the chart preview." };
   }
 }
 

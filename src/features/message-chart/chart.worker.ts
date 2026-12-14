@@ -7,7 +7,7 @@ self.onmessage = async ({ data }: MessageEvent<WorkerRequest<ChartTask>>) => {
     const { output, transfer } = await processChart(input, mode === "worker-canvas");
     self.postMessage({ id, ok: true, output } satisfies WorkerReply, { transfer });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "图表计算失败。";
+    const message = error instanceof Error ? error.message : "Chart processing failed.";
     self.postMessage({ id, ok: false, error: message } satisfies WorkerReply);
   }
 };

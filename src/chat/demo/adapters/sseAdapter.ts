@@ -55,9 +55,9 @@ export class SseBackendTransport implements BackendTransport {
     this.activeRun = run;
 
     const stopWithError = (error: unknown) => {
-      if (run.stopped) return;
+      if (run.stopped) { return; }
       run.stopped = true;
-      if (this.activeRun === run) this.activeRun = undefined;
+      if (this.activeRun === run) { this.activeRun = undefined; }
       handlers.onError(toError(error));
     };
     const start = this.options.fetchEventSource ?? fetchEventSource;
@@ -80,7 +80,7 @@ export class SseBackendTransport implements BackendTransport {
         }
       },
       onmessage: (event) => {
-        if (run.stopped || !event.data.trim()) return;
+        if (run.stopped || !event.data.trim()) { return; }
         try {
           handlers.onMessage(
             this.options.parseMessage?.(event.data) ??
@@ -103,9 +103,9 @@ export class SseBackendTransport implements BackendTransport {
     }).catch(stopWithError);
 
     return () => {
-      if (run.stopped) return;
+      if (run.stopped) { return; }
       run.stopped = true;
-      if (this.activeRun === run) this.activeRun = undefined;
+      if (this.activeRun === run) { this.activeRun = undefined; }
       run.controller.abort();
     };
   }
@@ -127,7 +127,7 @@ export class SseBackendTransport implements BackendTransport {
 
   close(): void {
     const run = this.activeRun;
-    if (!run) return;
+    if (!run) { return; }
     run.stopped = true;
     this.activeRun = undefined;
     run.controller.abort();

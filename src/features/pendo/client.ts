@@ -37,19 +37,20 @@ export type TrackAgent = (...args:
   | [eventType: "user_reaction", agenticProperties: AgentReactionProperties, properties?: Record<string, unknown>]
 ) => void;
 
+const copyMessage = <T extends AgentMessageProperties>(message: T): T => ({
+  ...message,
+  ...(message.toolsUsed && { toolsUsed: [...message.toolsUsed] }),
+  ...(message.agentModelsUsed && { agentModelsUsed: [...message.agentModelsUsed] }),
+  ...(message.agentSubagentsUsed && { agentSubagentsUsed: [...message.agentSubagentsUsed] }),
+  ...(message.agentFilesUploaded && { agentFilesUploaded: message.agentFilesUploaded.map((file) => ({ ...file })) }),
+});
+
 /** Snapshot conversation data before the official startup queue receives it. */
 function snapshotAgentArgs(args: Parameters<TrackAgent>): Parameters<TrackAgent> {
-  const copyMessage = <T extends AgentMessageProperties>(message: T): T => ({
-    ...message,
-    ...(message.toolsUsed && { toolsUsed: [...message.toolsUsed] }),
-    ...(message.agentModelsUsed && { agentModelsUsed: [...message.agentModelsUsed] }),
-    ...(message.agentSubagentsUsed && { agentSubagentsUsed: [...message.agentSubagentsUsed] }),
-    ...(message.agentFilesUploaded && { agentFilesUploaded: message.agentFilesUploaded.map((file) => ({ ...file })) }),
-  });
   const properties = args[2] && { ...args[2] };
   if (args[0] === "user_reaction") {
     const message = copyMessage(args[1]);
-    if (message.agentUserReactionComments) message.agentUserReactionComments = [...message.agentUserReactionComments];
+    if (message.agentUserReactionComments) { message.agentUserReactionComments = [...message.agentUserReactionComments]; }
     return [args[0], message, properties];
   }
   return [args[0], copyMessage(args[1]), properties];
@@ -86,21 +87,21 @@ const properties = (value?: Record<string, unknown>) => {
 
 /** Direct window.pendo calls; the official snippet owns startup queueing. */
 export const track: Track = (event) => {
-  if (!isPendoEnabled()) return;
+  if (!isPendoEnabled()) { return; }
   try { getPendo()?.track?.(event.name, properties(event.properties)); } catch { /* Analytics must not affect the UI. */ }
 };
 
 export const trackAgent: TrackAgent = (...args) => {
-  if (!isPendoEnabled()) return;
+  if (!isPendoEnabled()) { return; }
   try {
     const sdk = getPendo();
-    if (!sdk?.trackAgent) return;
+    if (!sdk?.trackAgent) { return; }
     const [type, message, extra] = snapshotAgentArgs(args);
     sdk.trackAgent(type, message, properties(extra));
   } catch { /* Do not fall back to ordinary track. */ }
 };
 
 export function flushNow(options?: { hidden?: boolean; unload?: boolean }) {
-  if (!isPendoEnabled()) return;
+  if (!isPendoEnabled()) { return; }
   try { getPendo()?.flushNow?.(options); } catch { /* Best-effort delivery. */ }
 }

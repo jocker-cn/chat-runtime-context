@@ -521,7 +521,7 @@ describe("ExtensionPocPage", () => {
     fireEvent.change(screen.getByLabelText("Skill 名称"), { target: { value: "检查清单" } });
     fireEvent.change(screen.getByLabelText("描述"), { target: { value: "列出问题" } });
     fireEvent.click(screen.getByRole("button", { name: "发布" }));
-    await screen.findByText(/请填写 Skill 的工作流指令/);
+    await screen.findByText(/Enter workflow instructions for the Skill/);
     fireEvent.change(screen.getByLabelText("Skill 工作流指令"), { target: { value: "请列出问题。" } });
     fireEvent.click(screen.getByRole("button", { name: "发布" }));
     await screen.findByText(/已发布.*v1/);
@@ -1040,7 +1040,7 @@ describe("workbench integration", () => {
     click("股票列表");
     await panel().findByRole("tab", { name: "股票列表" });
     click("在工作台查看经营看板");
-    await panel().findByText(/看板数据不完整/);
+    await panel().findByText(/Incomplete dashboard data/);
     expect(panel().getByRole("tabpanel", { name: "经营分析看板" }).querySelector("iframe")).toBeNull();
     expect(connect).not.toHaveBeenCalled();
     click("关闭标签");
@@ -1071,7 +1071,7 @@ describe("workbench integration", () => {
     await waitFor(() => expect((screen.getByRole("button", { name: "发送 ↑" }) as HTMLButtonElement).disabled).toBe(false));
     expect(read).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole("button", { name: "在工作台查看经营看板" }));
-    await panel().findByText("无法显示该资源");
+    await panel().findByText("Cannot display this resource.");
     click("重试");
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     expect(controller.runtime.getSnapshot().status).toBe("running");
@@ -1100,7 +1100,7 @@ describe("workbench integration", () => {
     if (!(current instanceof WorkbenchStore)) throw new Error("Session workbench not created");
     const snapshot = vi.spyOn(current, "getSnapshot").mockImplementation(() => { throw new Error("broken shell"); });
     click("工作台");
-    await screen.findByText("工作台暂时不可用");
+    await screen.findByText("Workbench is temporarily unavailable.");
     expect(screen.getByRole("textbox", { name: /消息输入/ })).toBe(editor);
     expect(editor.textContent).toContain("草稿文字");
     snapshot.mockRestore();

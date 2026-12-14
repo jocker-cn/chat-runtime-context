@@ -16,7 +16,7 @@ async function send(path: string, options: RequestInit) {
     return await fetch(`${import.meta.env.VITE_APP_BASE_API || "/api"}/workspace${path}`, options);
   } catch (error) {
     if (options.signal?.aborted) { throw error; }
-    throw new Error("无法连接工作区服务，请检查网络后重试。");
+    throw new Error("Cannot connect to the workspace. Check your network and try again.");
   }
 }
 
@@ -26,8 +26,8 @@ export async function workspaceRequest<T>(path: string, method = "GET", body?: u
   if (response.status === 204) { return undefined as T; }
   const data = await response.json().catch(() => undefined);
   if (!response.ok || data === undefined) {
-    const fallback = response.status === 409 ? "版本已变化，请刷新后再操作。" :
-      response.status === 413 ? "文件包过大，请缩小后重新提交。" : "工作区请求失败，请稍后重试。";
+    const fallback = response.status === 409 ? "The version has changed. Refresh and try again." :
+      response.status === 413 ? "The package is too large. Reduce its size and try again." : "Workspace request failed. Try again later.";
     throw new Error(typeof data?.message === "string" ? data.message : fallback);
   }
   return data;

@@ -18,7 +18,7 @@ function useFilePreview(signal: AbortSignal) {
     const file = selectedFile(event);
     if (!file || loading) { return; }
     if (!/\.(md|txt|log|csv|json)$/i.test(file.name) || file.size > 1024 * 1024) {
-      return setPreview({ ...preview, error: "请选择不超过 1 MB 的 Markdown、TXT、LOG、CSV 或 JSON 文件。" });
+      return setPreview({ ...preview, error: "Choose a Markdown, TXT, LOG, CSV or JSON file up to 1 MB." });
     }
     setLoading(true);
     setPreview({ ...preview, error: undefined });
@@ -32,7 +32,7 @@ async function readFile(file: File, signal: AbortSignal, setPreview: Dispatch<Se
     const text = await file.text();
     if (!signal.aborted) { setPreview({ name: file.name, text }); }
   } catch {
-    if (!signal.aborted) { setPreview((old) => ({ ...old, error: "文件读取失败。" })); }
+    if (!signal.aborted) { setPreview((old) => ({ ...old, error: "Could not read the file." })); }
   } finally {
     if (!signal.aborted) { done(); }
   }

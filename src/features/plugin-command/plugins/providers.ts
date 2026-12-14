@@ -1,4 +1,4 @@
-import type { SkillSummary } from "../../ai-config";
+import type { SkillSummary } from "../../ai-config/skill";
 import { validatePlugin } from "../catalog";
 import { createId, type Command, type CommandBinding, type PluginBindings, type PluginManifest, type Resource } from "../contract";
 import { toolBinding, type McpService } from "./mcp";
@@ -81,9 +81,9 @@ export function bindingsFor(plugin: PluginManifest, presets: readonly ResourcePr
   const bindings: PluginBindings = Object.create(null);
   for (const command of plugin.commands) {
     const resource = command.resource && plugin.resources[command.resource];
-    if (!resource) { throw new Error(`「${command.name}」请选择资源。`); }
+    if (!resource) { throw new Error(`Select a resource for "${command.name}".`); }
     const binding = bindingFor(command, resource, presets);
-    if (!binding) { throw new Error(`「${command.name}」不支持所选资源与操作的组合。`); }
+    if (!binding) { throw new Error(`The selected resource does not support this action for "${command.name}".`); }
     if (Object.keys(binding).length) { bindings[command.id] = binding; }
   }
   return bindings;
@@ -102,7 +102,7 @@ export function validateConfiguration(plugin: PluginManifest, options: ResourceO
   for (const [id, resource] of Object.entries(result.resources)) {
     if (system && !result.commands.some((command) => command.resource === id)) { continue; }
     if (!options.some((option) => supports(option, resource))) {
-      throw new Error(`资源 ${resource.target} 已变化，请重新选择。`);
+      throw new Error(`Resource "${resource.target}" has changed. Select it again.`);
     }
   }
   return result;

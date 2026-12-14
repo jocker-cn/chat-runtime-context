@@ -16,8 +16,8 @@ interface Running {
   timer: ReturnType<typeof setTimeout>;
 }
 
-const cancelled = () => new DOMException("资源任务已取消。", "AbortError");
-const expired = () => new Error("资源计算超时，请重试。");
+const cancelled = () => new DOMException("Resource task cancelled.", "AbortError");
+const expired = () => new Error("Resource processing timed out. Try again.");
 
 /** A single CPU slot per workbench. Hidden tabs park, and an active tab preempts a preview. */
 export class ResourceScheduler {
@@ -37,7 +37,7 @@ export class ResourceScheduler {
   run(type: string, execution: WorkerExecution, input: unknown, signal: AbortSignal, tab?: Job["tab"]): Promise<unknown> {
     if (this.closed || signal.aborted) { return Promise.reject(cancelled()); }
     if (this.queue.length >= 32 || (!tab && this.queue.filter((job) => !job.tab).length >= 16)) {
-      return Promise.reject(new Error("等待处理的资源过多，请稍后重试。"));
+      return Promise.reject(new Error("Too many resources are queued. Try again later."));
     }
     return this.enqueue({ type, tab, input, execution, remaining: execution.timeoutMs ?? 10000 }, signal);
   }
@@ -122,7 +122,7 @@ export class ResourceScheduler {
     };
     worker.onerror = (event) => {
       event.preventDefault();
-      if (current()) { job.finish(new Error("资源计算失败，请重试。"), true); }
+      if (current()) { job.finish(new Error("Resource processing failed. Try again."), true); }
     };
     worker.onmessageerror = () => this.onReadError(job, worker);
     worker.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
@@ -131,12 +131,12 @@ export class ResourceScheduler {
   }
 
   private onReadError(job: Job, worker: Worker) {
-    if (this.running?.worker === worker) { job.finish(new Error("无法读取资源计算结果。"), true); }
+    if (this.running?.worker === worker) { job.finish(new Error("Could not read the worker result."), true); }
   }
 
   private complete(job: Job, data: WorkerReply) {
     if (data.ok === true) { job.finish(data.output); return; }
-    const message = typeof data.error === "string" ? data.error.slice(0, 200) : "资源计算结果无效。";
+    const message = typeof data.error === "string" ? data.error.slice(0, 200) : "Invalid worker result.";
     job.finish(new Error(message), true);
   }
 
@@ -145,12 +145,12 @@ export class ResourceScheduler {
     if (job.remaining <= 0) { return job.finish(expired(), true); }
     const id = ++this.nextId;
     try {
-      if (job.tab && !job.tab.allowed()) { return job.finish(new Error("资源不可用或无权访问。"), true); }
+      if (job.tab && !job.tab.allowed()) { return job.finish(new Error("Resource unavailable or access denied."), true); }
       const worker = job.execution.createWorker();
       this.listen(job, worker, id);
       worker.postMessage({ id, mode: job.tab ? job.execution.mode : "worker", input: job.input } satisfies WorkerRequest);
     } catch {
-      job.finish(new Error("无法启动资源计算，请检查浏览器的 Worker 支持和站点权限。"), true);
+      job.finish(new Error("Could not start the worker. Check browser support and site permissions."), true);
     }
   }
 }

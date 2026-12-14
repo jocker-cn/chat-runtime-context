@@ -1,17 +1,18 @@
 import type {DemoMessage} from "../demoMessage";
 
+const chart = {
+    title: "月度渠道订单量",
+    type: "line",
+    unit: "单",
+    labels: Array.from({length: 12}, (_, i) => `${i + 1}月`),
+    series: [
+        {name: "线上", data: [320, 285, 396, 442, 510, 718, 545, 569, 626, 685, 928, 856]},
+        {name: "门店", data: [245, 258, 271, 315, 367, 413, 394, 421, 478, 540, 602, 668]},
+    ],
+};
+
 /** Ordinary chat messages so the sample exercises the same Markdown, chart and Workbench adapters. */
 export function chartExample(): DemoMessage[] {
-    const chart = {
-        title: "月度渠道订单量",
-        type: "line",
-        unit: "单",
-        labels: Array.from({length: 12}, (_, i) => `${i + 1}月`),
-        series: [
-            {name: "线上", data: [320, 285, 396, 442, 510, 718, 545, 569, 626, 685, 928, 856]},
-            {name: "门店", data: [245, 258, 271, 315, 367, 413, 394, 421, 478, 540, 602, 668]},
-        ],
-    };
     return [
         {id: "question", role: "user", content: "对比这一年线上和门店的订单量，哪个月的总量最高？"},
         {id: "answer", role: "assistant", content: [

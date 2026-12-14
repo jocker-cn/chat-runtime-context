@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { skillEditorView, type SkillEditorModel } from "../../ai-config";
-import { SkillEditor } from "../../ai-config/ui/SkillEditor";
+import { SkillEditor, skillEditorView, type SkillEditorModel } from "../../ai-config/skill";
 import { WorkbenchStore, type WorkbenchTarget, type WorkbenchViewProps } from "../../workbench";
 import type { ResourceProvider, ResourceView } from "../../workbench";
 import { mcpPlugin } from "../plugins/mcp";
@@ -43,7 +42,7 @@ interface LibraryActions {
 
 async function resolveItem(workspace: PluginWorkspace, target: WorkbenchTarget, signal: AbortSignal): Promise<ResourceView> {
   const item = findItem(workspace.getSnapshot(), target);
-  if (!item) { throw new Error("资源已更新或已删除，请刷新目录。"); }
+  if (!item) { throw new Error("This resource was updated or deleted. Refresh the catalog."); }
   if (item.kind !== "skills") { return { title: item.name, view: "directory.detail", icon: "grid" }; }
   const model = await workspace.loadSkill({ id: item.id, revision: Number(target.revision) }, signal);
   const name = model.displayName || item.name;

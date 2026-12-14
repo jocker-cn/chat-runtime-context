@@ -8,42 +8,77 @@ export interface AiDefinitionRepository {
   getBlob(id: string): Promise<Uint8Array>;
   close(): void;
 }
+
+function checkIdentity(previous: DefinitionRecord, next: DefinitionRecord) {
+  if (previous.meta.kind !== next.meta.kind) { throw new AiConfigError("validation", "The definition type cannot be changed."); }
+  if (JSON.stringify(previous.meta.scope) !== JSON.stringify(next.meta.scope) || previous.meta.ownerId !== next.meta.ownerId) {
+    throw new AiConfigError("validation", "The scope and owner cannot be changed.");
+  }
+  if (previous.meta.etag === next.meta.etag) { throw new AiConfigError("conflict", "A new ETag is required for every write."); }
+}
+
 export function checkCommit(records: DefinitionRecord[], next: DefinitionRecord, expected: string | null) {
   const issues = validateDefinitionRecord(next);
-  if (issues.length) { throw new AiConfigError("validation", "定义记录无效。", issues); }
+  if (issues.length) { throw new AiConfigError("validation", "Invalid definition record.", issues); }
   const previous = records.find((record) => record.meta.id === next.meta.id);
-  if ((previous?.meta.etag ?? null) !== expected) { throw new AiConfigError("conflict", "配置已被其他页面修改。请重新载入，避免覆盖。"); }
-  if (previous && previous.meta.kind !== next.meta.kind) { throw new AiConfigError("validation", "已有定义不能更改类型。"); }
-  if (previous && (JSON.stringify(previous.meta.scope) !== JSON.stringify(next.meta.scope) || previous.meta.ownerId !== next.meta.ownerId)) { throw new AiConfigError("validation", "已有定义不能更改范围或所有者。"); }
-  if (previous && previous.meta.etag === next.meta.etag) { throw new AiConfigError("conflict", "写入需要新的 ETag。"); }
+  if ((previous?.meta.etag ?? null) !== expected) { throw new AiConfigError("conflict", "Another page changed this configuration. Reload before saving."); }
+  if (previous) { checkIdentity(previous, next); }
   if (records.some((record) => record.meta.id !== next.meta.id && record.meta.kind === next.meta.kind &&
     record.meta.scope.type === next.meta.scope.type && record.meta.scope.id === next.meta.scope.id && record.meta.slug === next.meta.slug)) {
-    throw new AiConfigError("conflict", "当前范围已存在同类型、同机器名的定义。");
+    throw new AiConfigError("conflict", "A definition with this type and name already exists in this scope.");
   }
-  if (previous && previous.revisions.some((revision) => JSON.stringify(next.revisions.find((item) => item.revision === revision.revision)) !== JSON.stringify(revision))) {
-    throw new AiConfigError("conflict", "已发布版本不可修改或移除。");
+  if (previous) { checkRevisions(previous, next); }
+}
+
+function checkRevisions(previous: DefinitionRecord, next: DefinitionRecord) {
+  const revisions = new Map(next.revisions.map((item) => [item.revision, item]));
+  for (const revision of previous.revisions) {
+    if (JSON.stringify(revisions.get(revision.revision)) !== JSON.stringify(revision)) {
+      throw new AiConfigError("conflict", "Published versions cannot be changed or removed.");
+    }
   }
 }
+
 export async function validateBlobWrites(writes: BlobWrite[]) {
   for (const write of writes) {
     const hash = await crypto.subtle.digest("SHA-256", new Uint8Array(write.bytes));
     const id = `sha256:${Array.from(new Uint8Array(hash), (value) => value.toString(16).padStart(2, "0")).join("")}`;
-    if (write.id !== id) { throw new AiConfigError("validation", "文件内容与寻址摘要不一致。"); }
+    if (write.id !== id) { throw new AiConfigError("validation", "The file content does not match its hash."); }
   }
 }
+
+interface MemoryData {
+  records: Map<string, DefinitionRecord>;
+  blobs: Map<string, Uint8Array>;
+}
+
+function readRecord({ records }: MemoryData, id: string) {
+  const record = records.get(id);
+  if (!record) { throw new AiConfigError("not_found", "Definition not found."); }
+  return structuredClone(record);
+}
+
+function readBytes({ blobs }: MemoryData, id: string) {
+  const bytes = blobs.get(id);
+  if (!bytes) { throw new AiConfigError("storage", "File content is missing."); }
+  return new Uint8Array(bytes);
+}
+
+async function commitMemory({ records, blobs }: MemoryData, record: DefinitionRecord, expected: string | null, writes: BlobWrite[]) {
+  await validateBlobWrites(writes);
+  checkCommit([...records.values()], record, expected);
+  const copy = structuredClone(record);
+  for (const file of writes) { blobs.set(file.id, new Uint8Array(file.bytes)); }
+  records.set(record.meta.id, copy);
+}
+
 export function createMemoryAiRepository(): AiDefinitionRepository {
-  const records = new Map<string, DefinitionRecord>(); const blobs = new Map<string, Uint8Array>();
+  const data: MemoryData = { records: new Map(), blobs: new Map() };
   return {
-    async list() { return [...records.values()].map((record) => structuredClone(record.meta)); },
-    async get(id) { const record = records.get(id); if (!record) { throw new AiConfigError("not_found", "定义不存在。"); } return structuredClone(record); },
-    async commit(record, expected, writes = []) {
-      await validateBlobWrites(writes);
-      checkCommit([...records.values()], record, expected);
-      const copy = structuredClone(record);
-      for (const file of writes) blobs.set(file.id, new Uint8Array(file.bytes));
-      records.set(record.meta.id, copy);
-    },
-    async getBlob(id) { const bytes = blobs.get(id); if (!bytes) { throw new AiConfigError("storage", "文件内容丢失。"); } return new Uint8Array(bytes); },
+    list: async () => [...data.records.values()].map((record) => structuredClone(record.meta)),
+    get: async (id) => readRecord(data, id),
+    getBlob: async (id) => readBytes(data, id),
+    commit: (record, expected, writes = []) => commitMemory(data, record, expected, writes),
     close() {},
   };
 }

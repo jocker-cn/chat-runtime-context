@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { SkillEditor } from "../../ai-config/ui/SkillEditor";
+import { SkillEditor } from "../../ai-config/skill";
 import { ExportSkill, Trial, useResourceActions } from "./ResourceActions";
 import type { PluginManifest } from "../contract";
 import { mcpOption } from "../plugins/providers";
@@ -61,8 +61,8 @@ function closeDialog({ locked, dirty, onClose }: Panel) {
 async function publish({ draft, item, workspace, onCreated, onFinish }: Panel) {
   if (draft.kind === "mcp") {
     const { id, revision, name, description, url, tools } = draft.mcp;
-    if (!name.trim()) { throw new Error("请填写服务名称。"); }
-    if (!tools.length) { throw new Error("请测试连接并选择至少一个工具。"); }
+    if (!name.trim()) { throw new Error("Enter a service name."); }
+    if (!tools.length) { throw new Error("Test the connection and select at least one tool."); }
     const head = await workspace.publishMcp({ id, revision, name: name.trim(), description, url: url.trim(), tools });
     if (onCreated) { onCreated(head); }
     else { onFinish?.(`已发布「${head.name}」v${head.revision}。可在插件中添加此服务。`); }
@@ -75,7 +75,7 @@ async function publish({ draft, item, workspace, onCreated, onFinish }: Panel) {
 function PluginFields({ plugin, update }: { plugin: PluginManifest; update(value: Draft): void }) {
   return <>
     <div className={styles.row}>
-      <label>插件名称<input maxLength={160} value={plugin.name} placeholder="例如，投研助手"
+      <label>插件名称<input maxLength={160} value={plugin.name} placeholder="输入插件名称"
         onChange={(e) => update({ kind: "plugins", plugin: { ...plugin, name: e.target.value } })}/></label>
       <label className={styles.iconInput}>图标<input maxLength={4} value={plugin.icon ?? ""} placeholder="可选"
         onChange={(e) => update({ kind: "plugins", plugin: { ...plugin, icon: e.target.value } })}/></label>

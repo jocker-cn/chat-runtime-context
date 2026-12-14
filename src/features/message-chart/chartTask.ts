@@ -119,7 +119,7 @@ async function paint(chart: ChartData, colors: string[]) {
 
 export async function processChart(input: ChartTask, canvas: boolean) {
   const data = parseDataset(input.code);
-  if (!data) { throw new Error("图表数据格式或大小不符合要求。"); }
+  if (!data) { throw new Error("Invalid chart format or size."); }
   if (!input.detail) { return { output: sampleChart(data), transfer: [] }; }
   const output = pack(data);
   if (canvas && input.colors) {

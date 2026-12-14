@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore} from "react";
+import {useCallback, useMemo, useRef, useState, useSyncExternalStore, type RefObject} from "react";
 import {
     ChatRuntimeView, ChatTurnNavigationRail, useChatTurnNavigation,
     createChatExtensionStore, findChatMessageById,
@@ -6,14 +6,13 @@ import {
 } from "../../../core";
 import {demoRenderer, type DemoChatExtensions} from "../demoRenderer";
 import {getDemoMessageText, type DemoMessage} from "../demoMessage";
-import {createExtensionPocRuntime, type ChatSubmission} from "./extensionPocRuntime";
-import {chatData, type PocChatSession} from "./chatHistory";
-import {chartExample} from "./chartExample";
+import {useChatSession, type ChatPageProps} from "./useChatSession";
 import {ModelControls} from "./ModelControls";
 import {
-    CommandComposer, CommandMessageContent, getPluginWorkspace,
-    toCommandRequest, usePluginCatalog, type ComposerApi,
-} from "../../../features/plugin-command";
+    CommandComposer, CommandMessageContent,
+    toCommandRequest, type ComposerApi, type CommandComposerProps, type CommandCatalog,
+} from "../../../features/plugin-command/composer";
+import {getPluginWorkspace, usePluginCatalog} from "../../../features/plugin-command";
 import {compactMode} from "./plugins/compact";
 import {pocResources} from "./plugins/resources";
 import {stockCommands} from "../../../features/stocks/commands";
@@ -29,241 +28,174 @@ const workflowModes = [
     {id: "icons", label: "Status icons"},
 ] as const;
 
-/** A single session page. History, Runtime and message interactions stay here. */
-export function ExtensionPocPage({sessionId, example = false, onCreated}: {
-    sessionId?: string;
-    example?: boolean;
-    onCreated?(id: string): void;
+type Session = ReturnType<typeof useChatSession>;
+type Reference = { id: string; text: string };
+type ChatActions = ReturnType<typeof useChatActions>;
+
+function previewTurn({inputMessage, selectedMessages}: {
+    inputMessage: DemoMessage;
+    selectedMessages?: readonly DemoMessage[];
 }) {
-    const threadId = sessionId ?? (example ? "chart-example" : "empty-draft");
-    const [session, setSession] = useState<PocChatSession & {messages: DemoMessage[]} | undefined>(() => {
-        if (sessionId) { return; }
-        return {id: threadId, title: example ? "图表示例" : "新对话", messages: example ? chartExample() : []};
-    });
-    const history = session?.id === threadId ? session.messages : undefined;
-    const title = session?.id === threadId ? session.title : "新对话";
-    const [historyError, setHistoryError] = useState("");
-    const [reload, setReload] = useState(0);
-    useEffect(() => {
-        if (!sessionId || session?.id === sessionId) { return; }
-        let active = true;
-        setHistoryError("");
-        void Promise.all([chatData.getSession(sessionId), chatData.getHistory(sessionId)]).then(([metadata, messages]) => {
-            if (!active) { return; }
-            setSession({...metadata, messages});
-        }).catch((reason: unknown) => {
-            if (active) { setHistoryError(reason instanceof Error ? reason.message : "聊天记录暂时无法加载。"); }
-        });
-        return () => {
-            active = false;
-        };
-    }, [sessionId, session?.id, reload]);
+    const title = getDemoMessageText(inputMessage);
+    const response = selectedMessages?.find((message) => message.role === "assistant");
+    const body = response && getDemoMessageText(response).slice(0, 500).replace(/^ {0,3}(?:`{3,}|~{3,})[ \t]*chart\b[\s\S]*/im, "〔图表〕");
+    return {title, body, ariaLabel: `预览：${title}`};
+}
 
-    const controller = useMemo(() => createExtensionPocRuntime({
-        threadId,
-        sseUrl: import.meta.env.VITE_COPILOT_SSE_URL,
-        history,
-    }), [threadId, history]);
-    const lifecycle = useRef(0);
-    const currentController = useRef(controller);
-    const mounted = useRef(false);
-    useEffect(() => {
-        currentController.current = controller;
-        mounted.current = true;
-        const version = ++lifecycle.current;
-        // Loading, StrictMode remounts and opening settings must not rewrite an unchanged transcript.
-        let last = history ? controller.historyKey() : undefined;
-        let active = true;
-        const save = () => {
-            if (!sessionId || !history) { return; }
-            const next = controller.historyKey();
-            if (next === last) { return; }
-            last = next;
-            void chatData.saveHistory(sessionId, controller.readHistory()).catch((reason: unknown) => {
-                if (last === next) { last = undefined; }
-                if (active) { setFormError(`聊天记录保存失败，${reason instanceof Error ? reason.message : String(reason)}`); }
-            });
+function useChatActions({controller, example, setFormError}: Session) {
+    const viewport = useRef<HTMLDivElement>(null);
+    const composer = useRef<ComposerApi>(null);
+    const [reference, setReference] = useState<Reference>();
+    const {store, messages, dock} = useChatWorkbench(controller, composer, viewport, setFormError);
+    const extensions = useMemo<DemoChatExtensions>(() => {
+        const navigateToMessage = (id: string) => {
+            setFormError(revealReferencedMessage(viewport.current, id) ? "" : "The original message was deleted or is hidden in this branch.");
         };
-        const unsubscribe = controller.runtime.subscribe(() => {
-            const status = controller.runtime.getSnapshot().status;
-            if (status !== "running" && status !== "closed") { save(); }
-        });
-        return () => {
-            active = false;
-            mounted.current = false;
-            unsubscribe();
-            save();
-            queueMicrotask(() => {
-                if (currentController.current !== controller || lifecycle.current === version) { void controller.dispose(); }
-            });
-        };
-    }, [controller, history, sessionId]);
+        const actions = messageActions(controller, composer, setReference, example);
+        return Object.assign(createChatExtensionStore(), actions, {workbench: messages, navigateToMessage});
+    }, [controller, messages, example, setFormError]);
+    return {viewport, composer, store, dock, extensions, reference, setReference};
+}
 
+function messageActions(controller: Session["controller"], composer: RefObject<ComposerApi | null>,
+                        setReference: (value?: Reference) => void, example: boolean) {
+    const resolveMessageById = (id: string) => findChatMessageById(controller.runtime, id);
+    const refer = (message?: DemoMessage) => setReference(message && {id: message.id, text: controller.readText(message)});
+    return {
+        allowMessageEditing: !example, showApiRequest: !example,
+        responseTraces: example ? undefined : controller.responseTraces,
+        readMessageText: controller.readText, resolveResponseTrace: controller.resolveResponseTrace,
+        getWorkflowMode, resolveMessageById, renderUserContent,
+        chatFromHere: example ? undefined : refer,
+        editCommandDraft: (message: DemoMessage) => restoreMessage(composer.current, message, () => {
+            refer(message.referencedMessageId ? resolveMessageById(message.referencedMessageId) : undefined);
+        }),
+    };
+}
+
+function renderUserContent(message: DemoMessage) {
+    return <CommandMessageContent draft={message.commandDraft} text={getDemoMessageText(message)}/>;
+}
+
+function restoreMessage(composer: ComposerApi | null, message: DemoMessage, restoreReference: () => void) {
+    if (!composer || !message.commandDraft) { return; }
+    if (composer.getDraft().length && !window.confirm("用这条消息替换当前草稿？")) { return; }
+    restoreReference();
+    composer.restoreDraft(message.commandDraft);
+}
+
+function WorkflowModes({store}: {store: DemoChatExtensions}) {
+    const subscribe = useCallback((notify: () => void) => store.subscribe(...workflowModeExtension, notify), [store]);
+    const readMode = () => store.getWorkflowMode?.();
+    const selected = useSyncExternalStore(subscribe, readMode, readMode);
+    return <div className={styles.workflowModes} role="group" aria-label="工作流展示">
+        <p>工作流展示</p>
+        {workflowModes.map(({id, label}) => (
+            <button type="button" key={id} aria-pressed={selected === id}
+                    onClick={() => store.set<WorkflowMode>(...workflowModeExtension, id)}>
+                {label}
+            </button>
+        ))}
+    </div>;
+}
+
+function ChatSettings({extensions, session}: {extensions: DemoChatExtensions; session: Session}) {
+    return <div className={styles.chatSettings}>
+        <WorkflowModes store={extensions}/>
+        <label className={styles.agentToggle}>
+            <span>
+                <strong>Agent B</strong>
+                <small>开启后按轮次与 Agent A 对比</small>
+            </span>
+            <input type="checkbox" checked={session.secondaryEnabled}
+                   onChange={(event) => session.setSecondaryEnabled(event.target.checked)}/>
+        </label>
+    </div>;
+}
+
+function ReferenceChip({actions}: {actions: ChatActions}) {
+    const {reference, extensions, setReference} = actions;
+    if (!reference) { return null; }
+    return <div className={styles.selectedChip}>
+        <strong>Chat from here</strong>
+        <button type="button" className={styles.referenceLink} title={reference.text} aria-label="定位引用的原消息"
+                onClick={() => extensions.navigateToMessage?.(reference.id)}>{reference.text}</button>
+        <button type="button" onClick={() => setReference(undefined)} aria-label="移除引用">×</button>
+    </div>;
+}
+
+function commandSender(catalog: CommandCatalog, send: Session["send"], actions: ChatActions): CommandComposerProps["onSend"] {
+    if (!send) { return; }
+    const {reference, setReference} = actions;
+    return async (submission, draft) => {
+        await send({
+            text: submission.text, referencedMessageId: reference?.id,
+            command: toCommandRequest(catalog, submission),
+            commandDraft: draft.some((part) => part.kind === "ref") ? draft : undefined,
+        });
+        setReference((current) => current?.id === reference?.id ? undefined : current);
+    };
+}
+
+interface ChatContent {
+    session: Session;
+    actions: ChatActions;
+}
+
+function SessionComposer({session, actions, catalog}: ChatContent & {catalog: CommandCatalog}) {
+    return <div className={styles.composerArea}>
+        {session.formError && <p className={styles.formError} role="alert">{session.formError}</p>}
+        <CommandComposer catalog={catalog} ref={actions.composer} toolbarExtra={<ModelControls/>}
+                         disabled={!session.ready} onSend={commandSender(catalog, session.send, actions)}>
+            <ReferenceChip actions={actions}/>
+        </CommandComposer>
+    </div>;
+}
+
+function Conversation({session: {controller: {runtime}, ready}, actions: {viewport, extensions}}: ChatContent) {
+    const viewportAdapter = useMemo(() => createSessionViewportAdapter(() => viewport.current), [viewport]);
+    const navigation = useChatTurnNavigation({runtime, viewportAdapter, getPreview: previewTurn});
+    return <div className={styles.chatBody}>
+        <ChatTurnNavigationRail navigation={navigation} ariaLabel="对话轮次导航" className={styles.navigationRail}
+                                markerClassName={styles.navigationMarker} tooltipClassName={styles.navigationTooltip}/>
+        <div ref={viewport} className={styles.chatViewport}>
+            <ChatRuntimeView runtime={runtime} renderer={demoRenderer} extensions={extensions} renderInput={renderDemoInput}
+                             classNames={{root: styles.runtime, branch: styles.branch}}
+                             empty={ready && <p className={styles.chatEmpty}>从下方输入框开始对话。</p>}
+                             loadingIndicator={<p className={styles.loading}>正在生成回复…</p>}/>
+        </div>
+    </div>;
+}
+
+function SessionPanel({session, actions, catalog}: ChatContent & {catalog: CommandCatalog}) {
+    const header = <div className={styles.chatHeader}><h2>{session.title}</h2>
+        {session.example && <small>本地示例 · 仅体验，不发送或保存</small>}
+    </div>;
+    return <ResponsiveSidePanel title="聊天设置" workbench={actions.store} dock={actions.dock} header={header}
+                                panel={<ChatSettings extensions={actions.extensions} session={session}/>}>
+        {session.historyError && <p role="alert" className={styles.historyRetry}>{session.historyError}
+            <button type="button" onClick={session.retry}>重试加载</button>
+        </p>}
+        <Conversation session={session} actions={actions}/>
+        <SessionComposer session={session} actions={actions} catalog={catalog}/>
+    </ResponsiveSidePanel>;
+}
+
+/** The page owns a single chat. Cards receive only the registered message interactions. */
+export function ExtensionPocPage(props: ChatPageProps) {
+    const session = useChatSession(props);
+    const actions = useChatActions(session);
     const [compact, setCompact] = useState(false);
     const internal = useMemo(() => [compactMode(setCompact), stockCommands], []);
     const catalog = usePluginCatalog(getPluginWorkspace(pocResources), internal);
-    const composer = useRef<ComposerApi>(null);
-    const [secondaryEnabled, setSecondaryEnabled] = useState(true);
-    const [reference, setReference] = useState<{ id: string; text: string }>();
-    const [formError, setFormError] = useState("");
-    const viewportRef = useRef<HTMLDivElement>(null);
-    const {store: workbench, messages, dock} = useChatWorkbench(controller, composer, viewportRef, setFormError);
-    const viewportAdapter = useMemo(() => createSessionViewportAdapter(() => viewportRef.current), []);
-    const getPreview = useCallback(({inputMessage, selectedMessages}: {
-        inputMessage: DemoMessage;
-        selectedMessages?: readonly DemoMessage[];
-    }) => {
-        const title = getDemoMessageText(inputMessage);
-        const response = selectedMessages?.find((message) => message.role === "assistant");
-        const body = response && getDemoMessageText(response).slice(0, 500).replace(/^ {0,3}(?:`{3,}|~{3,})[ \t]*chart\b[\s\S]*/im, "〔图表〕");
-        return {title, body, ariaLabel: `预览：${title}`};
-    }, []);
-    const navigation = useChatTurnNavigation({runtime: controller.runtime, viewportAdapter, getPreview});
-    useEffect(() => {
-        controller.setSecondaryAgentEnabled(secondaryEnabled);
-    }, [controller, secondaryEnabled]);
-    const sessionExtensions = useMemo<DemoChatExtensions>(() => Object.assign(createChatExtensionStore(), {
-        allowMessageEditing: !example,
-        showApiRequest: !example,
-        workbench: messages,
-        readMessageText: controller.readText,
-        getWorkflowMode,
-        responseTraces: example ? undefined : controller.responseTraces,
-        resolveResponseTrace: controller.resolveResponseTrace,
-        resolveMessageById: (id: string) => findChatMessageById(controller.runtime, id),
-        renderUserContent: (message: DemoMessage) => (
-            <CommandMessageContent draft={message.commandDraft} text={getDemoMessageText(message)}/>
-        ),
-        editCommandDraft: (message: DemoMessage) => {
-            if (!composer.current || !message.commandDraft) { return; }
-            if (composer.current.getDraft().length && !window.confirm("用这条消息替换当前草稿？")) { return; }
-            const original = message.referencedMessageId && findChatMessageById(controller.runtime, message.referencedMessageId);
-            setReference(original ? {id: original.id, text: controller.readText(original)} : undefined);
-            composer.current.restoreDraft(message.commandDraft);
-        },
-        chatFromHere: example ? undefined : (message: DemoMessage) => setReference({id: message.id, text: controller.readText(message)}),
-        navigateToMessage: (id: string) => {
-            setFormError(revealReferencedMessage(viewportRef.current, id) ? "" : "原消息已删除或当前分支不可见。");
-        },
-    }), [controller, messages, example]);
-    const readWorkflowMode = () => sessionExtensions.getWorkflowMode?.();
-    const workflowMode = useSyncExternalStore(
-        useCallback((notify: () => void) => sessionExtensions.subscribe(...workflowModeExtension, notify), [sessionExtensions]),
-        readWorkflowMode,
-        readWorkflowMode,
-    );
-    const [starting, setStarting] = useState(false);
-    const created = useRef<PocChatSession>(undefined);
-    const firstMessage = useRef<ChatSubmission>(undefined);
-    const enqueue = (id: string, message: ChatSubmission) => {
-        controller.queue.enqueue(message);
-        setReference((current) => current?.id === message.referencedMessageId ? undefined : current);
-        setFormError("");
-        if (title !== "新对话") { return; }
-        const characters = Array.from(message.text.trim().replace(/\s+/g, " "));
-        const name = characters.slice(0, 24).join("") + (characters.length > 24 ? "…" : "");
-        setSession((current) => current?.id === id ? {...current, title: name} : current);
-        void chatData.renameSession(id, name).catch((reason: unknown) => setFormError(String(reason)));
-    };
-    const sendMessage = async (message: ChatSubmission) => {
-        if (sessionId) { return enqueue(sessionId, message); }
-        if (!onCreated || example) { return; }
-        // No real session yet. A failed create/read rejects onSend and keeps the editor draft intact.
-        const version = lifecycle.current;
-        setStarting(true);
-        try {
-            const metadata = created.current ??= await chatData.createSession();
-            if (!mounted.current || lifecycle.current !== version) { return; }
-            const messages = await chatData.getHistory(metadata.id);
-            if (!mounted.current || lifecycle.current !== version) { return; }
-            firstMessage.current = message;
-            setSession({...metadata, messages});
-            onCreated(metadata.id);
-        } finally {
-            setStarting(false);
-        }
-    };
-    const handoff = useEffectEvent(enqueue);
-    useEffect(() => {
-        if (!history || !sessionId || sessionId !== created.current?.id || !firstMessage.current) { return; }
-        const message = firstMessage.current;
-        firstMessage.current = undefined;
-        handoff(sessionId, message);
-    }, [sessionId, history]);
-
-    if (!history && !historyError) { return <div className={styles.chatEmpty} aria-busy="true">
-        <p role="status">正在加载聊天记录…</p>
-    </div>; }
-
-    return (
-        <section className={styles.chatColumn} data-compact={compact} aria-label={`聊天：${title}`}>
-            {!example && <PendoChatSidecar runtime={controller.runtime} queue={controller.queue} secondaryEnabled={secondaryEnabled}/>}
-            <ResponsiveSidePanel
-                title="聊天设置" workbench={workbench} dock={dock}
-                header={<div className={styles.chatHeader}><h2>{title}</h2>
-                    {example && <small>本地示例 · 仅体验，不发送或保存</small>}
-                </div>}
-                panel={(
-                    <div className={styles.chatSettings}>
-                        <div className={styles.workflowModes} role="group" aria-label="工作流展示">
-                            <p>工作流展示</p>
-                            {workflowModes.map(({id, label}) => (
-                                <button type="button" key={id} aria-pressed={workflowMode === id}
-                                        onClick={() => sessionExtensions.set<WorkflowMode>(...workflowModeExtension, id)}>
-                                    {label}
-                                </button>
-                            ))}
-                        </div>
-                        <label className={styles.agentToggle}>
-                            <span>
-                                <strong>Agent B</strong>
-                                <small>开启后按轮次与 Agent A 对比</small>
-                            </span>
-                            <input
-                                type="checkbox"
-                                checked={secondaryEnabled}
-                                onChange={(event) => setSecondaryEnabled(event.target.checked)}
-                            />
-                        </label>
-                    </div>
-                )}
-            >
-                {historyError && <p role="alert" className={styles.historyRetry}>{historyError}
-                    <button type="button" onClick={() => setReload((value) => value + 1)}>重试加载</button>
-                </p>}
-                <div className={styles.chatBody}>
-                    <ChatTurnNavigationRail navigation={navigation} ariaLabel="对话轮次导航"
-                                            className={styles.navigationRail} markerClassName={styles.navigationMarker}
-                                            tooltipClassName={styles.navigationTooltip}/>
-                    <div ref={viewportRef} className={styles.chatViewport}>
-                        <ChatRuntimeView runtime={controller.runtime} renderer={demoRenderer} extensions={sessionExtensions}
-                                         renderInput={renderDemoInput}
-                                         classNames={{root: styles.runtime, branch: styles.branch}}
-                                         empty={history && <p className={styles.chatEmpty}>从下方输入框开始对话。</p>}
-                                         loadingIndicator={<p className={styles.loading}>正在生成回复…</p>}/>
-                    </div>
-                </div>
-
-                <div className={styles.composerArea}>
-                    {formError && <p className={styles.formError} role="alert">{formError}</p>}
-                    <CommandComposer catalog={catalog} ref={composer} toolbarExtra={<ModelControls/>} disabled={!history}
-                        onSend={example || starting || (!sessionId && !onCreated) ? undefined : (submission, draft) => sendMessage({
-                            text: submission.text, referencedMessageId: reference?.id,
-                            command: toCommandRequest(catalog, submission),
-                            commandDraft: draft.some((part) => part.kind === "ref") ? draft : undefined,
-                        })}>
-                        {reference && <div className={styles.selectedChip}>
-                            <strong>Chat from here</strong>
-                            <button type="button" className={styles.referenceLink} title={reference.text}
-                                    aria-label="定位引用的原消息"
-                                    onClick={() => sessionExtensions.navigateToMessage?.(reference.id)}>{reference.text}</button>
-                            <button type="button" onClick={() => setReference(undefined)} aria-label="移除引用">×</button>
-                        </div>}
-                    </CommandComposer>
-                </div>
-            </ResponsiveSidePanel>
-        </section>
-    );
+    if (!session.ready && !session.historyError) {
+        return <div className={styles.chatEmpty} aria-busy="true"><p role="status">正在加载聊天记录…</p></div>;
+    }
+    const {runtime, queue} = session.controller;
+    return <section className={styles.chatColumn} data-compact={compact} aria-label={`聊天：${session.title}`}>
+        {!session.example && <PendoChatSidecar runtime={runtime} queue={queue} secondaryEnabled={session.secondaryEnabled}/>}
+        <SessionPanel session={session} actions={actions} catalog={catalog}/>
+    </section>;
 }
 
 function getWorkflowMode(this: ChatExtensionStore): WorkflowMode {

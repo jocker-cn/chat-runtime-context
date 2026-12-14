@@ -1,16 +1,16 @@
 import { createIndexedDB } from "../../../core/indexedDB";
-import { AiConfigError, type DefinitionRecord } from "../domain/models";
+import { AiConfigError, type BlobWrite, type DefinitionRecord } from "../domain/models";
 import { checkCommit, validateBlobWrites, type AiDefinitionRepository } from "./repository";
 import { validateDefinitionRecord } from "../domain/validation";
 
 const storageError = (cause: unknown): never => {
   if (cause instanceof AiConfigError) { throw cause; }
-  throw new AiConfigError("storage", "本地存储操作失败，请检查浏览器权限或存储配额。未保存的内容仍保留在编辑器中。");
+  throw new AiConfigError("storage", "Local storage failed. Check browser permissions and available storage. Your edits are still in the editor.");
 };
 function domainRecord(stored: DefinitionRecord & { identity?: string }): DefinitionRecord {
   const { identity: _identity, ...domain } = stored;
   const issues = validateDefinitionRecord(domain);
-  if (issues.length) { throw new AiConfigError("storage", "本地定义的格式或版本不支持。", issues); }
+  if (issues.length) { throw new AiConfigError("storage", "Unsupported local definition format or version.", issues); }
   return domain;
 }
 export const aiDatabaseName = "chat-runtime.ai-config.v1";
@@ -19,8 +19,8 @@ type AiStores = {
   blobs: { key: string; value: Uint8Array };
 };
 
-export function createIndexedDbAiRepository(name = aiDatabaseName): AiDefinitionRepository {
-  const database = createIndexedDB<AiStores>({
+function openDatabase(name: string) {
+  return createIndexedDB<AiStores>({
     name,
     version: 1,
     upgrade({ database, oldVersion }) {
@@ -30,32 +30,46 @@ export function createIndexedDbAiRepository(name = aiDatabaseName): AiDefinition
       database.createObjectStore("blobs");
     },
   });
+}
+
+type Database = ReturnType<typeof openDatabase>;
+
+async function commit(database: Database, record: DefinitionRecord, expected: string | null, blobs: BlobWrite[]) {
+  await validateBlobWrites(blobs);
+  await database.transaction(["definitions", "blobs"], "readwrite", async (tx) => {
+    const definitions = tx.store("definitions");
+    const records = (await definitions.getAll()).map(domainRecord);
+    checkCommit(records, record, expected);
+    const { scope, kind, slug } = record.meta;
+    const identity = JSON.stringify([scope.type, scope.id, kind, slug]);
+    await definitions.put({ ...record, identity });
+    for (const blob of blobs) {
+      await tx.store("blobs").put(new Uint8Array(blob.bytes), blob.id);
+    }
+  });
+}
+
+async function getRecord(database: Database, id: string) {
+  const record = await database.get("definitions", id);
+  if (!record) { throw new AiConfigError("not_found", "Definition not found."); }
+  return domainRecord(record);
+}
+
+async function getBlob(database: Database, id: string) {
+  const bytes = await database.get("blobs", id);
+  if (!(bytes instanceof Uint8Array)) { throw new AiConfigError("storage", "Skill file content not found."); }
+  return bytes;
+}
+
+export function createIndexedDbAiRepository(name = aiDatabaseName): AiDefinitionRepository {
+  const database = openDatabase(name);
   return {
-    async list() { try {
-      const records = await database.getAll("definitions");
-      return records.map((record) => domainRecord(record).meta);
-    } catch (error) { return storageError(error); } },
-    async get(id) { try {
-      const record = await database.get("definitions", id);
-      if (!record) { throw new AiConfigError("not_found", "定义不存在。"); }
-      return domainRecord(record);
-    } catch (error) { return storageError(error); } },
-    async commit(record, expected, blobs = []) { try {
-      await validateBlobWrites(blobs);
-      await database.transaction(["definitions", "blobs"], "readwrite", async (tx) => {
-        const definitions = tx.store("definitions");
-        const records = (await definitions.getAll()).map(domainRecord);
-        checkCommit(records, record, expected);
-        const identity = JSON.stringify([record.meta.scope.type, record.meta.scope.id, record.meta.kind, record.meta.slug]);
-        await definitions.put({ ...record, identity });
-        for (const blob of blobs) await tx.store("blobs").put(new Uint8Array(blob.bytes), blob.id);
-      });
-    } catch (error) { storageError(error); } },
-    async getBlob(id) { try {
-      const bytes = await database.get("blobs", id);
-      if (!(bytes instanceof Uint8Array)) { throw new AiConfigError("storage", "Skill 文件内容不存在。"); }
-      return bytes;
-    } catch (error) { return storageError(error); } },
-    close() { database.close(); },
+    list: () => database.getAll("definitions")
+      .then((records) => records.map((record) => domainRecord(record).meta))
+      .catch(storageError),
+    get: (id) => getRecord(database, id).catch(storageError),
+    commit: (record, expected, blobs = []) => commit(database, record, expected, blobs).catch(storageError),
+    getBlob: (id) => getBlob(database, id).catch(storageError),
+    close: () => database.close(),
   };
 }

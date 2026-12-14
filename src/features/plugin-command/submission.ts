@@ -9,17 +9,17 @@ export class SubmissionError extends Error {
 
 function resolveReference(catalog: CommandCatalog, part: CommandReference, entries: Map<string, RegisteredCommand>,
   groups: Set<string>) {
-  if (!part.refId || entries.has(part.refId)) { throw new Error("引用 ID 无效或重复，请移除后重新选择。"); }
+  if (!part.refId || entries.has(part.refId)) { throw new Error("Invalid or duplicate reference ID. Remove the reference and select it again."); }
   const entry = catalog.require(part);
   createReference(entry, part.refId, part);
   const group = entry.command.select !== "action" && entry.command.exclusiveGroup;
-  if (group && groups.has(group)) { throw new Error("同组命令只能保留一个，请移除其中一个。"); }
+  if (group && groups.has(group)) { throw new Error("Only one command per group is allowed. Remove the extra command."); }
   if (group) { groups.add(group); }
   entries.set(part.refId, entry);
 }
 
 function referenceError(part: CommandReference, error: unknown, fallback: string) {
-  return new SubmissionError(`「${part.label}」${error instanceof Error ? error.message : fallback}`, part.refId);
+  return new SubmissionError(`"${part.label}" ${error instanceof Error ? error.message : fallback}`, part.refId);
 }
 
 export function validateDraft(catalog: CommandCatalog, draft: CommandDraft) {
@@ -30,7 +30,7 @@ export function validateDraft(catalog: CommandCatalog, draft: CommandDraft) {
     try {
       resolveReference(catalog, part, entries, groups);
     } catch (error) {
-      throw referenceError(part, error, "引用无效。");
+      throw referenceError(part, error, "Invalid reference.");
     }
   }
   return entries;
@@ -45,7 +45,7 @@ function checkResult(result: Prepared) {
     && !Array.isArray(result.args) && isJson(result.args)) {
     return { kind: "intent" as const, args: structuredClone(result.args) };
   }
-  throw new Error("发送处理返回了无效参数。");
+  throw new Error("The submission handler returned invalid arguments.");
 }
 
 function draftView(draft: CommandDraft): DraftView {
@@ -56,7 +56,7 @@ function draftView(draft: CommandDraft): DraftView {
 
 function assertUnchanged(catalog: CommandCatalog, entries: Map<string, RegisteredCommand>) {
   for (const [refId, entry] of entries) {
-    if (catalog.find(entry) !== entry) { throw new SubmissionError(`「${entry.command.name}」已变更，请重新选择。`, refId); }
+    if (catalog.find(entry) !== entry) { throw new SubmissionError(`"${entry.command.name}" has changed. Select it again.`, refId); }
   }
 }
 
@@ -75,7 +75,7 @@ class Submission {
 
   private reference(entry: RegisteredCommand, part: CommandReference) {
     const { command, binding } = entry;
-    if (this.catalog.require(part) !== entry || command.select === "action") { throw new Error("命令已变化，请重新选择。"); }
+    if (this.catalog.require(part) !== entry || command.select === "action") { throw new Error("The command has changed. Select it again."); }
     if (command.submit === "text") { return this.append(binding.formatText?.(part.value) ?? part.label); }
     if (command.submit === "prepare") { return this.prepare(entry, part); }
     this.parts.push({ kind: "reference", ...commandKey(entry), refId: part.refId });
@@ -101,7 +101,7 @@ class Submission {
         if (pending) { await pending; }
       } catch (error) {
         this.signal.throwIfAborted();
-        throw referenceError(part, error, "发送准备失败。");
+        throw referenceError(part, error, "Could not prepare the message.");
       }
     }
     this.signal.throwIfAborted();
@@ -118,7 +118,7 @@ export async function prepareSubmission(
   const draft = structuredClone(snapshot);
   const entries = validateDraft(catalog, draft);
   if (!draft.some((part) => part.kind === "text" ? part.text.trim() : entries.get(part.refId)?.binding.formatText)) {
-    throw new SubmissionError("请补充要发送的问题。");
+    throw new SubmissionError("Enter a question before sending.");
   }
   return new Submission(catalog, draftView(draft), signal).build(draft, entries, submissionId);
 }

@@ -24,27 +24,40 @@ function isolated(action: () => void) {
   try { action(); } catch { /* Read-only observation is optional. */ }
 }
 
+type Branch = ReturnType<ObservableRuntime["getSnapshot"]>["branchesById"][string];
+type Run = { status: string; startedAt?: number };
+
+// IDs, messages, tool arguments and errors never cross the analytics port.
+function reportRun(branch: Branch, elapsed: number, track: Track) {
+  const agent = branch.sourceId === "agent-a" || branch.sourceId === "agent-b" ? branch.sourceId : "other";
+  isolated(() => track({
+    name: "agent_run_finished",
+    properties: { agent, outcome: branch.status, duration_ms: Math.max(0, elapsed) },
+  }));
+}
+
+function observeRun(branch: Branch, previous: Run | undefined, track: Track, now: () => number): Run {
+  const { status } = branch;
+  if (previous?.status === status) { return previous; }
+  if (status === "running") { return { status, startedAt: now() }; }
+  if (previous?.startedAt === undefined) { return { status }; }
+  if (!["completed", "error", "cancelled"].includes(status)) { return { status, startedAt: previous.startedAt }; }
+  reportRun(branch, now() - previous.startedAt, track);
+  return { status };
+}
+
 export function observeRuntime(runtime: ObservableRuntime, track: Track, now = Date.now) {
-  const branches = new Map<string, { status: string; startedAt?: number }>();
-  const inspect = (initial = false) => isolated(() => {
+  const branches = new Map<string, Run>();
+  const inspect = () => isolated(() => {
     const current = runtime.getSnapshot().branchesById;
-    for (const id of branches.keys()) if (!current[id]) { branches.delete(id); }
+    for (const id of branches.keys()) {
+      if (!current[id]) { branches.delete(id); }
+    }
     for (const [id, branch] of Object.entries(current)) {
-      const previous = branches.get(id);
-      if (previous?.status === branch.status) { continue; }
-      const startedAt = branch.status === "running" ? now() : previous?.startedAt;
-      branches.set(id, { status: branch.status, startedAt });
-      if (initial || startedAt === undefined || !["completed", "error", "cancelled"].includes(branch.status)) { continue; }
-      // IDs, messages, tool arguments and errors never cross the analytics port.
-      isolated(() => track({ name: "agent_run_finished", properties: {
-        agent: branch.sourceId === "agent-a" ? "agent-a" : branch.sourceId === "agent-b" ? "agent-b" : "other",
-        outcome: branch.status,
-        duration_ms: Math.max(0, now() - startedAt),
-      } }));
-      branches.set(id, { status: branch.status });
+      branches.set(id, observeRun(branch, branches.get(id), track, now));
     }
   });
-  inspect(true);
+  inspect();
   return runtime.subscribe(inspect);
 }
 
@@ -58,29 +71,30 @@ export function observeQueue(queue: ObservableQueue, track: Track) {
     }
     // Retain only items in this queue; removed payloads are never retained.
     const current = new Set(queue.getSnapshot().items.map((item) => item.id));
-    for (const id of seen) if (!current.has(id)) { seen.delete(id); }
+    for (const id of seen) {
+      if (!current.has(id)) { seen.delete(id); }
+    }
   }));
 }
 
+function reportCreated(current: Set<string>, previous: Set<string>, track: Track) {
+  for (const id of current) {
+    if (!previous.has(id)) { isolated(() => track({ name: "chat_session_created", properties: {} })); }
+  }
+}
+
+// Capture the baseline before a same-tick create. Serialize refreshes so slow responses cannot invent events.
 export function observeSessions(sessions: ObservableSessions, track: Track) {
   let active = true;
   let seen: Set<string> | undefined;
-  // Serialize refreshes, so slow responses cannot manufacture creation events.
-  // Capture the baseline immediately, before a same-tick createSession call.
-  let refresh = sessions.listSessions().then((items) => {
-    if (active) { seen = new Set(items.map((session) => session.id)); }
-  }).catch(() => {});
-  const inspect = () => {
-    refresh = refresh.then(async () => {
-      if (!active) { return; }
-      const current = new Set((await sessions.listSessions()).map((session) => session.id));
-      if (!active) { return; }
-      if (seen) { for (const id of current) {
-        if (!seen.has(id)) { isolated(() => track({ name: "chat_session_created", properties: {} })); }
-      } }
-      seen = current;
-    }).catch(() => {});
+  const refresh = async () => {
+    if (!active) { return; }
+    const current = new Set((await sessions.listSessions()).map((session) => session.id));
+    if (!active) { return; }
+    if (seen) { reportCreated(current, seen, track); }
+    seen = current;
   };
-  const unsubscribe = sessions.subscribe(inspect);
+  let pending = refresh().catch(() => {});
+  const unsubscribe = sessions.subscribe(() => { pending = pending.then(refresh).catch(() => {}); });
   return () => { active = false; unsubscribe(); };
 }

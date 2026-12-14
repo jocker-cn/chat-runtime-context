@@ -46,7 +46,7 @@ function withFrames(fields: ResponseTraceEntry, tail: DetailFrame): ResponseTrac
     get details() {
       if (!cached) {
         const frames = [];
-        for (let item: DetailFrame | undefined = tail; item; item = item.previous) frames.push(item.value);
+        for (let item: DetailFrame | undefined = tail; item; item = item.previous) { frames.push(item.value); }
         const initial = Array.isArray(fields.details) ? fields.details : [];
         cached = Object.freeze(initial.concat(frames.reverse()));
       }
@@ -55,74 +55,89 @@ function withFrames(fields: ResponseTraceEntry, tail: DetailFrame): ResponseTrac
   });
 }
 
+interface ResponseState {
+  entries: Map<string, StoredEntry>;
+  sequence: number;
+  record?: ResponseTraceRecord;
+}
+
+function nextId(response: ResponseState) {
+  let id: string;
+  do { id = `event-${++response.sequence}`; } while (response.entries.has(id));
+  return id;
+}
+
+function mergeEntry(id: string, event: ResponseTraceReport, previous?: StoredEntry): StoredEntry {
+  const { appendDetail, ...payload } = event;
+  // Cloning accumulated immutable text would copy a whole chart per token.
+  const text = typeof payload.content === "string" ? payload.content : undefined;
+  if (text !== undefined) { delete payload.content; }
+  const fields = { ...previous?.fields, ...structuredClone(payload), id,
+    startedAt: event.startedAt ?? previous?.fields.startedAt ?? Date.now() };
+  if (text !== undefined) { fields.content = text; }
+  freeze(fields);
+  const tail = appendFrame("details" in payload ? undefined : previous?.tail, appendDetail);
+  return { fields, tail, snapshot: tail ? withFrames(fields, tail) : fields };
+}
+
+function appendFrame(previous: DetailFrame | undefined, detail: unknown) {
+  if (detail === undefined) { return previous; }
+  const value = structuredClone(detail);
+  freeze(value);
+  return { value, previous };
+}
+
+function traceRecord(id: string, response: ResponseState): ResponseTraceRecord {
+  const entries = Object.freeze(Array.from(response.entries.values(), (item) => item.snapshot));
+  let startedAt = Infinity;
+  let endedAt = -Infinity;
+  for (const item of entries) {
+    startedAt = Math.min(startedAt, item.startedAt);
+    endedAt = Math.max(endedAt, item.endedAt ?? item.startedAt);
+  }
+  return Object.freeze({ id, entries, startedAt, endedAt, durationMs: Math.max(0, endedAt - startedAt) });
+}
+
+class ResponseTraces implements ResponseTraceStore {
+  private readonly responses = new Map<string, ResponseState>();
+  private readonly listeners = new Map<string, Set<() => void>>();
+  private disposed = false;
+
+  report = (responseId: string, event: ResponseTraceReport) => {
+    if (this.disposed) { return; }
+    const response: ResponseState = this.responses.get(responseId) ?? { entries: new Map(), sequence: 0 };
+    const id = event.id ?? nextId(response);
+    response.entries.set(id, mergeEntry(id, event, response.entries.get(id)));
+    response.record = traceRecord(responseId, response);
+    this.responses.set(responseId, response);
+    this.listeners.get(responseId)?.forEach((listener) => listener());
+    return id;
+  };
+
+  getSnapshot = (id?: string) => id === undefined ? undefined : this.responses.get(id)?.record;
+
+  subscribe = (id: string | undefined, listener: () => void) => {
+    if (id === undefined || this.disposed) { return () => {}; }
+    const set = this.listeners.get(id) ?? new Set();
+    set.add(listener);
+    this.listeners.set(id, set);
+    return () => {
+      set.delete(listener);
+      if (!set.size && this.listeners.get(id) === set) { this.listeners.delete(id); }
+    };
+  };
+
+  dispose = () => {
+    this.disposed = true;
+    this.responses.clear();
+    this.listeners.forEach((set) => set.forEach((listener) => listener()));
+    this.listeners.clear();
+  };
+}
+
 /** Read-only event snapshots, scoped to the caller's chosen response ID. */
 export function createResponseTraceStore(): ResponseTraceStore {
-  const responses = new Map<string, {
-    entries: Map<string, StoredEntry>;
-    sequence: number;
-    record?: ResponseTraceRecord;
-  }>();
-  const listeners = new Map<string, Set<() => void>>();
-  let disposed = false;
-  return {
-    report(responseId, event) {
-      if (disposed) { return; }
-      let response = responses.get(responseId);
-      if (!response) {
-        response = { entries: new Map(), sequence: 0 };
-        responses.set(responseId, response);
-      }
-      let id = event.id;
-      if (id === undefined) {
-        do { id = `event-${++response.sequence}`; } while (response.entries.has(id));
-      }
-      const previous = response.entries.get(id);
-      const { appendDetail, ...payload } = event;
-      // Strings are immutable. Cloning accumulated text would copy a whole chart per token.
-      const text = typeof payload.content === "string" ? payload.content : undefined;
-      if (text !== undefined) { delete payload.content; }
-      const fields = structuredClone(payload);
-      if (text !== undefined) { fields.content = text; }
-      let tail = "details" in fields ? undefined : previous?.tail;
-      if (appendDetail !== undefined) {
-        const value = structuredClone(appendDetail);
-        freeze(value);
-        tail = { value, previous: tail };
-      }
-      const entry: ResponseTraceEntry = {
-        ...previous?.fields, ...fields, id,
-        startedAt: event.startedAt ?? previous?.fields.startedAt ?? Date.now(),
-      };
-      freeze(entry);
-      response.entries.set(id, { fields: entry, tail, snapshot: tail ? withFrames(entry, tail) : entry });
-      const entries = Object.freeze(Array.from(response.entries.values(), (item) => item.snapshot));
-      let startedAt = Infinity;
-      let endedAt = -Infinity;
-      for (const item of entries) {
-        startedAt = Math.min(startedAt, item.startedAt);
-        endedAt = Math.max(endedAt, item.endedAt ?? item.startedAt);
-      }
-      response.record = Object.freeze({
-        id: responseId, entries, startedAt, endedAt, durationMs: Math.max(0, endedAt - startedAt),
-      });
-      listeners.get(responseId)?.forEach((listener) => listener());
-      return id;
-    },
-    getSnapshot: (id) => id === undefined ? undefined : responses.get(id)?.record,
-    subscribe(id, listener) {
-      if (id === undefined || disposed) { return () => {}; }
-      const set = listeners.get(id) ?? new Set();
-      set.add(listener);
-      listeners.set(id, set);
-      return () => { set.delete(listener); if (!set.size) { listeners.delete(id); } };
-    },
-    dispose() {
-      disposed = true;
-      responses.clear();
-      listeners.forEach((set) => set.forEach((listener) => listener()));
-      listeners.clear();
-    },
-  };
+  return new ResponseTraces();
 }
 
 export function useResponseTrace(store?: ResponseTraceStore, responseId?: string): ResponseTraceRecord | undefined {

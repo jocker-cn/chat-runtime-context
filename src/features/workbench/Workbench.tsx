@@ -32,7 +32,7 @@ export function Workbench(props: WorkbenchProps) {
   const [reset, setReset] = useState(0);
   return <div className={styles.shell} hidden={props.visible === false}>
     <Boundary key={reset} fallback={<div className={styles.empty} role="alert">
-      <strong>工作台暂时不可用</strong>
+      <strong>Workbench is temporarily unavailable.</strong>
       <button type="button" onClick={() => setReset(reset + 1)}>重新载入工作台</button>
       {props.onClose && <button type="button" onClick={props.onClose}>关闭工作台</button>}
     </div>}>
@@ -197,7 +197,7 @@ function TabPanel({ workbench, state, prefix, visible, tab }: Tabs & TabProps) {
 
 function ResourceFailure({ tab, workbench }: TabProps) {
   return <div role="alert" className={styles.empty}>
-    <strong>无法显示该资源</strong><span>{tab.error}</span>
+    <strong>Cannot display this resource.</strong><span>{tab.error}</span>
     <div>
       <button type="button" onClick={() => workbench.retry(tab.id)}>重试</button>
       <button type="button" onClick={() => workbench.close(tab.id)}>关闭标签</button>
@@ -226,7 +226,7 @@ function Actions({ workbench, tab, registered }: ResourceProps) {
 const Resource = memo(function Resource(props: ResourceProps) {
   const { workbench, tab, active } = props;
   const View = workbench.getView(tab.view!.view);
-  if (!View) { throw new Error("视图已卸载。"); }
+  if (!View) { throw new Error("The view has been unloaded."); }
   return <>
     <Actions {...props}/>
     {tab.notice && <p className={styles.notice} role="alert">{tab.notice}</p>}

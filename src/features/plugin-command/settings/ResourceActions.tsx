@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { exportSkillZip, type SkillEditorModel } from "../../ai-config";
-import { downloadSkillFile } from "../../ai-config/ui/SkillEditor";
+import { downloadSkillFile, exportSkillZip, type SkillEditorModel } from "../../ai-config/skill";
 import type { CommandCatalog } from "../catalog";
 import type { CommandSubmission } from "../contract";
 import { CommandComposer } from "../composer/CommandComposer";
@@ -16,7 +15,7 @@ export function useResourceActions(signal?: AbortSignal) {
     setError("");
     try { await action(); }
     catch (reason) {
-      if (!signal?.aborted) { setError(reason instanceof Error ? reason.message : "操作失败，请重试。"); }
+      if (!signal?.aborted) { setError(reason instanceof Error ? reason.message : "The operation failed. Try again."); }
     } finally { if (!signal?.aborted) { setBusy(false); } }
   }
   return { busy, locked: busy || reading, setReading, error, setError, preview, setPreview, run };

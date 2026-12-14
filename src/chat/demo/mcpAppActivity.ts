@@ -7,10 +7,10 @@ export interface McpAppPayload {
 }
 
 export function readMcpAppPayload(value: unknown): McpAppPayload | undefined {
-  if (!isRecord(value)) return;
+  if (!isRecord(value)) { return; }
   const { resourceUri, toolInput, result } = value;
-  if (typeof resourceUri !== "string" || !resourceUri.startsWith("ui://")) return;
-  if (!isRecord(toolInput) || !isRecord(result) || !Array.isArray(result.content)) return;
+  if (typeof resourceUri !== "string" || !resourceUri.startsWith("ui://")) { return; }
+  if (!isRecord(toolInput) || !isRecord(result) || !Array.isArray(result.content)) { return; }
   return { resourceUri, toolInput, result };
 }
 

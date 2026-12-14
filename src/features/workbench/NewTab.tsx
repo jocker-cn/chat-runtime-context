@@ -116,7 +116,7 @@ function useSuggestions({ workbench, providers, active }: NewTabProps) {
   const hint = providers.find((item) => item.inputHint)?.inputHint;
   function open(item: WorkbenchEntry) {
     try { workbench.open(item.target, { source: item.source }); }
-    catch { form.setError("该资源已不可用，请重新搜索。"); }
+    catch { form.setError("This resource is no longer available. Search again."); }
   }
   return { ...form, query, selected, hint, matches, shortcuts, loading, open };
 }

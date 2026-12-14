@@ -45,7 +45,7 @@ function useTools(resource: Resource, signal: AbortSignal) {
     const request = AbortSignal.any([controller.signal, signal]);
     void listMcpTools(resource, request).then(
       (list) => { if (!request.aborted) { setTools(list); } },
-      (reason) => { if (!request.aborted) { setError(reason instanceof Error ? reason.message : "读取工具失败。"); } },
+      (reason) => { if (!request.aborted) { setError(reason instanceof Error ? reason.message : "Could not load tools."); } },
     );
     return () => controller.abort();
   }, [attempt, signal, resource]);
@@ -99,7 +99,7 @@ export function toolBinding(resource: Resource, prepare: boolean): CommandBindin
     validate: validTool,
     ...(prepare ? {
       prepareSubmit: ({ value }) => validTool(value) ? { kind: "intent", args: { toolName: value.toolName } }
-        : { kind: "error", message: "工具无效，请重新选择。" },
+        : { kind: "error", message: "Invalid tool. Select another tool." },
     } satisfies CommandBinding : {}),
   };
 }

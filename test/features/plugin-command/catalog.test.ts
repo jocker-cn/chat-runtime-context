@@ -28,7 +28,7 @@ describe("Plugin registration", () => {
     expect(catalog.search({ trigger: "@", query: "投研助手" })).toHaveLength(3);
     expect(catalog.search({ trigger: "@", query: "FUND" })[0]?.commandId).toBe("screen");
     expect(catalog.search({ trigger: "@", query: "风险检查" }).map((x) => x.pluginId)).toEqual(["research", "other"]);
-    expect(() => catalog.register({ ...research, id: "host", revision: 99 }, { screen: fundBinding })).toThrow(/保留/);
+    expect(() => catalog.register({ ...research, id: "host", revision: 99 }, { screen: fundBinding })).toThrow(/reserved/);
     expect(() => catalog.register({ ...research, id: "fake", internal: true } as PluginManifest, { screen: fundBinding })).toThrow();
   });
 
@@ -38,11 +38,11 @@ describe("Plugin registration", () => {
     const old = catalog.register(original, { screen: fundBinding });
     original.commands[0]!.name = "不能被改名";
     const next = { ...research, revision: 8 };
-    expect(() => catalog.register({ ...next, resources: {} }, { screen: fundBinding })).toThrow(/不存在/);
-    expect(() => catalog.register({ ...next, commands: [...next.commands, next.commands[0]!] }, { screen: fundBinding })).toThrow(/重复/);
-    expect(() => catalog.register(next)).toThrow(/选择器/);
-    expect(() => catalog.register(next, { screen: { ...fundBinding, prepareSubmit: undefined } })).toThrow(/发送处理/);
-    expect(() => catalog.register(compact)).toThrow(/立即执行/);
+    expect(() => catalog.register({ ...next, resources: {} }, { screen: fundBinding })).toThrow(/does not exist/);
+    expect(() => catalog.register({ ...next, commands: [...next.commands, next.commands[0]!] }, { screen: fundBinding })).toThrow(/Duplicate/);
+    expect(() => catalog.register(next)).toThrow(/picker/);
+    expect(() => catalog.register(next, { screen: { ...fundBinding, prepareSubmit: undefined } })).toThrow(/submission handler/);
+    expect(() => catalog.register(compact)).toThrow(/action handler/);
     expect(() => catalog.register({ ...compact, commands: [
       { ...compact.commands[0], submit: "text" },
     ] } as PluginManifest, { compact: { run() {} } })).toThrow();
@@ -89,7 +89,7 @@ describe("prepareSubmission", () => {
     const result = await prepareSubmission(catalog, [funds, { kind: "text", text: " @风险检查" }], signal);
     expect(result.parts).toEqual([{ kind: "text", text: "基金 B、基金 C @风险检查" }]);
     expect(JSON.stringify(result)).not.toMatch(/research|F02|refId/);
-    await expect(prepareSubmission(catalog, [funds], signal)).rejects.toThrow(/补充/);
+    await expect(prepareSubmission(catalog, [funds], signal)).rejects.toThrow(/question/);
   });
 
   it("validates every reference before callbacks, and rejects duplicates, stale targets and mutually exclusive agents", async () => {

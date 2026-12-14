@@ -34,7 +34,7 @@ interface Lifetime {
 
 const blank: WorkbenchTarget = { type: "", id: "" };
 const failure = (error: unknown) => error instanceof Error && error.message
-  ? error.message.slice(0, 200) : "资源暂时不可用，请重试。";
+  ? error.message.slice(0, 200) : "Resource temporarily unavailable. Try again.";
 
 function once(remove: () => void) {
   let installed = true;
@@ -56,7 +56,7 @@ function validateExecution(execution?: ResourceExecution) {
   const { mode, timeoutMs = 10000 } = execution;
   if ((mode !== "worker" && mode !== "worker-canvas") || typeof execution.createWorker !== "function" ||
       typeof execution.input !== "function" || !Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 30000) {
-    throw new Error("工作台资源运行配置无效。");
+    throw new Error("Invalid Workbench resource execution settings.");
   }
 }
 
@@ -89,7 +89,7 @@ export class WorkbenchStore {
   preparePreview(type: string, input: unknown, signal: AbortSignal) {
     const execution = this.provider(type)?.execution;
     if (execution?.mode !== "worker" && execution?.mode !== "worker-canvas") {
-      return Promise.reject(new Error("该资源没有注册后台计算。"));
+      return Promise.reject(new Error("No worker is registered for this resource."));
     }
     return this.jobs.run(type, execution, input, signal);
   }
@@ -108,7 +108,7 @@ export class WorkbenchStore {
   }
 
   private check(id: string, duplicate: boolean) {
-    if (this.destroyed || !id || duplicate) { throw new Error(`无法注册工作台能力：${id}`); }
+    if (this.destroyed || !id || duplicate) { throw new Error(`Cannot register Workbench capability "${id}".`); }
   }
 
   registerProvider(provider: ResourceProvider) {
@@ -199,7 +199,7 @@ export class WorkbenchStore {
   }
 
   newTab() {
-    if (this.destroyed) { throw new Error("工作台已关闭。"); }
+    if (this.destroyed) { throw new Error("Workbench is closed."); }
     const tab = this.createTab();
     this.links = [];
     this.cancelAction(this.state.activeId);
@@ -253,9 +253,9 @@ export class WorkbenchStore {
 
   /** Returns the allocated tab immediately. Resolution and mounting have independent failure paths. */
   open(target: WorkbenchTarget, options: OpenOptions = {}) {
-    if (this.destroyed) { throw new Error("工作台已关闭。"); }
+    if (this.destroyed) { throw new Error("Workbench is closed."); }
     const provider = this.provider(target.type);
-    if (!target.id || !provider || provider.canOpen?.(target) === false) { throw new Error("资源不可用或无权访问。"); }
+    if (!target.id || !provider || provider.canOpen?.(target) === false) { throw new Error("Resource unavailable or access denied."); }
     const current = this.tab(this.state.activeId)!;
     if (options.focus !== false) { this.cancelAction(current.id); }
     const { tab, reused, replace } = this.allocate(current, target, options);
@@ -305,7 +305,7 @@ export class WorkbenchStore {
   private async load(tab: WorkbenchTab, provider: ResourceProvider) {
     const lifetime = this.lifetimes.get(tab.id);
     if (!lifetime || tab.signal.aborted) { return; }
-    lifetime.timer = setTimeout(() => this.fail(tab, new Error("资源加载超时。")), 15000);
+    lifetime.timer = setTimeout(() => this.fail(tab, new Error("Resource loading timed out.")), 15000);
     try {
       const { output, ...view } = await this.resolveView(tab, provider);
       if (tab.signal.aborted) { return; }
@@ -319,7 +319,7 @@ export class WorkbenchStore {
   }
 
   private resolveView(tab: WorkbenchTab, provider: ResourceProvider) {
-    if (provider.canOpen?.(tab.target) === false) { throw new Error("资源不可用或无权访问。"); }
+    if (provider.canOpen?.(tab.target) === false) { throw new Error("Resource unavailable or access denied."); }
     return provider.resolve(tab.target, tab.signal);
   }
 
@@ -328,7 +328,7 @@ export class WorkbenchStore {
     const sandbox = provider.execution?.mode === "sandbox";
     if (!provider.views.includes(view.view) || !renderer || renderer.sandbox !== sandbox ||
         !view.title || provider.canOpen?.(tab.target) === false) {
-      throw new Error("该资源没有可用的视图。");
+      throw new Error("No view is available for this resource.");
     }
   }
 
@@ -352,7 +352,7 @@ export class WorkbenchStore {
     const allowed = () => provider.canOpen?.(tab.target) !== false;
     const output = await this.jobs.run(provider.type, execution, input, tab.signal, { id: tab.id, allowed });
     if (tab.signal.aborted) { return; }
-    if (this.views.get(view.view) !== renderer || !allowed()) { throw new Error("资源不可用或无权访问。"); }
+    if (this.views.get(view.view) !== renderer || !allowed()) { throw new Error("Resource unavailable or access denied."); }
     this.update(tab.id, { title: view.title, view, output, status: "ready" });
   }
 
@@ -375,7 +375,7 @@ export class WorkbenchStore {
     this.release(tab.id);
     this.update(tab.id, {
       status: "error", error: failure(error), selection: null, output: undefined, busy: undefined,
-      title: this.tab(tab.id)?.view?.title ?? "打开失败",
+      title: this.tab(tab.id)?.view?.title ?? "Failed to open",
     });
   }
 
@@ -417,7 +417,7 @@ export class WorkbenchStore {
   private executeAction(tab: WorkbenchTab, action: WorkbenchAction, signal: AbortSignal) {
     const provider = this.provider(tab.target.type);
     if (!provider || provider.canOpen?.(tab.target) === false || !action.when(tab) || action.enabled?.(tab) === false) {
-      throw new Error("当前操作不可用。");
+      throw new Error("This action is unavailable.");
     }
     return action.run(tab, signal);
   }

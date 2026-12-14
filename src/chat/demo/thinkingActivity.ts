@@ -23,23 +23,9 @@ export type ThinkingActivityMessage = Omit<
   content: ThinkingActivityContent;
 };
 
-export function isThinkingActivityMessage(
-  message: Message,
-): message is ThinkingActivityMessage {
-  if (
-    message.role !== "activity" ||
-    message.activityType !== THINKING_ACTIVITY_TYPE
-  ) {
-    return false;
-  }
-
-  const phase = message.content.phase;
-
-  return (
-    (phase === "processing" ||
-      phase === "thought" ||
-      phase === "answering" ||
-      phase === "completed") &&
-    typeof message.content.text === "string"
-  );
+export function isThinkingActivityMessage(message: Message): message is ThinkingActivityMessage {
+  if (message.role !== "activity" || message.activityType !== THINKING_ACTIVITY_TYPE) { return false; }
+  const { phase, text } = message.content;
+  return typeof text === "string" &&
+    (phase === "processing" || phase === "thought" || phase === "answering" || phase === "completed");
 }

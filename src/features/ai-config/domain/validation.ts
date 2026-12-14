@@ -1,5 +1,5 @@
 import Ajv from "ajv/dist/2020";
-import type { DefinitionKind, ValidationIssue } from "./models";
+import type { AgentSpec, DefinitionKind, DefinitionRecord, McpSpec, ValidationIssue } from "./models";
 
 const text = { type: "string", minLength: 1, maxLength: 2048 };
 const strings = { type: "array", items: text, uniqueItems: true, maxItems: 500 };
@@ -42,37 +42,70 @@ export function validateDefinitionSpec(kind: DefinitionKind, value: unknown): Va
     path: error.instancePath || "/", message: `${error.instancePath || "/"} ${error.message}` })); }
   const issues: ValidationIssue[] = [];
   const issue = (path: string, message: string) => issues.push({ severity: "error", code: "spec_semantic", path, message });
-  if (kind === "mcp") {
-    const spec = value as unknown as import("./models").McpSpec;
-    if (spec.transport.type === "streamable-http") {
-      try {
-        const url = new URL(spec.transport.url);
-        if (url.protocol !== "https:" || url.username || url.password || url.hash) { issue("/transport/url", "正式 MCP 地址需为 HTTPS，不含凭据或 fragment。"); }
-      } catch { issue("/transport/url", "MCP 地址不是有效 URL。"); }
-      for (const key of Object.keys(spec.transport.publicHeaders)) {
-        if (/authorization|cookie|token|secret|api[-_]?key/i.test(key)) { issue("/transport/publicHeaders", "私密 Header 需通过授权绑定注入。"); }
-      }
-      if (spec.auth.type === "static-secret" && spec.auth.delivery.type === "env") { issue("/auth", "HTTP 不能使用环境变量投递凭据。"); }
-    } else {
-      if (/[\r\n]/.test(spec.transport.command)) { issue("/transport/command", "命令不可包含换行。"); }
-      for (const key of Object.keys(spec.transport.publicEnv)) if (/token|secret|password|api.?key/i.test(key)) { issue("/transport/publicEnv", "私密环境变量需通过授权绑定注入。"); }
-      if (spec.auth.type === "oauth" || (spec.auth.type === "static-secret" && spec.auth.delivery.type !== "env")) { issue("/auth", "stdio 凭据应通过环境绑定，而不是 HTTP 授权。"); }
-    }
-  }
-  if (kind === "agent") {
-    const spec = value as unknown as import("./models").AgentSpec;
-    if (!spec.instructions.trim()) { issue("/instructions", "Agent 指令不能为空。"); }
-    for (const [path, candidate] of [["/inputSchema", spec.inputSchema], ["/output/schema", spec.output.type === "json-schema" ? spec.output.schema : undefined]] as const) {
-      if (candidate) {
-        if (!boundedJson(candidate)) { issue(path, "JSON Schema 超过 64 KiB、32 层或 5000 个节点的限制。"); }
-        else { try { new Ajv({ strict: false, validateFormats: false }).compile(candidate); } catch { issue(path, "JSON Schema 无效或包含未提供的外部引用。"); } }
-      }
-    }
-    for (const [path, refs] of [["/skills", spec.skills.map((item) => item.skill.id)], ["/mcp", spec.mcp.map((item) => item.connection.id)]] as const) {
-      if (new Set(refs).size !== refs.length) { issue(path, "同一能力不可重复绑定。"); }
-    }
-  }
+  if (kind === "mcp") { validateTransport(value as unknown as McpSpec, issue); }
+  if (kind === "agent") { validateAgent(value as unknown as AgentSpec, issue); }
   return issues;
+}
+
+type Report = (path: string, message: string) => void;
+
+function validateHttpUrl(value: string, issue: Report) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password || url.hash) {
+      issue("/transport/url", "Use an HTTPS MCP URL without credentials or a fragment.");
+    }
+  } catch {
+    issue("/transport/url", "Invalid MCP URL.");
+  }
+}
+
+function validateTransport({ transport, auth }: McpSpec, issue: Report) {
+  if (transport.type === "streamable-http") {
+    validateHttpUrl(transport.url, issue);
+    for (const key of Object.keys(transport.publicHeaders)) {
+      if (/authorization|cookie|token|secret|api[-_]?key/i.test(key)) {
+        issue("/transport/publicHeaders", "Provide private headers through an authentication binding.");
+      }
+    }
+    if (auth.type === "static-secret" && auth.delivery.type === "env") {
+      issue("/auth", "HTTP credentials cannot be supplied through environment variables.");
+    }
+    return;
+  }
+  validateStdio(transport, auth, issue);
+}
+
+function validateStdio(transport: Extract<McpSpec["transport"], { type: "stdio" }>, auth: McpSpec["auth"], issue: Report) {
+  if (/[\r\n]/.test(transport.command)) { issue("/transport/command", "Commands cannot contain line breaks."); }
+  for (const key of Object.keys(transport.publicEnv)) {
+    if (/token|secret|password|api.?key/i.test(key)) { issue("/transport/publicEnv", "Provide private environment variables through an authentication binding."); }
+  }
+  if (auth.type === "oauth" || (auth.type === "static-secret" && auth.delivery.type !== "env")) {
+    issue("/auth", "Use environment bindings for stdio credentials.");
+  }
+}
+
+function validateAgent(spec: AgentSpec, issue: Report) {
+  if (!spec.instructions.trim()) { issue("/instructions", "Agent instructions cannot be empty."); }
+  if (spec.inputSchema) { validateSchema("/inputSchema", spec.inputSchema, issue); }
+  if (spec.output.type === "json-schema") { validateSchema("/output/schema", spec.output.schema, issue); }
+  const skills = spec.skills.map((item) => item.skill.id);
+  const mcp = spec.mcp.map((item) => item.connection.id);
+  if (new Set(skills).size !== skills.length) { issue("/skills", "Duplicate capability binding."); }
+  if (new Set(mcp).size !== mcp.length) { issue("/mcp", "Duplicate capability binding."); }
+}
+
+function validateSchema(path: string, candidate: Record<string, unknown>, issue: Report) {
+  if (!boundedJson(candidate)) {
+    issue(path, "JSON Schema exceeds 64 KiB, 32 levels or 5,000 nodes.");
+    return;
+  }
+  try {
+    new Ajv({ strict: false, validateFormats: false }).compile(candidate);
+  } catch {
+    issue(path, "Invalid JSON Schema or unresolved external reference.");
+  }
 }
 
 function boundedJson(value: unknown): boolean {
@@ -103,17 +136,20 @@ const recordValidator = ajv.compile(object({
 /** Validate persisted/transported POJOs before treating them as domain records. */
 export function validateDefinitionRecord(value: unknown): ValidationIssue[] {
   if (!recordValidator(value)) { return (recordValidator.errors ?? []).map((error) => ({
-    severity: "error", code: "record_schema", path: error.instancePath || "/", message: error.message ?? "定义结构无效。",
+    severity: "error", code: "record_schema", path: error.instancePath || "/", message: error.message ?? "Invalid definition structure.",
   })); }
-  const record = value as unknown as import("./models").DefinitionRecord;
+  return validateRevisions(value as unknown as DefinitionRecord);
+}
+
+function validateRevisions(record: DefinitionRecord): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const error = (path: string, message: string) => issues.push({ severity: "error", code: "record_semantic", path, message });
-  if (record.draft.spec.kind !== record.meta.kind || record.revisions.some((item) => item.spec.kind !== record.meta.kind)) { error("/meta/kind", "定义类型与内容不一致。"); }
-  if (record.revisions.some((item, index) => item.revision !== index + 1)) { error("/revisions", "发布版本必须从 1 连续递增。"); }
-  if (record.meta.publishedRevision !== record.revisions.at(-1)?.revision) { error("/meta/publishedRevision", "当前发布版本与历史不一致。"); }
-  if (record.draft.basedOnRevision && !record.revisions.some((item) => item.revision === record.draft.basedOnRevision)) { error("/draft/basedOnRevision", "草稿基于的版本不存在。"); }
+  if (record.draft.spec.kind !== record.meta.kind || record.revisions.some((item) => item.spec.kind !== record.meta.kind)) { error("/meta/kind", "The definition type does not match its content."); }
+  if (record.revisions.some((item, index) => item.revision !== index + 1)) { error("/revisions", "Published versions must be consecutive, starting at 1."); }
+  if (record.meta.publishedRevision !== record.revisions.at(-1)?.revision) { error("/meta/publishedRevision", "The published version does not match the revision history."); }
+  if (record.draft.basedOnRevision && !record.revisions.some((item) => item.revision === record.draft.basedOnRevision)) { error("/draft/basedOnRevision", "The base revision of this draft does not exist."); }
   for (const item of [record.draft.spec, ...record.revisions.map((revision) => revision.spec)]) {
-    if (item.kind === "skill" && item.files.some((file) => file.blobId !== `sha256:${file.sha256}`)) { error("/files", "文件引用必须使用内容寻址。"); }
+    if (item.kind === "skill" && item.files.some((file) => file.blobId !== `sha256:${file.sha256}`)) { error("/files", "File references must use content hashes."); }
   }
   return issues;
 }

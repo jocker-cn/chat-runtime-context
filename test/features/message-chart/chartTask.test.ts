@@ -22,7 +22,7 @@ describe("message chart worker contract", () => {
     invalid.series[0]!.data.fill(NaN);
     for (const code of ["{", JSON.stringify(invalid), JSON.stringify(dataset(100001)),
       JSON.stringify({ ...dataset(121), formatter: "script" })]) {
-      await expect(processChart({ code }, false)).rejects.toThrow("格式或大小");
+      await expect(processChart({ code }, false)).rejects.toThrow("format or size");
     }
   });
 
@@ -56,14 +56,14 @@ describe("message chart worker contract", () => {
     vi.stubGlobal("OffscreenCanvas", class { getContext() { throw new Error("unavailable"); } });
     const code = JSON.stringify(dataset(700));
     const sample = readChartSample((await processChart({ code }, false)).output);
-    expect(() => readChartSample({ ...sample, indices: [0, 699] })).toThrow("预览");
-    expect(() => readChartSample({ ...sample, count: 100001 })).toThrow("预览");
-    expect(() => readChartColumns({}, sample)).toThrow("明细");
+    expect(() => readChartSample({ ...sample, indices: [0, 699] })).toThrow("preview");
+    expect(() => readChartSample({ ...sample, count: 100001 })).toThrow("preview");
+    expect(() => readChartColumns({}, sample)).toThrow("details");
     const { output } = await processChart({ code, detail: true, colors: ["red", "blue"] }, true);
     const columns = readChartColumns(output, sample)!;
     expect(columns.images).toBeUndefined();
-    expect(() => readChartColumns({ ...columns, columns: [new Float64Array(2)] }, sample)).toThrow("明细");
+    expect(() => readChartColumns({ ...columns, columns: [new Float64Array(2)] }, sample)).toThrow("details");
     columns.offsets[1] = 99;
-    expect(() => chartPoint(sample.chart, 0, columns)).toThrow("名称");
+    expect(() => chartPoint(sample.chart, 0, columns)).toThrow("label");
   });
 });

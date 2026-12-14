@@ -3,6 +3,7 @@ import type { ChartTask } from "./chartTask";
 export { parseChart, tableChart, describePoint, readChartColumns, type ChartData, type ChartSample, type ChartColumns } from "./chartData";
 export { ChartDetail, ChartPreview } from "./Chart";
 export { ChartText } from "./chartText";
+export { foldCharts, originalOffset, type MarkdownSource } from "./chartMarkdown";
 export { ChartBlock } from "./ChartBlock";
 
 export function createChartWorker() {

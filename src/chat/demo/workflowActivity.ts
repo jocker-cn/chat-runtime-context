@@ -27,7 +27,7 @@ export function isWorkflowActivity(
 }
 
 export function mergeWorkflowItem(previous: WorkflowItem | undefined, next: WorkflowItem): WorkflowItem {
-  if (!previous) return next;
+  if (!previous) { return next; }
   const terminal = previous.status === "completed" || previous.status === "failed";
   return {
     ...previous,

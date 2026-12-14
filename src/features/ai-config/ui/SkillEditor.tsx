@@ -51,7 +51,7 @@ function useSkillEditor(props: EditorProps) {
   const main = path === MAIN;
   const body = main ? view.body : view.text;
   const files = model.bundle.files.filter((f) => f.path !== MAIN);
-  const report = (reason: unknown) => setError(reason instanceof Error ? reason.message : "文件操作失败。");
+  const report = (reason: unknown) => setError(reason instanceof Error ? reason.message : "File operation failed.");
   function open(next: string, preview = mode === "preview") {
     setPath(next);
     setMode(preview ? "preview" : "edit");
@@ -92,7 +92,7 @@ function attachFile({ model, update, open }: Panel, type: Upload, file: File, by
   const next = `${type}/${file.name}`;
   const reference = type === "references";
   if (reference) {
-    if (!referenceType.test(file.name)) { throw new Error("参考文档支持 Markdown 和 TXT 文件。"); }
+    if (!referenceType.test(file.name)) { throw new Error("Reference files must be Markdown or TXT."); }
     decodeText(bytes);
   }
   const changed = reference ? attachReference(model, next, bytes) : addSkillFile(model, next, bytes);
@@ -103,7 +103,7 @@ function attachFile({ model, update, open }: Panel, type: Upload, file: File, by
 
 async function readUpload(panel: Panel, file: File, type: Upload) {
   const zip = type === "package" && /\.zip$/i.test(file.name);
-  if (file.size > (zip ? packageLimits.archiveBytes : packageLimits.fileBytes)) { throw new Error("文件过大，单文件上限 2 MiB，ZIP 上限 12 MiB。"); }
+  if (file.size > (zip ? packageLimits.archiveBytes : packageLimits.fileBytes)) { throw new Error("File too large. The limit is 2 MiB per file or 12 MiB for a ZIP archive."); }
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (type === "package") { importBundle(panel, zip, bytes); }
   else { attachFile(panel, type, file, bytes); }
@@ -122,7 +122,7 @@ function createReference(panel: Panel) {
   const { fileName, setError, open, model } = panel;
   const name = fileName?.trim();
   if (!name || name.includes("/") || name.includes("\\") || name === "." || name === "..") {
-    setError("输入文件名即可，例如 guide.md。");
+    setError("Enter a file name such as guide.md.");
     return;
   }
   const next = `references/${referenceType.test(name) ? name : name + ".md"}`;
@@ -161,7 +161,7 @@ function Identity(panel: Panel) {
   const { model, allowImport, mode, view } = panel;
   return <>
     <div className={styles.bar}>
-      <label>Skill 名称<input value={model.displayName} maxLength={160} placeholder="例如，发布风险检查"
+      <label>Skill 名称<input value={model.displayName} maxLength={160} placeholder="输入 Skill 名称"
         onChange={(e) => change(panel, () => rename(panel, e.target.value))}/></label>
       {allowImport && <button type="button" onClick={() => selectFile(panel, "package")}>导入 SKILL.md 或 ZIP</button>}
     </div>
@@ -267,7 +267,7 @@ function Advanced({ update, main, model, mode, view }: Panel) {
       </div>
     </details>}
     {update && mode === "source" && view.diagnostics.map((issue, i) =>
-      <small key={i}>{issue.path} {issue.line ? `第 ${issue.line} 行` : ""} · {issue.message}</small>)}
+      <small key={i}>{issue.path} {issue.line ? `line ${issue.line}` : ""} · {issue.message}</small>)}
   </>;
 }
 

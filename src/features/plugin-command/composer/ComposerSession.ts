@@ -27,7 +27,7 @@ interface ComposerState {
 type Send = (submission: CommandSubmission, draft: CommandDraft) => void | Promise<void>;
 
 function message(reason: unknown) {
-  return reason instanceof Error ? reason.message : "操作失败，请重试。";
+  return reason instanceof Error ? reason.message : "The operation failed. Try again.";
 }
 
 function cursor(editor: Editor): CommandRange {
@@ -38,7 +38,7 @@ function cursor(editor: Editor): CommandRange {
 function references(entry: RegisteredCommand, choice?: Choice | Choice[], previous?: CommandReference) {
   const choices = Array.isArray(choice) ? choice : [choice];
   const group = entry.command.select !== "action" && entry.command.exclusiveGroup;
-  if (!choices.length || (group && choices.length > 1)) { throw new Error("请选择有效的引用。"); }
+  if (!choices.length || (group && choices.length > 1)) { throw new Error("Select a valid reference."); }
   // Validate every choice before writing any of them. A multi-select is one undo step.
   const refs = choices.map((value, index) => ({
     kind: "ref" as const,
@@ -166,19 +166,19 @@ export class ComposerSession {
     if (!editor || editor.isDestroyed) { return; }
     if (picker && this.catalog.find(picker.entry) !== picker.entry) {
       this.cancelPicker(picker);
-      this.set({ error: { message: "命令已变更，请重新选择。" } });
+      this.set({ error: { message: "The command has changed. Select it again." } });
     }
     for (const el of editor.view.dom.querySelectorAll<HTMLElement>("[data-command-ref]")) {
       const item = findReference(editor, el.dataset.commandRef!);
       const invalid = item && (!this.catalog.find(item.ref) || error?.refId === item.ref.refId);
       el.toggleAttribute("data-invalid", !!invalid);
-      if (item) { el.title = invalid ? `${item.ref.label} · 请移除或重新选择` : item.ref.label; }
+      if (item) { el.title = invalid ? `${item.ref.label} · Remove or reselect this reference` : item.ref.label; }
     }
   }
 
   private insert(entry: RegisteredCommand, range: CommandRange, choice?: Choice | Choice[], previous?: CommandReference) {
     const { editor, catalog } = this;
-    if (!editor || editor.isDestroyed || this.disabled || catalog.find(entry) !== entry) { throw new Error("当前命令已不可用。"); }
+    if (!editor || editor.isDestroyed || this.disabled || catalog.find(entry) !== entry) { throw new Error("This command is no longer available."); }
     const { refs, group } = references(entry, choice, previous);
     const item = refs[0]!;
     const other = group ? exclusiveReference(editor, catalog, group, item.refId) : undefined;
@@ -196,9 +196,9 @@ export class ComposerSession {
 
   private update(id: string, choice: Choice) {
     const found = this.editor && findReference(this.editor, id);
-    if (!found) { throw new Error("未找到原引用。"); }
+    if (!found) { throw new Error("Original reference not found."); }
     const entry = this.catalog.require(found.ref);
-    if (entry.command.select !== "picker" || !entry.command.editable) { throw new Error("该引用不可编辑。"); }
+    if (entry.command.select !== "picker" || !entry.command.editable) { throw new Error("This reference cannot be edited."); }
     this.insert(entry, found.range, choice, found.ref);
   }
 
@@ -207,7 +207,7 @@ export class ComposerSession {
     // Continuing to type cancels preparation. Once handed to the host the submission is already committed.
     const locked = busy && (!editText || !!this.retry);
     if (!editor || disabled || editor.isDestroyed || locked || activePicker || editor.view.composing) {
-      throw new Error("请在当前编辑操作完成后重试。");
+      throw new Error("Finish the current edit and try again.");
     }
     const { to } = cursor(editor);
     return { editor, range: { from: to, to } };
@@ -229,7 +229,7 @@ export class ComposerSession {
       this.change(() => replaceRange(editor, range, [{ kind: "text", text }]));
     },
     insertReference: (key, choice) => {
-      if (!this.editor) { throw new Error("输入框尚未就绪。"); }
+      if (!this.editor) { throw new Error("The composer is not ready."); }
       return this.insert(this.catalog.require(key), cursor(this.editor), choice)[0] ?? "";
     },
     insertReferences: (key, choices) => {
@@ -246,7 +246,7 @@ export class ComposerSession {
     const item = this.editor && findReference(this.editor, refId);
     const entry = item && this.catalog.find(item.ref);
     if (entry && item) { this.choose(entry, item.ref); }
-    else { this.set({ error: { message: "此引用已失效，请移除后重新选择。", refId } }); }
+    else { this.set({ error: { message: "This reference is no longer valid. Remove it and select it again.", refId } }); }
   }
 
   choose(entry: RegisteredCommand, previous?: CommandReference) {
@@ -263,7 +263,7 @@ export class ComposerSession {
   }
 
   private select(editor: Editor, entry: RegisteredCommand, range: CommandRange, previous?: CommandReference) {
-    if (this.catalog.require(entry) !== entry) { throw new Error("命令列表已变化，请重新选择。"); }
+    if (this.catalog.require(entry) !== entry) { throw new Error("The command list has changed. Select again."); }
     if (entry.command.select === "reference") {
       if (this.insert(entry, range).length) { return; }
       if (range.from !== range.to) { this.change(() => replaceRange(editor, range)); }
@@ -313,7 +313,7 @@ export class ComposerSession {
     const { command } = entry;
     if (previous || command.select !== "picker" || command.submit !== "text" || !text.trim()
       || this.disabled || editor.isDestroyed || this.catalog.require(entry) !== entry) {
-      throw new Error("无法追加文本，请重新选择。");
+      throw new Error("Could not append text. Select again.");
     }
     this.change(() => appendText(editor, text.trim()));
   }

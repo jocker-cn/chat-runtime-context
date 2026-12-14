@@ -32,7 +32,7 @@ function board(code: string) {
 
 export function stockChoices(codes: readonly string[]) {
   if (!codes.length || new Set(codes).size !== codes.length || codes.some((code) => !stocks.has(code))) {
-    throw new Error("请选择有效的股票。");
+    throw new Error("Select a valid stock.");
   }
   return codes.map((code) => ({ value: code, label: stockLabel(code) }));
 }

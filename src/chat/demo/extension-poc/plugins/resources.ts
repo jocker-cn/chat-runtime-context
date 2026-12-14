@@ -20,3 +20,5 @@ export const pocResources: readonly ResourcePreset[] = [
     template: { select: "action" }, binding: { run: () => `当前时间 ${new Date().toLocaleTimeString()}` },
   },
 ];
+
+export const pocPluginIcons = { [research.id]: "chart", services: "service" } as const;

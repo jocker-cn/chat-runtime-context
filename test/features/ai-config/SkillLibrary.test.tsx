@@ -106,7 +106,7 @@ describe("Skill directory and package dialog", () => {
     click(/新建文档/);
     fill("参考文档文件名", "../escape");
     click("创建文档");
-    expect(screen.getByRole("alert").textContent).toMatch(/文件名/);
+    expect(screen.getByRole("alert").textContent).toMatch(/Enter a file name/);
     click("上传文档");
     upload("说明 文档.md", new TextEncoder().encode("## 说明"));
     await screen.findByLabelText("references/说明 文档.md");

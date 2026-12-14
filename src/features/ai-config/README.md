@@ -7,8 +7,8 @@
 - `adapters/skillDocument.ts` 解析和修改 `SKILL.md` 的 YAML 信息与 Markdown 正文。
 - `adapters/skillPackage.ts` 处理路径校验、ZIP 导入导出和文件包边界。
 - `controllers/skillEditorModel.ts` 用同一文件包支持表单、源码、预览与包内文件。新建时自动从展示名称生成包名，用户无需填写文件夹。
-- `ui/SkillEditor.tsx` 和 `ui/SkillMarkdown.tsx` 用于新建、编辑和详情弹窗。参考文档存放在 `references/`，生成链接后可以在正文预览中打开。普通附件进入 `assets/`。
-- `domain/`、`data/`、`DefinitionService` 和 `SkillWorkspace` 保留独立的领域校验及旧仓库实现，供独立消费者和兼容测试使用。当前工作台不从 IndexedDB 或 localStorage 读取、发布或删除配置。
+- `ui/SkillEditor.tsx` 和 `ui/SkillMarkdown.tsx` 用于新建和编辑弹窗，以及工作台中的只读详情。参考文档存放在 `references/`，生成链接后可以在正文预览中打开。普通附件进入 `assets/`。
+- `domain/`、`data/`、`DefinitionService` 和 `SkillWorkspace` 保留独立的领域校验及旧仓库实现，供独立消费者和兼容测试使用。[独立 Skill 入口](skill.ts) 仅依赖文件包和编辑器。旧版 `SkillWorkspace.start()` 只读取已有定义，空仓库不会自动写入示例。当前工作台不从 IndexedDB 或 localStorage 读取、发布或删除配置。
 
 ## 文件包边界
 

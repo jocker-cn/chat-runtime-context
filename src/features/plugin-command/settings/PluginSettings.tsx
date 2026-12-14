@@ -4,13 +4,14 @@ import { matchesItem, newItem, publishedItems, savedDraft, type Draft, type Libr
 import { getPluginWorkspace, type Kind, type PluginWorkspace } from "./pluginWorkspace";
 import { ResourceDialog } from "./ResourceDialog";
 import { createLibraryWorkbench, libraryEntry, reconcilePreviews } from "./ResourcePreview";
-import { Icon, ResourceIcon } from "./icons";
+import { Icon, ResourceIcon, SystemPluginIcons, type PluginIcons } from "./icons";
 import styles from "./PluginSettings.module.css";
 
 interface SettingsProps {
   active?: boolean;
   onDirtyChange?(dirty: boolean): void;
   workspace?: PluginWorkspace;
+  systemIcons?: PluginIcons;
 }
 
 function useLibrary() {
@@ -106,7 +107,7 @@ function openItem(panel: Panel, item: LibraryItem, button?: HTMLButtonElement) {
     workbench.open(target, { source });
     if (button) { opener.current = button; }
     setShown(true);
-  } catch { setError("该资源已更新，请刷新目录。"); }
+  } catch { setError("This resource has changed. Refresh the catalog."); }
 }
 
 function close({ setShown, opener }: Panel) {
@@ -119,7 +120,7 @@ async function toggle({ kind, setPending, setError, setNotice, workspace }: Pane
   setError("");
   setNotice("");
   try { await workspace.setEnabled(kind, item, !item.enabled); }
-  catch (reason) { setError(reason instanceof Error ? reason.message : "操作失败，请重试。"); }
+  catch (reason) { setError(reason instanceof Error ? reason.message : "The operation failed. Try again."); }
   finally { setPending(""); }
 }
 
@@ -233,10 +234,10 @@ function Directory(panel: Panel) {
   </div>;
 }
 
-export function PluginSettings({ active = true, onDirtyChange, workspace = getPluginWorkspace() }: SettingsProps) {
+export function PluginSettings({ systemIcons, active = true, onDirtyChange, workspace = getPluginWorkspace() }: SettingsProps) {
   const panel = useDirectory(workspace, active);
   const { workbench, split, shown, selected, setSelected } = panel;
-  return <>
+  return <SystemPluginIcons.Provider value={systemIcons}>
     <WorkbenchSplit workbench={workbench} ref={split} visible={active && shown} onClose={() => close(panel)}>
       <div className={`${styles.settings} ${styles.library}`}>
         <Header {...panel}/>
@@ -245,5 +246,5 @@ export function PluginSettings({ active = true, onDirtyChange, workspace = getPl
     </WorkbenchSplit>
     {active && selected && <ResourceDialog item={selected} workspace={workspace} onDirtyChange={onDirtyChange}
       onClose={() => setSelected(undefined)} onFinish={(message, draft) => finish(panel, selected, message, draft)}/>}
-  </>;
+  </SystemPluginIcons.Provider>;
 }

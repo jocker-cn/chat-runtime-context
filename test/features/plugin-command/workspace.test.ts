@@ -2,7 +2,7 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCatalog } from "./workspaceFixture";
-import { CommandCatalog, PluginWorkspace, prepareSubmission, toCommandRequest,
+import { CommandCatalog, PluginWorkspace, getPluginWorkspace, prepareSubmission, toCommandRequest,
   type CommandDraft, type PluginManifest } from "../../../src/features/plugin-command";
 import { research } from "../../../src/chat/demo/extension-poc/plugins/research";
 import { pocResources } from "../../../src/chat/demo/extension-poc/plugins/resources";
@@ -33,6 +33,22 @@ const local: PluginManifest = {
 };
 
 describe("installed plugins", () => {
+  it("isolates trusted action bindings even when two hosts use the same resource ID", () => {
+    const resource = { type: "action", target: "example" };
+    const plugin: PluginManifest = {
+      id: "example", name: "Example", revision: 1, resources: { item: resource },
+      commands: [{ id: "run", name: "Run", resource: "item", select: "action" }],
+    };
+    const presets = (name: string) => [{ name, resource, template: { select: "action" as const }, binding: { run: () => name } }];
+    const first = presets("one");
+    const handlers = (items: typeof first) => getPluginWorkspace(items).trial(plugin).search({ trigger: "@" })[0]!.binding;
+    expect(getPluginWorkspace(first)).toBe(getPluginWorkspace(first));
+    expect(getPluginWorkspace().options()).toEqual([]);
+    expect(() => getPluginWorkspace().trial(plugin)).toThrow(/does not support/);
+    expect(handlers(first).run).toBe(first[0]!.binding.run);
+    expect(handlers(presets("two")).run).not.toBe(first[0]!.binding.run);
+  });
+
   it("publishes, pins, reloads and disables only the relevant plugin across independent hosts", async () => {
     const { workspace, catalog, disconnect } = await setup();
     const skill = catalog.search({ trigger: "@", query: "发布风险检查" })[0]!;

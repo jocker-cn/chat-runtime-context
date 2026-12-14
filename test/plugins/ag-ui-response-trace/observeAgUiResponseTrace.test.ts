@@ -4,6 +4,7 @@ import { Observable } from "rxjs";
 import { describe, expect, it, vi } from "vitest";
 import { createResponseTraceStore } from "../../../src/features/ai-response-trace";
 import { createAgUiResponseTraceObserver } from "../../../src/plugins/ag-ui-response-trace";
+import { reportAgUiEvents } from "../../../src/plugins/ag-ui-response-trace/agUiEvents";
 import { observeAgUiAgentLifecycle } from "../../../src/plugins/ag-ui-lifecycle";
 
 class FixtureAgent extends AbstractAgent {
@@ -29,6 +30,25 @@ function textEvents(input: RunAgentInput, id: string, text: string): BaseEvent[]
 }
 
 describe("independent AG-UI response trace observer", () => {
+  it("keeps streamed frames immutable and closes a tool call without duplicating its details", () => {
+    const store = createResponseTraceStore();
+    const snapshots: unknown[][] = [];
+    store.subscribe("r", () => { snapshots.push(store.getSnapshot("r")!.entries[0]!.details as unknown[]); });
+    const events = [
+      { type: "TOOL_CALL_START", toolCallId: "c", toolCallName: "sum" },
+      { type: "TOOL_CALL_ARGS", toolCallId: "c", delta: "{}" },
+      { type: "TOOL_CALL_END", toolCallId: "c" },
+      { type: "TOOL_CALL_RESULT", toolCallId: "c", content: "3" },
+    ] as BaseEvent[];
+    reportAgUiEvents(store, "r", events.map((event, receivedAt) => ({ event, receivedAt })));
+    const [call, result] = store.getSnapshot("r")!.entries;
+    expect(call).toMatchObject({ name: "sum", content: "{}", startedAt: 0, endedAt: 3 });
+    expect(result?.content).toBe("3");
+    expect(snapshots[0]).toHaveLength(1);
+    expect(snapshots.at(-1)).toHaveLength(3);
+    expect(snapshots.at(-1)?.[0]).toBe(snapshots[0]?.[0]);
+  });
+
   it("records a standard AG-UI Agent and resolves actual message IDs with no Runtime", async () => {
     const store = createResponseTraceStore();
     const observer = createAgUiResponseTraceObserver(store);

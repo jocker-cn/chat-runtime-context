@@ -1,3 +1,4 @@
+import { createContext, useContext } from "react";
 import type { LibraryItem } from "./library";
 import styles from "./PluginSettings.module.css";
 
@@ -19,8 +20,14 @@ export function Icon({ name }: { name: keyof typeof paths }) {
   return <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor"
     fill="none" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>;
 }
+
+export type PluginIcons = Readonly<Record<string, "plugin" | "chart" | "service" | "skill">>;
+export const SystemPluginIcons = createContext<PluginIcons | undefined>(undefined);
+
 export function ResourceIcon({ item }: { item: LibraryItem }) {
-  const name = item.id === "research" ? "chart" : item.id === "services" || item.kind === "mcp" ? "service" : item.kind === "skills" ? "skill" : "plugin";
+  const icons = useContext(SystemPluginIcons);
+  const custom = item.kind === "plugins" && item.system && icons && Object.hasOwn(icons, item.id) ? icons[item.id] : undefined;
+  const name = custom ?? (item.kind === "mcp" ? "service" : item.kind === "skills" ? "skill" : "plugin");
   return <span aria-hidden="true" data-icon={name} className={styles.icon}>
     {item.icon && !item.system ? item.icon : <Icon name={name}/>}
   </span>;

@@ -70,7 +70,7 @@ describe("standalone CommandComposer", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(editor.textContent).toContain("风险检查");
     click("发送 ↑");
-    expect((await screen.findByRole("alert")).textContent).toMatch(/补充/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Enter a question/);
     act(() => api.insertText(" 对比 "));
     choose(/^基金筛选/);
     check(/基金 A/);
@@ -174,7 +174,7 @@ describe("standalone CommandComposer", () => {
     const cancelled = calls.at(-1)!;
     act(() => { cancelled.confirm([choice, { label: "无效", value: {} }]); });
     expect(api.getDraft()).toEqual([{ kind: "text", text: "问" }]);
-    expect(screen.getByRole("alert").textContent).toMatch(/无效/);
+    expect(screen.getByRole("alert").textContent).toMatch(/Invalid selection/);
     act(() => cancelled.cancel());
     expect(cancelled.signal.aborted).toBe(true);
     for (let count = 0; count < 2; count++) {
@@ -213,7 +213,7 @@ describe("standalone CommandComposer", () => {
     expect(editor.textContent).toContain("提问补充");
     act(() => unregister());
     click("发送 ↑");
-    await screen.findByText(/已停用/);
+    await screen.findByText(/command is disabled/);
     expect(send).not.toHaveBeenCalled();
     click("移除基金 B");
     click("发送 ↑");

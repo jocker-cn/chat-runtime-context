@@ -14,26 +14,10 @@ export type DemoMessage = Message & {
   status?: string;
 };
 
-export function getDemoMessageText(message: Message) {
-  const content = message.content;
-
-  if (typeof content === "string") {
-    return content;
-  }
-
-  if (Array.isArray(content)) {
-    return content
-      .map((part) => {
-        if (part.type === "text") {
-          return part.text;
-        }
-
-        return `[${part.type}]`;
-      })
-      .join("\n");
-  }
-
-  return "";
+export function getDemoMessageText({ content }: Message) {
+  if (typeof content === "string") { return content; }
+  if (!Array.isArray(content)) { return ""; }
+  return content.map((part) => part.type === "text" ? part.text : `[${part.type}]`).join("\n");
 }
 
 export type DemoAiErrorMessage = DemoMessage & {

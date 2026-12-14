@@ -26,12 +26,8 @@ export function WorkflowThinkingCard({ message, context }: FrameCardProps<DemoMe
   if (workflowMode === "single" && workflowStarted !== undefined) { return null; }
   const typing = !workflowStarted && phase === "thought";
   return (
-    <ThinkContent
-      title={thinkingTitles[phase]}
-      phase={phase}
-      autoExpand={workflowStarted === undefined ? undefined : typing}
-      typing={typing}
-    >
+    <ThinkContent title={thinkingTitles[phase]} phase={phase} typing={typing}
+      autoExpand={workflowStarted === undefined ? undefined : typing}>
       {text}
     </ThinkContent>
   );
@@ -58,8 +54,33 @@ function useWorkflowMode() {
   return mode ?? extensions.getWorkflowMode?.();
 }
 
+type WorkflowCall = { first: WorkflowItem } & Partial<Record<WorkflowItem["kind"], WorkflowItem>>;
+
+// A linked MCP result belongs to one stage. The outer result closes the whole call.
+function callStatus({ tool, mcp, plugin, first }: WorkflowCall, runEnded: boolean) {
+  if (tool?.status === "failed") { return "failed"; }
+  if (tool?.status === "completed" || plugin) { return "completed"; }
+  if (runEnded) { return tool?.status ?? first.status; }
+  return mcp ? "running" : (tool ?? first).status;
+}
+
+function executionItem(id: string, call: WorkflowCall, runEnded: boolean): WorkflowItem {
+  const { first, tool, mcp, plugin } = call;
+  const item = tool ?? first;
+  if (!mcp?.parentToolCallId && !plugin) { return item; }
+  return {
+    ...item,
+    id,
+    kind: "tool",
+    name: tool?.name ?? mcp?.name ?? plugin?.name,
+    status: callStatus(call, runEnded),
+    arguments: tool?.arguments ?? mcp?.arguments,
+    detail: tool?.detail ?? mcp?.detail,
+  };
+}
+
 function executionItems({ items, phase }: WorkflowContent): WorkflowItem[] {
-  const calls = new Map<string, { first: WorkflowItem; tool?: WorkflowItem; mcp?: WorkflowItem; plugin?: WorkflowItem }>();
+  const calls = new Map<string, WorkflowCall>();
   for (const item of items) {
     const id = item.parentToolCallId
       ? `tool:${item.parentToolCallId}`
@@ -70,25 +91,7 @@ function executionItems({ items, phase }: WorkflowContent): WorkflowItem[] {
   }
 
   const runEnded = phase === "completed" || phase === "failed" || phase === "interrupted";
-  return Array.from(calls, ([id, { first, tool, mcp, plugin }]) => {
-    const item = tool ?? first;
-    if (!mcp?.parentToolCallId && !plugin) { return item; }
-
-    // A linked MCP result belongs to one stage. The outer result closes the whole call.
-    const status = tool?.status === "failed" ? "failed"
-      : tool?.status === "completed" || plugin ? "completed"
-      : runEnded ? tool?.status ?? item.status
-      : mcp ? "running" : item.status;
-    return {
-      ...item,
-      id,
-      kind: "tool",
-      name: tool?.name ?? mcp?.name ?? plugin?.name,
-      status,
-      arguments: tool?.arguments ?? mcp?.arguments,
-      detail: tool?.detail ?? mcp?.detail,
-    };
-  });
+  return Array.from(calls, ([id, call]) => executionItem(id, call, runEnded));
 }
 
 function useLiveActivity(context: MessageRenderContext, messageId: string) {
@@ -115,19 +118,21 @@ function SingleLineWorkflow({ content, context }: { content: WorkflowContent; co
   if (!active && !isThinking && content.phase !== "executing" && !(content.phase === "failed" && failure)) { return null; }
   return (
     <div className={styles.workflowSingle} aria-label="Current activity">
-      {item ? <ItemLabel item={item} showIcon /> : (
-        <>
-          <span className={styles.workflowPulse} aria-hidden="true" />
-          <span>Thinking</span>
-          {think && isThinkingActivityMessage(think) && think.content.text && (
-            <span className={styles.workflowExcerpt}>
-              <TypewriterText text={think.content.text} active={think.content.phase === "thought"} />
-            </span>
-          )}
-        </>
-      )}
+      {item ? <ItemLabel item={item} showIcon /> : <ThinkingStatus think={think} />}
     </div>
   );
+}
+
+function ThinkingStatus({ think }: { think?: DemoMessage }) {
+  return <>
+    <span className={styles.workflowPulse} aria-hidden="true" />
+    <span>Thinking</span>
+    {think && isThinkingActivityMessage(think) && think.content.text && (
+      <span className={styles.workflowExcerpt}>
+        <TypewriterText text={think.content.text} active={think.content.phase === "thought"} />
+      </span>
+    )}
+  </>;
 }
 
 function WorkflowList({ items }: { items: readonly WorkflowItem[] }) {

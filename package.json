@@ -9,6 +9,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "check:extensions": "node scripts/check-extensions.mjs",
     "test:accessibility": "vitest run test/core/react/accessibility",
     "whitepaper:dev": "vite --config whitepaper/vite.config.ts",
     "whitepaper:build": "tsc -p whitepaper/tsconfig.json --noEmit && vite build --config whitepaper/vite.config.ts && node whitepaper/scripts/finalize-build.mjs",

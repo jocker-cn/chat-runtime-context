@@ -69,7 +69,7 @@ export class WebSocketBackendTransport implements BackendTransport {
     // Drop an unsent run instead of flushing it after cancellation.
     this.pendingPayloads = [];
     const socket = this.socket;
-    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    if (!socket || socket.readyState !== WebSocket.OPEN) { return; }
 
     const payload = JSON.stringify({
       event: "cancel",
@@ -189,7 +189,7 @@ export class WebSocketBackendTransport implements BackendTransport {
 
   private flushPendingPayloads() {
     const socket = this.socket;
-    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    if (!socket || socket.readyState !== WebSocket.OPEN) { return; }
 
     const payloads = this.pendingPayloads;
     this.pendingPayloads = [];

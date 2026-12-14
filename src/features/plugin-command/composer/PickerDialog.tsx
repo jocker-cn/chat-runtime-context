@@ -64,6 +64,6 @@ class PickerBoundary extends Component<{ children: ReactNode }, { failed: boolea
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   render() {
-    return this.state.failed ? <p role="alert">选择器加载失败，请关闭后重试。</p> : this.props.children;
+    return this.state.failed ? <p role="alert">Could not load the picker. Close it and try again.</p> : this.props.children;
   }
 }

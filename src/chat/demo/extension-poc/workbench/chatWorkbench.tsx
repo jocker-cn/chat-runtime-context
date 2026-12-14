@@ -67,12 +67,12 @@ function ChartPage(props: ChartProps) {
 }
 
 function locateMessage(viewport: HTMLElement | null, source: Origin | undefined, dock: WorkbenchDock | null) {
-  if (!source) { throw new Error("找不到原消息。"); }
+  if (!source) { throw new Error("Original message not found."); }
   const branch = Array.from(viewport?.querySelectorAll<HTMLElement>("[data-branch-id]") ?? [])
     .find((element) => element.dataset.branchId === source.branchId);
   const message = Array.from(branch?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [])
     .find((element) => element.dataset.messageId === source.messageId);
-  if (!message) { throw new Error("原消息已删除或当前分支不可见。"); }
+  if (!message) { throw new Error("The original message was deleted or is hidden in this branch."); }
   dock?.revealChat();
   requestAnimationFrame(() => {
     if (!message.isConnected) { return; }
@@ -124,7 +124,7 @@ class ChatResources {
 
   private get(target: WorkbenchTarget) {
     const value = this.versions.lookup(target);
-    if (!value) { throw new Error("该版本的内容已不可用。"); }
+    if (!value) { throw new Error("This version is no longer available."); }
     return value;
   }
 
@@ -172,7 +172,7 @@ class ChatResources {
       <Replies runtime={runtime} readText={readText} active={active} entry={this.replyEntry} requestOpen={requestOpen}/>);
     this.store.registerView("reader", ({ target, requestOpen }) => {
       const record = this.get(target);
-      if (record.type !== "reply") { throw new Error("回复不可用。"); }
+      if (record.type !== "reply") { throw new Error("Reply unavailable."); }
       return <article className={styles.reader}>
         <MarkdownMessage content={record.source.content} onOpenLink={(id) => requestOpen({ type: "web", id })}
           renderBlock={(block) => this.renderBlock(() => record.source, block, requestOpen)}/>
@@ -195,14 +195,14 @@ class ChatResources {
   private resolveReply(target: WorkbenchTarget): ResourceView {
     if (target.id === "list") { return { title: "会话回复", icon: "document", view: "replies" }; }
     const record = this.get(target);
-    if (record.type !== "reply") { throw new Error("回复已失效。"); }
+    if (record.type !== "reply") { throw new Error("This reply is no longer available."); }
     return { title: this.replyEntry(record.source).title, icon: "document", view: "reader" };
   }
 
   private registerDashboard() {
     this.store.registerSandboxView("dashboard", ({ target, fail }) => {
       const record = this.get(target);
-      if (record.type !== "dashboard") { throw new Error("看板不可用。"); }
+      if (record.type !== "dashboard") { throw new Error("Dashboard unavailable."); }
       return <DashboardPreview payload={record.payload} onFailure={fail}/>;
     });
     this.store.registerProvider({
@@ -214,7 +214,7 @@ class ChatResources {
 
   private chart(target: WorkbenchTarget) {
     const record = this.get(target);
-    if (record.type !== "chart") { throw new Error("图表已失效。"); }
+    if (record.type !== "chart") { throw new Error("This chart is no longer available."); }
     return record;
   }
 
@@ -248,7 +248,7 @@ class ChatResources {
   }
 
   private insert(api: ComposerApi | null, { target, selection, output }: ActionContext) {
-    if (!api || !selection) { throw new Error("输入框尚未就绪。"); }
+    if (!api || !selection) { throw new Error("The composer is not ready."); }
     if (target.type === "stocks" && selection.kind === "stocks") {
       const { id: pluginId, revision } = stockCommands.manifest;
       api.insertReferences({ pluginId, revision, commandId: "list" }, stockChoices(selection.ids));
@@ -256,7 +256,7 @@ class ChatResources {
       const record = this.chart(target);
       api.insertText(describePoint(record.chart, Number(selection.ids[0]), readChartColumns(output, record.large?.sample)));
     } else {
-      throw new Error("请选择有效的内容。");
+      throw new Error("Select valid content.");
     }
   }
 
@@ -303,7 +303,7 @@ function bindMessages(resources: ChatResources, dock: DockRef, onError: (message
       resources.store.open(target, { source });
       dock.current?.show();
     } catch {
-      onError("暂时无法在工作台中打开该内容。");
+      onError("Could not open this content in Workbench.");
     }
   });
 }

@@ -95,7 +95,7 @@ export class BackendTransportAgent extends AbstractAgent {
 
   override abortRun(): void {
     const run = this.activeRun;
-    if (!run || run.cancelled) return;
+    if (!run || run.cancelled) { return; }
     run.cancelled = true;
 
     try {
@@ -116,7 +116,7 @@ export class BackendTransportAgent extends AbstractAgent {
         input,
         cancelled: false,
         stop: (error?: Error) => {
-          if (error) subscriber.error(error);
+          if (error) { subscriber.error(error); }
           else {
             converter.cancel().forEach(emit);
             subscriber.complete();
@@ -125,13 +125,13 @@ export class BackendTransportAgent extends AbstractAgent {
       };
       this.activeRun = run;
       subscriber.add(() => {
-        if (this.activeRun === run) this.activeRun = undefined;
+        if (this.activeRun === run) { this.activeRun = undefined; }
       });
       converter.start().forEach(emit);
-      if (subscriber.closed) return;
+      if (subscriber.closed) { return; }
 
       const fail = (error: unknown) => {
-        if (subscriber.closed || run.cancelled) return;
+        if (subscriber.closed || run.cancelled) { return; }
         if (this.handleRunErrors) {
           converter.fail(toError(error).message).events.forEach(emit);
           subscriber.complete();
@@ -143,7 +143,7 @@ export class BackendTransportAgent extends AbstractAgent {
       try {
         disconnect = this.transport.run(input, {
           onMessage: (message) => {
-            if (subscriber.closed || run.cancelled || (message.runId && message.runId !== input.runId)) return;
+            if (subscriber.closed || run.cancelled || (message.runId && message.runId !== input.runId)) { return; }
             try {
               // Preserve native fields for independent AG-UI observers before the message conversion.
               emit({ type: EventType.RAW, source: "copilot-backend", event: message });
@@ -151,7 +151,7 @@ export class BackendTransportAgent extends AbstractAgent {
                 ? converter.fail(message.error ?? "Backend error.")
                 : converter.convert(message);
               conversion.events.forEach(emit);
-              if (conversion.terminal) subscriber.complete();
+              if (conversion.terminal) { subscriber.complete(); }
             } catch (error) {
               fail(error);
             }

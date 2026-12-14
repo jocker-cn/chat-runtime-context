@@ -44,8 +44,8 @@ describe("workspace session transport", () => {
       expect(await client.listSessions()).toEqual([]);
       expect(await client.getSession("empty")).toEqual({ id: "empty", title: "新对话" });
       expect(await client.getHistory("empty")).toEqual([]);
-      await expect(client.createSession()).rejects.toThrow(/创建对话/);
-      await expect(client.saveHistory("empty", [])).rejects.toThrow(/加载/);
+      await expect(client.createSession()).rejects.toThrow(/create the chat/);
+      await expect(client.saveHistory("empty", [])).rejects.toThrow(/Load the chat/);
     }
     request.mockResolvedValueOnce({ revision: 0, messages: null }).mockResolvedValueOnce({ revision: 1 });
     expect(await client.getHistory("valid")).toEqual([]);
@@ -106,7 +106,7 @@ describe("workspace session transport", () => {
       .mockResolvedValueOnce({ revision: 10, messages: [] })
       .mockRejectedValueOnce(new Error("version conflict"))
       .mockResolvedValueOnce({ revision: 11 });
-    await expect(client.saveHistory("a", [])).rejects.toThrow(/加载/);
+    await expect(client.saveHistory("a", [])).rejects.toThrow(/Load the chat/);
     expect(request).not.toHaveBeenCalled();
     await client.getHistory("a");
     await expect(client.saveHistory("a", [])).rejects.toThrow("version conflict");

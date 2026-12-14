@@ -95,7 +95,7 @@ export function readChartSample(value: unknown): ChartSample {
   if (!data || !count || !Number.isInteger(count) || count < data.labels.length || count > MAX_ROWS ||
       !Array.isArray(indices) || indices.length !== data.labels.length || indices[0] !== 0 ||
       indices.at(-1) !== count - 1 || indices.some((n, i) => !Number.isInteger(n) || (i > 0 && n <= indices[i - 1]!))) {
-    throw new Error("图表预览结果无效。");
+    throw new Error("Invalid chart preview.");
   }
   return { chart: data, count, indices };
 }
@@ -109,23 +109,23 @@ export function readChartColumns(value: unknown, sample?: ChartSample): ChartCol
       !Array.isArray(columns) || columns.length !== sample.chart.series.length ||
       !columns.every((col) => col instanceof Float64Array && col.length === sample.count) ||
       (images && (!(images.line instanceof Blob) || !(images.bar instanceof Blob)))) {
-    throw new Error("图表明细结果无效。");
+    throw new Error("Invalid chart details.");
   }
   return { offsets, labels, columns, images };
 }
 
 export function chartPoint(chart: ChartData, index: number, full?: ChartColumns) {
   if (!Number.isInteger(index) || index < 0 || index >= (full ? full.offsets.length - 1 : chart.labels.length)) {
-    throw new Error("该数据点不可用。");
+    throw new Error("This data point is unavailable.");
   }
   let label = chart.labels[index]!;
   if (full) {
     const start = full.offsets[index]!, end = full.offsets[index + 1]!;
-    if (end <= start || end > full.labels.length || end - start > 80) { throw new Error("数据点名称无效。"); }
+    if (end <= start || end > full.labels.length || end - start > 80) { throw new Error("Invalid data point label."); }
     label = String.fromCharCode(...full.labels.subarray(start, end));
   }
   const values = chart.series.map((item, j) => (full ? full.columns[j]! : item.data)[index]!);
-  if (!values.every(Number.isFinite)) { throw new Error("数据点数值无效。"); }
+  if (!values.every(Number.isFinite)) { throw new Error("Invalid data point value."); }
   return { label, values };
 }
 

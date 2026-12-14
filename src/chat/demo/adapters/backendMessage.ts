@@ -89,7 +89,7 @@ export function createBackendMessageEventConverter(input: RunAgentInput, showWor
     events: BaseEvent[], kind: WorkflowItem["kind"], id: string | undefined,
     status: WorkflowItem["status"], details: BackendMessage["message"],
   ) {
-    if (!showWorkflow || !id) return;
+    if (!showWorkflow || !id) { return; }
     const first = workflowItems.size === 0;
     const key = `${kind}:${id}`;
     const previous = workflowItems.get(key);
@@ -106,12 +106,12 @@ export function createBackendMessageEventConverter(input: RunAgentInput, showWor
     if (workflowPhase === "thinking" && (!previous || previous.status !== item.status)) {
       workflowPhase = "executing";
     }
-    if (first) events.push(thinkingSnapshot());
+    if (first) { events.push(thinkingSnapshot()); }
     events.push(workflowSnapshot());
   }
 
   function finishWorkflow(events: BaseEvent[], phase: WorkflowContent["phase"]) {
-    if (!showWorkflow) return;
+    if (!showWorkflow) { return; }
     workflowPhase = phase;
     for (const [id, item] of workflowItems) {
       if (item.status === "running" || item.status === "pending") {
@@ -221,7 +221,7 @@ export function createBackendMessageEventConverter(input: RunAgentInput, showWor
             message.message?.name ?? "unknown"
           }`;
           updateWorkflow(events, "tool", toolCallId, "pending", message.message);
-          if (showWorkflow && (message.message?.source === "backend" || message.message?.source === "mcp")) break;
+          if (showWorkflow && (message.message?.source === "backend" || message.message?.source === "mcp")) { break; }
           events.push(
             {
               type: EventType.TOOL_CALL_START,
@@ -255,7 +255,7 @@ export function createBackendMessageEventConverter(input: RunAgentInput, showWor
         case "tool_result":
           updateWorkflow(events, "tool", message.message?.id,
             message.message?.status === "failed" ? "failed" : "completed", message.message);
-          if (showWorkflow) break;
+          if (showWorkflow) { break; }
           events.push({
             type: EventType.TOOL_CALL_RESULT,
             messageId: `result:${messageId}`,
@@ -279,7 +279,7 @@ export function createBackendMessageEventConverter(input: RunAgentInput, showWor
             type: EventType.MESSAGES_SNAPSHOT,
             messages: message.messages ?? [],
           });
-          if (showWorkflow) events.push(thinkingSnapshot(), workflowSnapshot());
+          if (showWorkflow) { events.push(thinkingSnapshot(), workflowSnapshot()); }
           break;
         case "completed":
           thinkingPhase = "completed";

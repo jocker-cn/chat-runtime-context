@@ -36,7 +36,7 @@ function WebContent({ url, preview }: { url: URL; preview: boolean }) {
   </> : <div className={styles.external}>
     <Icon name="globe" size={28} />
     <strong>{url.host}</strong>
-    <p>此网站未开放内嵌预览，可在浏览器新标签页查看。</p>
+    <p>This website cannot be embedded. Open it in a new browser tab.</p>
   </div>;
 }
 
@@ -58,7 +58,7 @@ export function registerWebPages(workbench: WorkbenchStore, allowedOrigins: read
   const origins = new Set(allowedOrigins.map((origin) => origin.trim()).filter(Boolean));
   const removeView = workbench.registerSandboxView("web.preview", ({ target }) => {
     const url = address(target.id, origins);
-    if (!url) { throw new Error("无效的网页地址。"); }
+    if (!url) { throw new Error("Invalid web address."); }
     return <Website url={url} preview={origins.has(url.origin) && url.origin !== window.location.origin}/>;
   });
   const removeProvider = workbench.registerProvider(webProvider(origins));

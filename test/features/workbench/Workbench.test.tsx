@@ -117,7 +117,7 @@ describe("standalone workbench", () => {
     expect(frame.getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(screen.getByRole("link").getAttribute("rel")).toBe("noopener noreferrer");
     act(() => { store.open({ type: "web", id: "https://safe.test.bad.net" }); });
-    await screen.findByText(/未开放内嵌预览/);
+    await screen.findByText(/cannot be embedded/);
     expect(document.querySelectorAll("iframe")).toHaveLength(1);
     act(unregister);
     expect(document.querySelector("iframe")).toBeNull();

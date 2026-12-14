@@ -62,7 +62,7 @@ describe("MCP 服务", () => {
     fill("服务地址", "https://other.example.com/mcp");
     expect(screen.queryByRole("checkbox")).toBeNull();
     click("发布");
-    await screen.findByText(/请测试连接并选择/);
+    await screen.findByText(/Test the connection and select/);
     click("保存草稿");
     expect(server.request.mock.calls.map(([path]) => path)).toEqual(["/catalog", "/mcp/test"]);
     expect(within(screen.getByRole("region", { name: "临时草稿" })).getByText("时钟服务")).toBeTruthy();

@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { z } from "zod";
-import { skillEditorView, type SkillEditorModel } from "../../ai-config";
+import { skillEditorView, type SkillEditorModel } from "../../ai-config/skill";
 import { workspaceRequest } from "../../workspaceApi";
 import { CommandCatalog, type CatalogOptions } from "../catalog";
 import { manifestSchema, type PluginManifest } from "../contract";
@@ -52,7 +52,7 @@ export class PluginWorkspace {
         validateConfiguration(manifest, options, this.presets, system);
         return { manifest, enabled, system };
       } catch (error) {
-        const unavailable = error instanceof Error ? error.message : "资源不可用。";
+        const unavailable = error instanceof Error ? error.message : "Resource unavailable.";
         return { manifest, enabled, system, unavailable };
       }
     });
@@ -86,14 +86,14 @@ export class PluginWorkspace {
       if (request === this.request) { this.install(data); }
     } catch (error) {
       if (request === this.request) { this.set({ ...this.snapshot, loading: false,
-        error: error instanceof z.ZodError ? "服务返回的插件目录格式无效。" :
-          error instanceof Error ? error.message : "加载插件目录失败。" }); }
+        error: error instanceof z.ZodError ? "The server returned an invalid plugin catalog." :
+          error instanceof Error ? error.message : "Could not load the plugin catalog." }); }
     }
   }
 
   async publish(draft: PluginManifest) {
-    if (!draft.name.trim()) { throw new Error("请填写插件名称。"); }
-    if (!Object.keys(draft.resources).length) { throw new Error("请至少添加一个资源。"); }
+    if (!draft.name.trim()) { throw new Error("Enter a plugin name."); }
+    if (!Object.keys(draft.resources).length) { throw new Error("Add at least one resource."); }
     const candidate = this.candidate(draft);
     const head = pluginHead.parse(await workspaceRequest("/plugins", "POST", { ...candidate, revision: draft.revision }));
     this.replace("plugins", draft.id, head);
@@ -102,7 +102,7 @@ export class PluginWorkspace {
 
   async loadSkill({ id, revision }: Target, signal?: AbortSignal): Promise<SkillEditorModel> {
     const data = await workspaceRequest<Package>(`/skills/${encodeURIComponent(id)}/versions/${revision}`, "GET", undefined, signal);
-    if (data.id !== id || data.revision !== revision) { throw new Error("Skill 版本不匹配，请刷新后重新打开。"); }
+    if (data.id !== id || data.revision !== revision) { throw new Error("Skill version mismatch. Refresh the catalog and reopen the Skill."); }
     return { displayName: data.name, tags: data.tags.join(", "), bundle: {
       rootDirectory: data.slug, files: data.files.map(({ path, data }) => ({
         path, bytes: Uint8Array.from(atob(data), (char) => char.charCodeAt(0)),
@@ -112,10 +112,10 @@ export class PluginWorkspace {
 
   async publishSkill(target: Target, model: SkillEditorModel) {
     const { diagnostics, details, body } = skillEditorView(model, "SKILL.md");
-    if (!model.displayName.trim()) { throw new Error("请填写 Skill 名称。"); }
+    if (!model.displayName.trim()) { throw new Error("Enter a Skill name."); }
     const invalid = diagnostics.find((issue) => issue.severity === "error");
     if (invalid) { throw new Error(`${invalid.path} · ${invalid.message}`); }
-    if (!body.trim()) { throw new Error("请填写 Skill 的工作流指令。"); }
+    if (!body.trim()) { throw new Error("Enter workflow instructions for the Skill."); }
     const data: Package = {
       id: target.id, revision: target.revision, name: model.displayName.trim(), slug: details.slug, tags: details.tags,
       files: model.bundle.files.map(({ path, bytes }) => ({ path, data: encodeFile(bytes) })),

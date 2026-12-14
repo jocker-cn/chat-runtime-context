@@ -73,7 +73,7 @@ export const fundBinding: CommandBinding = {
   Picker: FundPicker,
   validate: isSelection,
   prepareSubmit({ value }) {
-    if (!isSelection(value)) { return { kind: "error", message: "部分基金不可用，请重新选择。" }; }
+    if (!isSelection(value)) { return { kind: "error", message: "Some funds are unavailable. Select again." }; }
     return { kind: "intent", args: { fundIds: [...value.ids] } };
   },
 };

@@ -8,6 +8,11 @@ import { validateDefinitionRecord, validateDefinitionSpec } from "../../../src/f
 import { encodeText, prepareSkillBundle } from "../../../src/features/ai-config/adapters/skillPackage";
 import { agentSpec, bundle, details, mcpSpec } from "./fixtures";
 
+async function publishExample(workspace: SkillWorkspace) {
+  const draft = await workspace.save(details(), bundle());
+  return workspace.publish(draft);
+}
+
 describe("Agent / MCP formal schemas", () => {
   it("accepts explicit model, capability, transport and authentication contracts", () => {
     expect(validateDefinitionSpec("agent", agentSpec())).toEqual([]);
@@ -69,7 +74,7 @@ for (const [name, factory] of [
   });
   it("keeps fixed revisions while publishing, disabling and archiving", async () => {
     const repo = factory(); const workspace = new SkillWorkspace(repo); await workspace.start();
-    const first = await repo.get("release-skill");
+    const first = await publishExample(workspace);
     const next = await workspace.save({ ...details(first.meta.slug), displayName: first.meta.displayName }, bundle(first.meta.slug, "new workflow"), first);
     const second = await workspace.publish(next);
     expect(await workspace.publishedSource({ id: first.meta.id, revision: 1 })).not.toContain("new workflow");
@@ -96,9 +101,10 @@ describe("IndexedDB lifecycle and atomic conflicts", () => {
   it("survives closing/reopening and isolates immutable blobs from returned objects", async () => {
     const name = `test-${crypto.randomUUID()}`; const first = createIndexedDbAiRepository(name); const workspace = new SkillWorkspace(first);
     await workspace.start(); expect(workspace.getSnapshot().status).toBe("ready");
+    const { meta } = await publishExample(workspace);
     first.close();
     const next = createIndexedDbAiRepository(name);
-    const record = await next.get("release-skill");
+    const record = await next.get(meta.id);
     expect(record.meta.publishedRevision).toBe(1);
     expect(record).not.toHaveProperty("identity");
     if (record.draft.spec.kind !== "skill") throw new Error();
@@ -108,7 +114,9 @@ describe("IndexedDB lifecycle and atomic conflicts", () => {
   });
   it("allows exactly one of two competing writes", async () => {
     const name = `test-${crypto.randomUUID()}`; const a = createIndexedDbAiRepository(name); const b = createIndexedDbAiRepository(name);
-    const workspace = new SkillWorkspace(a); await workspace.start(); const initial = await a.get("release-skill");
+    const workspace = new SkillWorkspace(a);
+    await workspace.start();
+    const initial = await publishExample(workspace);
     const serviceA = new DefinitionService(a); const serviceB = new DefinitionService(b);
     const results = await Promise.allSettled([
       serviceA.save({ ...details(initial.meta.slug), displayName: "writer A" }, initial.draft.spec, initial),
@@ -118,10 +126,27 @@ describe("IndexedDB lifecycle and atomic conflicts", () => {
     expect(results.find((item) => item.status === "rejected")).toMatchObject({ reason: { code: "conflict" } });
     a.close(); b.close();
   });
-  it("reports persistence failure without changing the workspace to a ready empty catalog", async () => {
+  it("starts with an empty repository and never writes examples or hides a failed save", async () => {
     const repo = createMemoryAiRepository();
     const failing: AiDefinitionRepository = { ...repo, commit: async () => { throw new Error("QuotaExceededError"); } };
-    const workspace = new SkillWorkspace(failing); await workspace.start();
-    expect(workspace.getSnapshot()).toMatchObject({ status: "error", error: "QuotaExceededError" });
+    const workspace = new SkillWorkspace(failing);
+    await workspace.start();
+    expect(workspace.getSnapshot()).toEqual({ status: "ready", definitions: [], published: [] });
+    await expect(workspace.save(details(), bundle())).rejects.toThrow("QuotaExceededError");
+    expect(await repo.list()).toEqual([]);
+  });
+  it("reports a read failure without treating the unavailable repository as empty, and retries", async () => {
+    const repo = createMemoryAiRepository();
+    let offline = true;
+    const list = async () => {
+      if (offline) { throw new Error("Storage unavailable"); }
+      return repo.list();
+    };
+    const workspace = new SkillWorkspace({ ...repo, list });
+    await workspace.start();
+    expect(workspace.getSnapshot()).toMatchObject({ status: "error", error: "Storage unavailable" });
+    offline = false;
+    await workspace.start();
+    expect(workspace.getSnapshot()).toEqual({ status: "ready", definitions: [], published: [] });
   });
 });

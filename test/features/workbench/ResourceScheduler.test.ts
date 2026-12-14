@@ -102,7 +102,7 @@ describe("per-workbench task scheduling", () => {
     const { store, tab, workers, revoke } = setup();
     const id = store.open(target("A"));
     await advance(110);
-    expect(tab(id)?.error).toContain("超时");
+    expect(tab(id)?.error).toContain("timed out");
     expect(workers[0]!.terminate).toHaveBeenCalledOnce();
     store.retry(id);
     await advance();
@@ -144,7 +144,7 @@ describe("per-workbench task scheduling", () => {
     store.activate(id);
     await advance();
     expect(workers).toHaveLength(0);
-    expect(tab(id)?.error).toContain("无权访问");
+    expect(tab(id)?.error).toContain("access denied");
     store.dispose();
   });
 
@@ -156,7 +156,7 @@ describe("per-workbench task scheduling", () => {
     await advance(5);
     expect(workers).toHaveLength(1);
     for (let i = 2; i < 16; i++) results.push(preview());
-    await expect(preview()).rejects.toThrow("过多");
+    await expect(preview()).rejects.toThrow("Too many");
     const finished = Promise.allSettled(results);
     store.dispose();
     expect((await finished).every((result) => result.status === "rejected")).toBe(true);
@@ -167,7 +167,7 @@ describe("per-workbench task scheduling", () => {
     const { store, tab } = setup({ createWorker: () => { throw new Error("blocked"); } });
     const a = store.open(target("A"));
     await advance();
-    expect(tab(a)?.error).toContain("Worker");
+    expect(tab(a)?.error).toContain("Could not start the worker");
     store.registerProvider({ type: "web", views: ["plot"], execution: { mode: "sandbox" },
       resolve: () => ({ title: "blocked", view: "plot" }) });
     const unsafe = store.open({ type: "web", id: "url" });

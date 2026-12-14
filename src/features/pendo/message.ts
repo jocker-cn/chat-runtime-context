@@ -7,14 +7,20 @@ export function compactAgentResponse(content: string): string {
   const tableSeparator = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/;
   for (let i = 0; i < lines.length; i++) {
     result.push(lines[i]);
-    if (!lines[i].includes("|") || !tableSeparator.test(lines[i + 1] ?? "")) continue;
-    result.push(lines[++i]);
-    let rows = 0;
-    while (i + 1 < lines.length && lines[i + 1].includes("|")) {
-      const row = lines[++i];
-      if (rows++ < 2) result.push(row);
-    }
-    if (rows > 2) result.push(`[表格其余 ${rows - 2} 行已省略]`);
+    if (!lines[i].includes("|") || !tableSeparator.test(lines[i + 1] ?? "")) { continue; }
+    i = appendTablePreview(lines, i + 1, result);
   }
   return result.join("\n");
+}
+
+function appendTablePreview(lines: string[], separator: number, result: string[]) {
+  result.push(lines[separator]);
+  let last = separator;
+  while (last + 1 < lines.length && lines[last + 1].includes("|")) {
+    last++;
+    if (last - separator <= 2) { result.push(lines[last]); }
+  }
+  const omitted = last - separator - 2;
+  if (omitted > 0) { result.push(`[表格其余 ${omitted} 行已省略]`); }
+  return last;
 }

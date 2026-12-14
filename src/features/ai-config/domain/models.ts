@@ -12,6 +12,8 @@ export interface DefinitionMeta {
 export interface PackageFile {
   path: string; mediaType: string; sizeBytes: number; sha256: string; blobId: string;
 }
+export interface SkillSummary { id: string; name: string; description: string; revision: number; enabled: boolean }
+
 export interface SkillSpec {
   kind: "skill"; format: "agent-skills"; rootDirectory: string; entry: "SKILL.md"; files: PackageFile[];
 }

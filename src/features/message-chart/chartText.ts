@@ -1,7 +1,7 @@
 interface Segment { text: string }
 interface Chunk { source: string; cursor: number; result: string; closedAtEnd: boolean }
 
-const inlineLimit = 8192;
+export const inlineLimit = 8192;
 
 // Each streaming message has its own Markdown fence state, including split markers.
 class ChartEncoder {

@@ -2,7 +2,7 @@
 
 > 状态：导航基础能力已实现；本文同时保留历史设计与后续扩展提案。
 >
-> 初始记录：2026-07-18；进度核对：2026-12-13。
+> 初始记录：2026-07-18；进度核对：2026-12-14。
 >
 > 当前业务入口：`/extension-poc`。实际公共 API 以代码为准，不把历史示例或后续提案视为已实现功能。
 
@@ -1799,7 +1799,7 @@ const unregister = catalog.register(research, {
 | 选择后权限被撤销、版本下架、基金失效、第二个预处理失败 | 不部分提交，不静默降级成普通消息。错误对应到具体引用，其余内容仍可编辑。 |
 | 双击发送、发送时继续输入、超时后重试、从历史再编辑 | 同一次提交不会重复执行业务动作。后续输入不丢，恢复的历史引用保留精确目标且不自动执行。 |
 
-### 23.6 工作区落地与数据边界（2026-12-12）
+### 23.6 工作区落地与数据边界（2026-12-14）
 
 #### 注册、选择和提交
 
@@ -1807,11 +1807,24 @@ const unregister = catalog.register(research, {
 - `GET /api/workspace/catalog` 返回启用状态、插件清单、Skill 摘要和 MCP 服务。进入设置后可搜索、刷新、新增、编辑、停用或删除。内置资源只能停用。`POST /plugins`、`POST /skills`、`POST /mcp` 均相对于 `/api/workspace`。传入上次读取的 revision，新建传 0。后端校验并原子写入新版本，冲突返回 409。成功后同步当前聊天菜单，未发布草稿不注册。
 - 含后端待解析引用或意图的消息携带 `submissionId` 和有序 `parts`。直接引用 Skill 或 MCP 服务时使用 `skill:<id>`、`mcp:<id>`，组合插件保留自身标识和固定资源版本。后端再次验证可用性与动作类型，手动输入同名文本不会触发命令。`/` 紧凑模式在本地执行。
 
+#### 复制核心组件与接入业务
+
+| 需要的功能 | 复制和接入范围 |
+| --- | --- |
+| 独立输入框 | 从 [plugin-command/composer](src/features/plugin-command/composer/index.ts) 导入。保留 `composer/`、同级的 `contract.ts`、`catalog.ts`、`submission.ts`、`CommandMessageContent.tsx` 和 [主题变量](src/theme/tokens.css)。该入口不加载管理页、工作台或后端请求。 |
+| 资源注册与管理 | [plugin-command](src/features/plugin-command/index.ts) 包含上面的能力和管理入口。管理页使用 [Skill 文件包与编辑器](src/features/ai-config/skill.ts)、[工作区请求](src/features/workspaceApi.ts) 和独立 Workbench。当前路径不依赖旧版 IndexedDB 仓库。 |
+| 聊天业务 | [接入配置](src/chat/demo/extension-poc/plugins/resources.ts)提供投研、基金、时钟等资源模板和可信绑定。设置和聊天用同一份稳定的 `pocResources` 调用 `getPluginWorkspace`。不同宿主使用各自的数组或显式创建 `PluginWorkspace`。`systemIcons` 由宿主提供。 |
+| 工作台 | 从 [workbench](src/features/workbench/index.ts) 导入并保留主题变量。聊天专用的来源定位、图表、看板、股票和回填动作在 [会话适配器](src/chat/demo/extension-poc/workbench/chatWorkbench.tsx) 注册。 |
+
+[ComposerSession](src/features/plugin-command/composer/ComposerSession.ts)按输入框管理选择、异步取消、撤销和发送状态。[提交模块](src/features/plugin-command/submission.ts)校验引用并通过 `toCommandRequest` 生成结构化请求。宿主负责入队、会话历史和网络发送。资源清单只包含可序列化数据，选择器和处理函数留在宿主。
+
+运行 `pnpm check:extensions` 可复查[已列入的前端模块](scripts/check-extensions.mjs)。核心函数按声明到结束的物理行数计算，包含首尾和回调，最多 15 行。业务渲染及示例接入不检查长度。两类代码都检查条件分支大括号、控制流和函数嵌套最多 4 层，以及在同一函数的 `try` 内直接抛出又自行捕获的异常。脚本还检查工作台和输入框的直接依赖。前端错误和校验提示用英文，业务名称、操作标签和服务端返回的错误原文保留。
+
 #### 开发者添加内置功能
 
-[股票插件](src/features/plugin-command/plugins/stocks/index.ts)在 `manifest.commands` 定义稳定 ID、名称、别名、操作方式和资源，`bindings` 按 ID 绑定组件。通过功能模块的 [index.ts](src/features/plugin-command/index.ts) 导出，宿主 [ExtensionPocPage](src/chat/demo/extension-poc/ExtensionPocPage.tsx) 在 `usePluginCatalog` 的 `internal` 列表注册。通过 `/` 或 `@` 均可搜索。后台发布的插件不能覆盖该命名空间。
+[股票插件](src/features/stocks/commands/index.ts)在 `manifest.commands` 定义稳定 ID、名称、别名、操作方式和资源，`bindings` 按 ID 绑定组件。`stockCommands` 从股票模块导出，[紧凑模式](src/chat/demo/extension-poc/plugins/compact.ts)由聊天页提供。宿主 [ExtensionPocPage](src/chat/demo/extension-poc/ExtensionPocPage.tsx) 在 `usePluginCatalog` 的 `internal` 列表注册。通过 `/` 或 `@` 均可搜索。后台发布的插件不能覆盖该命名空间。
 
-- Stock Screener 参考[同花顺问财的条件选股](https://www.iwencai.com/screener)，把 66 个指标分成技术面、行情面、基本面、财务面、阶段表现、特色数据。选择下拉项会拼接问句，再选同一项可移除，数值区间同组替换。确认时返回 `{ kind: "text", text }`，只在草稿末尾追加文本。筛选条件由[本地规则](src/features/plugin-command/plugins/stocks/conditions.ts)生成，确认不会自动发消息或请求行情。
+- Stock Screener 参考[同花顺问财的条件选股](https://www.iwencai.com/screener)，把 66 个指标分成技术面、行情面、基本面、财务面、阶段表现、特色数据。选择下拉项会拼接问句，再选同一项可移除，数值区间同组替换。确认时返回 `{ kind: "text", text }`，只在草稿末尾追加文本。筛选条件由[本地规则](src/features/stocks/commands/conditions.ts)生成，确认不会自动发消息或请求行情。
 - Stock list 返回按勾选顺序排列的 `Choice[]`。每个 `value` 为六位代码字符串，`validate(value, label)` 核对名称和代码。校验完成后用同一事务插入，每只保留独立的 `refId`。`formatText` 保证纯文本复制和消息正文中的代码一致。与 Skill 等混用时，代码仍在有序 `parts` 的文本段中。历史中的 `commandDraft` 用于显示与重新编辑，模型只读取消息文本。
 - 已用浏览器验证单项编辑、批量撤销、搜索、多选、复制和刷新后重新编辑。A/B 请求和 Redis 模型历史均验证了 `[stock:000001][stock:600519]`。静态名单仅用于交互，不提供证券行情。
 
@@ -2001,7 +2014,7 @@ export const panel = <Workbench workbench={workbench} />
 export const openReport = () => workbench.open({ type: "report", id: "monthly" })
 ```
 
-提供方负责把 ID 规范化，作用域由宿主绑定。实例内的 `type + id + revision` 决定是否复用，`at` 只负责定位。若同一对象需要同时开两种独立视图，使用不同资源类型或显式新开，不能用不同权限的请求共享同一个标识。相同目标在解析中再次打开会复用请求。打开失败只影响该页，重试生成新的生命周期和 `AbortSignal`。解析超时为 15 秒，搜索等待上限为 4 秒。
+提供方负责把 ID 规范化，作用域由宿主绑定。实例内的 `type + id + revision` 决定是否复用，`at` 只负责定位。[ResourceVersions](src/features/workbench/ResourceVersions.ts) 按实例维护快照。宿主用 `capture(identity, signature, data)` 提供逻辑标识、内容签名和只读数据。相同类型、标识与签名复用目标，`lookup` 按版本读取，`latest` 枚举每项最后创建的版本。若同一对象需要同时开两种独立视图，使用不同资源类型或显式新开，不能用不同权限的请求共享同一个标识。相同目标在解析中再次打开会复用请求。打开失败只影响该页，重试生成新的生命周期和 `AbortSignal`。解析超时为 15 秒，搜索等待上限为 4 秒。
 
 ### 24.4 交互与关联
 
@@ -2068,7 +2081,7 @@ Codex 的公开 [`command/exec` 协议定义](https://github.com/openai/codex/bl
 | 可协作业务页面、MCP App | 独立来源的隔离页，最小化 iframe 权限，MCP App 沿用其协议 | 只开放当前视图获准的方法，初始化失败时降级为摘要。读取业务数据和调用工具各自鉴权，禁止默认转发 |
 | 需要强故障隔离的未知页面或可执行内容 | 当前 Web 页内不执行。可选择外开、受限的独立进程或服务端隔离环境 | 无合适环境时拒绝运行，保留安全文本或链接。即使外开也不向其传递聊天状态 |
 
-**网站限制。** 先校验 URL 的协议、来源和用途，默认只接受 HTTPS，本机回环地址使用 HTTP 时也需显式配置。[网页提供方](src/features/workbench/web.tsx)从 `VITE_WORKBENCH_EMBED_ORIGINS` 读取逗号分隔的精确来源，例如 `https://reports.example.org,https://docs.example.org`。不填时所有 HTTPS 链接只提供外开。拒绝含用户名或密码的地址，当前应用自身的来源不嵌入。预览使用空 `sandbox` 与 `no-referrer`，没有消息桥。遵守目标站的 [CSP `frame-ancestors`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors) 和 [X-Frame-Options](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Frame-Options)。不能通过改写响应头绕开站点选择。外开使用 `noopener noreferrer`。普通跨域站点没有就绪协议，[iframe 的 load 事件即使失败也可能触发](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#error_and_load_event_behavior)，不得声称已验证加载成功。外开选项始终可见。
+**网站限制。** 先校验 URL 的协议、来源和用途，默认只接受 HTTPS，本机回环地址使用 HTTP 时也需显式配置。聊天宿主从 `VITE_WORKBENCH_EMBED_ORIGINS` 读取逗号分隔的精确来源，再传入[网页提供方](src/features/workbench/web.tsx)，例如 `https://reports.example.org,https://docs.example.org`。不填时所有 HTTPS 链接只提供外开。拒绝含用户名或密码的地址，当前应用自身的来源不嵌入。预览使用空 `sandbox` 与 `no-referrer`，没有消息桥。遵守目标站的 [CSP `frame-ancestors`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors) 和 [X-Frame-Options](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Frame-Options)。不能通过改写响应头绕开站点选择。外开使用 `noopener noreferrer`。普通跨域站点没有就绪协议，[iframe 的 load 事件即使失败也可能触发](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#error_and_load_event_behavior)，不得声称已验证加载成功。外开选项始终可见。
 
 **后续接入受控页面的通信要求。** 默认收紧 [iframe sandbox](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#sandbox)、CSP 和浏览器权限。禁止随意导航顶层、打开弹窗或申请设备权限。需要脚本时单独授权。与宿主同源的嵌入内容不可同时放开脚本和同源权限。
 
@@ -2082,7 +2095,7 @@ Codex 的公开 [`command/exec` 协议定义](https://github.com/openai/codex/bl
 
 ### 24.7 在现有聊天页接入
 
-[ExtensionPocPage](src/chat/demo/extension-poc/ExtensionPocPage.tsx) 持有会话和输入框，[会话适配器](src/chat/demo/extension-poc/workbench/chatWorkbench.tsx)绑定本次会话的资源与操作。[ResponsiveSidePanel](src/chat/demo/extension-poc/ResponsiveSidePanel.tsx)负责聊天设置与工作台的切换，和插件管理共用[分栏组件](src/features/workbench/WorkbenchSplit.tsx)。内容区宽度达到 900px 时默认并排，可拖动分隔条、双击还原或用方向键调宽。窄屏覆盖聊天，加入输入框或定位来源后自动收起。临时打开聊天设置、插件管理再回来，标签和选择保留。切换会话时销毁旧实例，刷新后从 Agent A 主历史手动重新打开已保存的结果。
+[ExtensionPocPage](src/chat/demo/extension-poc/ExtensionPocPage.tsx) 通过 [useChatSession](src/chat/demo/extension-poc/useChatSession.ts) 管理会话并持有输入框，[会话适配器](src/chat/demo/extension-poc/workbench/chatWorkbench.tsx)绑定本次会话的资源与操作。[ResponsiveSidePanel](src/chat/demo/extension-poc/ResponsiveSidePanel.tsx)负责聊天设置与工作台的切换，和插件管理共用[分栏组件](src/features/workbench/WorkbenchSplit.tsx)。内容区宽度达到 900px 时默认并排，可拖动分隔条、双击还原或用方向键调宽。窄屏覆盖聊天，加入输入框或定位来源后自动收起。临时打开聊天设置、插件管理再回来，标签和选择保留。切换会话时销毁旧实例，刷新后从 Agent A 主历史手动重新打开已保存的结果。
 
 #### 组件挂载、数据流与线程边界
 
@@ -2090,6 +2103,7 @@ Codex 的公开 [`command/exec` 协议定义](https://github.com/openai/codex/bl
 
 ```text
 ExtensionPocPage（当前会话）
+├─ useChatSession → 历史加载、首条消息交接、队列、保存与释放
 ├─ useChatWorkbench → WorkbenchStore、消息入口、侧栏控制接口
 │  └─ ResourceScheduler → 当前标签计算或消息预览 → 已注册的模块 Worker
 └─ ResponsiveSidePanel → WorkbenchSplit
@@ -2100,13 +2114,13 @@ ExtensionPocPage（当前会话）
 ```
 
 - **打开。** 接入层把资源快照和消息出处保留在当前会话，以 `target` 调用 `store.open`。提供方解析身份和标题。需要后台任务时，工作台稍后把结果交给视图与动作的 `output`。异步函数本身仍在调用它的线程执行，避免在 `resolve`、`input`、React 渲染函数里处理大数据。
-- **切换和释放。** 收起侧栏或切换标签会隐藏原视图，并通过 `active` 通知视图暂停需要前台运行的工作。关闭标签会取消该页任务、卸载视图。会话内仍可用已有快照重新打开。切换会话时释放整个实例。
+- **切换和释放。** 收起侧栏或切换标签会隐藏原视图，并通过 `active` 通知视图暂停需要前台运行的工作。关闭标签会取消该页任务、卸载视图。会话内仍可用已有快照重新打开。切换会话时通过 [useWorkbenchLifetime](src/features/workbench/useWorkbenchLifetime.ts) 释放整个实例。
 - **回到聊天。** 视图只上报选择和关联目标。用户点击「加入输入框」时，接入层核对选区并调用输入框 API。组件间通过本地回调传递信息。MCP 看板使用受限 iframe 消息桥，普通网页没有这个桥。
 - **故障范围。** 主线程上的同步长任务可能同时影响聊天输入和侧栏响应。错误边界处理渲染异常，不能打断死循环。iframe 的脚本和访问权限由沙箱限制，进程分配由浏览器决定，详见第 24.6 节。
 
 #### 消息图表与专属布局
 
-1. [MarkdownMessage](src/chat/demo/MarkdownMessage.tsx) 提供围栏和表格的渲染入口。[消息卡](src/chat/demo/demoRenderer.tsx)使用当前分支、消息和展示文本，通过 `DemoChatExtensions.workbench` 请求打开。卡片不持有 WorkbenchStore、Runtime 或输入框实例。
+1. [MarkdownMessage](src/chat/demo/MarkdownMessage.tsx) 提供围栏和表格的渲染入口。[chartText](src/features/message-chart/chartText.ts)保存会话内的大图表片段，[chartMarkdown](src/features/message-chart/chartMarkdown.ts)折叠长围栏并还原块偏移。[消息卡](src/chat/demo/demoRenderer.tsx)使用当前分支、消息和展示文本，通过 `DemoChatExtensions.workbench` 请求打开。卡片不持有 WorkbenchStore、Runtime 或输入框实例。
 2. [图表模块](src/features/message-chart/Chart.tsx)共用一份声明式数据。`ChartPreview` 在消息内展示小图，`ChartDetail` 在工作台内拥有标题、图形切换、图例、明细表及选区。组件只依赖数据与回调。新业务可另外注册整页布局，不必扩展通用工作台的条件分支。
 3. 资源按当前实例内的分支、消息、块位置和种类分配 ID，数据变化时分配新版本。重开相同图表复用原标签。点选小图后再打开时通过 `at.point` 带入该位置。不同消息、A/B 分支、同一消息的不同图表各自独立。
 4. 完整的图表围栏可以在后续文字仍在生成时打开。打开和重试只读已有结果。通过「在工作台阅读完整回复」可查看后来补齐的正文，点「返回」回到图表，点「定位原消息」回到对应分支。选择图表中的点或明细行不会改写草稿。点击「加入输入框」才插入标题、类别、数值和单位组成的文本。

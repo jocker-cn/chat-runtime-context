@@ -48,7 +48,7 @@ async function testConnection(props: McpEditorProps, state: Connection) {
   try {
     await readTools(props, controller.signal, state);
   } catch (reason) {
-    if (!controller.signal.aborted) { state.setError(reason instanceof Error ? reason.message : "连接失败，请重试。"); }
+    if (!controller.signal.aborted) { state.setError(reason instanceof Error ? reason.message : "Connection failed. Try again."); }
   } finally {
     state.request.current = undefined;
     if (!controller.signal.aborted) { state.busy(false); }
