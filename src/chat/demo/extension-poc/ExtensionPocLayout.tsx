@@ -2,7 +2,7 @@ import {useCallback, useRef, useState} from "react";
 import {ExtensionPocPage} from "./ExtensionPocPage";
 import {ExtensionPocSidebar, type ChatDestination} from "./ExtensionPocSidebar";
 import {pocResources, pocPluginIcons} from "./plugins/resources";
-import {getPluginWorkspace, PluginSettings} from "../../../features/plugin-command";
+import {getPluginWorkspace, PluginSettings} from "../../../features/plugin-management";
 import styles from "./ExtensionPocPage.module.css";
 import "../../../theme/tokens.css";
 import {ExtensionPocAnalytics, PendoWorkspaceSidecar} from "./analytics/sidecars";

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { CommandBinding, PickerProps } from "../../plugin-command";
+import type { CommandBinding, PickerProps, ReferenceContentProps } from "../../plugin-command";
 import { stocks, StockSelector, stockChoices, stockLabel } from "..";
 import styles from "./Stocks.module.css";
 
@@ -21,9 +21,24 @@ function StockList({ initial, confirm, cancel }: PickerProps) {
   );
 }
 
+function StockReference({ label }: ReferenceContentProps) {
+  return (
+    <>
+      <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
+        strokeLinecap="round" strokeLinejoin="round">
+        <path d="M2 12l4-5 3 2 5-6m-4 0h4v4"/>
+      </svg>
+      {label}
+    </>
+  );
+}
+
 export const stockList: CommandBinding = {
+  referenceClassName: styles.stockReference,
+  ReferenceContent: StockReference,
   Picker: StockList,
   pickerSize: "wide",
+  pickerPresentation: { mode: "popover", placement: "above" },
   validate: (code, text) => typeof code === "string" && stocks.has(code) && stockLabel(code) === text,
   formatText: (code) => `[stock:${code}]`,
 };

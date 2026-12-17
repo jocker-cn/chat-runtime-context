@@ -71,7 +71,23 @@ export interface PrepareInput<T = Json> {
   signal: AbortSignal;
 }
 
+export type PickerPresentation =
+  | { mode: "dialog" }
+  | { mode: "popover"; placement: "above" | "below" | "auto" };
+
+export interface ReferenceContentProps {
+  label: string;
+  value: Readonly<Json>;
+  surface: "editor" | "message";
+  selected: boolean;
+  invalid: boolean;
+}
+
 export interface CommandBinding {
+  /** Host-owned presentation, never serialized into a manifest, draft or model request. */
+  pickerPresentation?: PickerPresentation;
+  referenceClassName?: string;
+  ReferenceContent?: ComponentType<ReferenceContentProps>;
   Picker?: ComponentType<PickerProps>;
   pickerSize?: "wide";
   /** Required for pickers that insert references. Text-only pickers need no stored value. */

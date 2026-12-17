@@ -3,9 +3,9 @@ import styles from "./ModelControls.module.css";
 
 const model = "DeepSeek";
 const tools = [
-    {name: "联网搜索", path: "M4 10h12M10 3c4 3 4 11 0 14C6 14 6 6 10 3ZM17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Z"},
-    {name: "数据分析", path: "M3 3v14h14M7 13V9m4 4V5m4 8v-3"},
-    {name: "文件检索", path: "M9 17H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l4 4v1m-4-5v5h4m2 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0Zm-1 2 3 3"},
+    {name: "Web search", path: "M4 10h12M10 3c4 3 4 11 0 14C6 14 6 6 10 3ZM17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Z"},
+    {name: "Data analysis", path: "M3 3v14h14M7 13V9m4 4V5m4 8v-3"},
+    {name: "File search", path: "M9 17H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l4 4v1m-4-5v5h4m2 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0Zm-1 2 3 3"},
 ];
 
 function ModeIcon({deep}: {deep: boolean}) {
@@ -41,13 +41,13 @@ export function ModelControls() {
     return (
         <div ref={root} className={styles.controls}>
             <button type="button" ref={trigger} className={styles.trigger} aria-expanded={open}
-                    aria-controls={open ? panelId : undefined} aria-label={`模型与工具：${model} ${mode}`}
+                    aria-controls={open ? panelId : undefined} aria-label={`Model and tools, ${model} ${mode}`}
                     onClick={() => setOpen(!open)}>
                 <span>{model}</span><strong>{mode}</strong><ModeIcon deep={deep}/>
             </button>
-            {open && <section className={styles.panel} id={panelId} aria-label="模型与工具">
-                <header><strong>{model}</strong><small>仅预览</small></header>
-                <div role="group" aria-label="工具" className={styles.tools}>
+            {open && <section className={styles.panel} id={panelId} aria-label="Model and tools">
+                <header><strong>{model}</strong><small>Preview only</small></header>
+                <div role="group" aria-label="Tools" className={styles.tools}>
                     {tools.map(({name, path}, index) => (
                         <button key={name} type="button" role="switch" aria-checked={enabled[index]}
                                 onClick={() => toggleTool(index)}>
@@ -61,7 +61,7 @@ export function ModelControls() {
                     <button type="button" aria-pressed={deep} onClick={() => setDeep(true)}>DeepThink<ModeIcon deep/></button>
                 </div>
                 <div className={styles.track}>
-                    <input type="range" min="0" max="1" step="1" aria-label="思考模式" aria-valuetext={mode}
+                    <input type="range" min="0" max="1" step="1" aria-label="Thinking mode" aria-valuetext={mode}
                            value={Number(deep)} onChange={(event) => setDeep(event.target.valueAsNumber === 1)}/>
                     <span data-deep={deep}><ModeIcon deep={deep}/></span>
                 </div>

@@ -2,8 +2,7 @@ import { useEffect, useMemo } from "react";
 import { z } from "zod";
 import { skillEditorView, type SkillEditorModel } from "../../ai-config/skill";
 import { workspaceRequest } from "../../workspaceApi";
-import { CommandCatalog, type CatalogOptions } from "../catalog";
-import { manifestSchema, type PluginManifest } from "../contract";
+import { CommandCatalog, manifestSchema, type CatalogOptions, type PluginManifest } from "../../plugin-command";
 import { mcpHead, mcpPlugin, type McpDraft, type McpService } from "../plugins/mcp";
 import { bindingsFor, resourceOptions, skillPlugin, validateConfiguration, type ResourcePreset } from "../plugins/providers";
 

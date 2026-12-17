@@ -1,4 +1,4 @@
-import type { ResourcePreset } from "../../../../features/plugin-command";
+import type { ResourcePreset } from "../../../../features/plugin-management";
 import { fundBinding, research } from "./research";
 
 /** Only these host-owned resources can be bound by the example workspace. */

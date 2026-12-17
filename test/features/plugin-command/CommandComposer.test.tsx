@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+import { createPortal } from "react-dom";
+import type { Editor } from "@tiptap/core";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  CommandCatalog, CommandComposer,
+  CommandCatalog, CommandComposer, CommandMessageContent,
   type CommandBinding, type CommandDraft, type CommandSubmission, type ComposerApi, type PickerProps, type Prepared,
 } from "../../../src/features/plugin-command/composer";
 import { stockCommands } from "../../../src/features/stocks/commands";
@@ -19,16 +21,16 @@ beforeEach(() => {
     return range;
   });
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function button(name: string | RegExp) { return screen.getByRole("button", { name }); }
 function click(name: string | RegExp) { fireEvent.click(button(name)); }
 function choose(name: RegExp) {
-  click(/全部工具/);
+  click(/All tools/);
   fireEvent.click(screen.getByRole("option", { name }));
 }
 function check(name: RegExp) { fireEvent.click(screen.getByRole("checkbox", { name })); }
-async function setup(binding: CommandBinding = fundBinding) {
+async function setup(binding: CommandBinding = fundBinding, check: CommandBinding = {}, showToolSearch = false) {
   const send = vi.fn<(data: CommandSubmission, draft: CommandDraft) => void>();
   const compact = vi.fn(() => "已切换");
   const catalog = new CommandCatalog({ internal: [{
@@ -36,15 +38,126 @@ async function setup(binding: CommandBinding = fundBinding) {
       commands: [{ id: "compact", name: "紧凑模式", select: "action" }] },
     bindings: { compact: { run: compact } },
   }] });
-  const unregister = catalog.register(research, { screen: binding });
+  const unregister = catalog.register(research, { screen: binding, check });
   const ref = createRef<ComposerApi>();
-  const result = render(<StrictMode><CommandComposer ref={ref} onSend={send} catalog={catalog}/></StrictMode>);
-  const editor = await screen.findByRole("textbox", { name: /消息输入/ });
+  const result = render(<StrictMode><CommandComposer ref={ref} onSend={send} catalog={catalog} showToolSearch={showToolSearch}/></StrictMode>);
+  const editor = await screen.findByRole("textbox", { name: /^Message$/ });
   const api = ref.current!;
   return { ...result, editor, api, catalog, unregister, send, compact };
 }
 
 describe("standalone CommandComposer", () => {
+  it("opens all tools with a single plus button, keeps keyboard controls and hides action badges", async () => {
+    const { api, editor, compact } = await setup();
+    const add = button("All tools");
+    expect(add.textContent).toBe("");
+    expect(screen.queryByRole("button", { name: "Internal tools" })).toBeNull();
+    fireEvent.click(add);
+    expect(add.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(document.activeElement).toBe(editor);
+    expect(screen.getByRole("listbox", { name: "All tools" }).textContent).not.toMatch(/立即执行|选择…|插入引用/);
+    expect(screen.queryByText(/Esc/)).toBeNull();
+    fireEvent.keyDown(editor, { key: "ArrowUp" });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await screen.findByText("已切换");
+    expect(compact).toHaveBeenCalledOnce();
+    expect(api.getDraft()).toEqual([]);
+  });
+
+  it("can opt back into the separate search field without editing the message", async () => {
+    const { api, compact } = await setup(fundBinding, {}, true);
+    click("All tools");
+    const search = screen.getByRole("searchbox", { name: "Search tools" });
+    expect(document.activeElement).toBe(search);
+    fireEvent.change(search, { target: { value: "紧凑" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    await screen.findByText("已切换");
+    expect(compact).toHaveBeenCalledOnce();
+    expect(api.getDraft()).toEqual([]);
+  });
+
+  it("lets users select menu text without choosing a tool and recovers after correcting a missing name", async () => {
+    const { editor, api } = await setup();
+    const { editor: instance } = editor as HTMLElement & { editor: Editor };
+    act(() => { instance.commands.insertContent("@"); });
+    const heading = screen.getByText("All tools");
+    expect(fireEvent.mouseDown(heading)).toBe(true);
+    const option = screen.getByRole("option", { name: /^风险检查/ });
+    const text = option.querySelector("strong")!;
+    const selection = window.getSelection()!;
+    selection.selectAllChildren(text);
+    fireEvent.click(text);
+    expect(selection.toString()).toBe("风险检查");
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    expect(api.getDraft()).toEqual([{ kind: "text", text: "@" }]);
+    selection.removeAllRanges();
+    act(() => { instance.commands.insertContent("riskzz"); });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.queryByText("No matching tools.")).toBeNull();
+    act(() => { instance.commands.deleteRange({ from: 6, to: 8 }); });
+    fireEvent.click(screen.getByRole("option", { name: /^风险检查/ }));
+    expect(api.getDraft()).toMatchObject([{ kind: "ref", label: "风险检查" }]);
+  });
+
+  it("closes an opt-in menu search with no results and leaves the original text unchanged", async () => {
+    const { api, editor } = await setup(fundBinding, {}, true);
+    act(() => api.insertText("问题"));
+    click("All tools");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "zzzz-no-result" } });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(document.activeElement).toBe(editor);
+    expect(api.getDraft()).toEqual([{ kind: "text", text: "问题" }]);
+  });
+
+  it("searches spaced plugin and command names inline and replaces the full phrase only", async () => {
+    const { editor, api, catalog } = await setup();
+    const { editor: instance } = editor as HTMLElement & { editor: Editor };
+    const type = (text: string) => act(() => { instance.commands.insertContent(text); });
+    act(() => { catalog.register({ ...research, id: "desk", name: "Research Desk",
+      commands: [{ id: "report", name: "Stock Report", resource: "risk", select: "reference", submit: "text" }],
+    }); });
+    type("使用 @research");
+    type(" ");
+    expect(screen.getByRole("option", { name: "Stock Report Research Desk" })).toBeTruthy();
+    type("de");
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(api.getDraft()).toMatchObject([{ text: "使用 " }, { kind: "ref", label: "Stock Report" }]);
+    type("@STOCK\u00a0Rep");
+    fireEvent.click(screen.getByRole("option", { name: /^Stock Report/ }));
+    expect(api.getDraft()).toMatchObject([{ text: "使用 " }, { kind: "ref" }, { kind: "ref" }]);
+  });
+
+  it("does not reopen a dismissed phrase on space, but accepts a new trigger", async () => {
+    const { editor, catalog } = await setup();
+    act(() => { catalog.register(stockCommands.manifest, stockCommands.bindings); });
+    const { editor: instance } = editor as HTMLElement & { editor: Editor };
+    const type = (text: string) => act(() => { instance.commands.insertContent(text); });
+    type("@Stock");
+    fireEvent.keyDown(editor, { key: "Escape" });
+    type(" ");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    type("list");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    type(" @Stock li");
+    expect(screen.getByRole("option", { name: /^Stock list/ })).toBeTruthy();
+  });
+
+  it("leaves prose intact when a phrase stops matching, including a deliberate double space", async () => {
+    const { editor, catalog, api } = await setup();
+    act(() => { catalog.register(stockCommands.manifest, stockCommands.bindings); });
+    const { editor: instance } = editor as HTMLElement & { editor: Editor };
+    const type = (text: string) => act(() => { instance.commands.insertContent(text); });
+    type("@Stock list");
+    expect(screen.getByRole("option", { name: /^Stock list/ })).toBeTruthy();
+    type(" please");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    type(" @Stock  ");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(api.getDraft()).toEqual([{ kind: "text", text: "@Stock list please @Stock  " }]);
+  });
+
   it("validates a batch before writing, preserves text, and undoes all external choices together", async () => {
     const { api, catalog, editor } = await setup();
     act(() => { catalog.register(stockCommands.manifest, stockCommands.bindings); });
@@ -67,8 +180,8 @@ describe("standalone CommandComposer", () => {
     const { editor, api, send } = await setup({ ...fundBinding, prepareSubmit: prepare });
     choose(/^风险检查/);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(editor.textContent).toContain("风险检查");
-    click("发送 ↑");
+    await waitFor(() => expect(editor.textContent).toContain("风险检查"));
+    click("Send");
     expect((await screen.findByRole("alert")).textContent).toMatch(/Enter a question/);
     act(() => api.insertText(" 对比 "));
     choose(/^基金筛选/);
@@ -83,7 +196,7 @@ describe("standalone CommandComposer", () => {
     click("加入输入框");
     const before = api.getDraft()[2]!;
     expect(before).toMatchObject({ kind: "ref", value: { ids: ["F01", "F02"] } });
-    click(/编辑基金 A/);
+    fireEvent.click(await screen.findByRole("button", { name: /Edit 基金 A/ }));
     check(/基金 A/);
     check(/基金 C/);
     click("更新选择");
@@ -91,9 +204,10 @@ describe("standalone CommandComposer", () => {
     choose(/^基金筛选/);
     check(/基金 A/);
     click("加入输入框");
-    click("移除基金 A");
+    expect(editor.querySelector("[data-remove-ref]")).toBeNull();
+    fireEvent.keyDown(editor, { key: "Backspace", code: "Backspace", keyCode: 8 });
     expect(prepare).not.toHaveBeenCalled();
-    click("发送 ↑");
+    click("Send");
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(send.mock.calls[0]![0].parts).toEqual([
       expect.objectContaining({ kind: "reference", commandId: "check" }),
@@ -115,6 +229,7 @@ describe("standalone CommandComposer", () => {
     };
     type("问一下 /");
     const internal = await screen.findByRole("option", { name: /紧凑模式/ });
+    expect(screen.getByRole("listbox", { name: "Internal tools" })).toBeTruthy();
     expect(screen.getAllByRole("option")).toHaveLength(1);
     fireEvent.click(internal);
     await screen.findByText("已切换");
@@ -129,7 +244,12 @@ describe("standalone CommandComposer", () => {
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(editor.textContent).toBe("请查");
     type("@does-not-exist");
-    await screen.findByText(/没有匹配/);
+    await waitFor(() => expect(api.getDraft()).toEqual([{ kind: "text", text: "@does-not-exist" }]));
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.queryByText(/No matching tools/)).toBeNull();
+    expect(button("All tools").getAttribute("aria-expanded")).toBe("false");
+    expect(editor.hasAttribute("aria-activedescendant")).toBe(false);
+    expect((button("Send") as HTMLButtonElement).disabled).toBe(false);
     fireEvent.keyDown(editor, { key: "Enter" });
     fireEvent.keyDown(editor, { key: "Escape" });
     expect(screen.queryByRole("listbox")).toBeNull();
@@ -183,7 +303,7 @@ describe("standalone CommandComposer", () => {
     }
     const original = api.getDraft();
     expect(original).toHaveLength(3);
-    click("发送 ↑");
+    click("Send");
     await screen.findByText(/需要重选/);
     expect(send).not.toHaveBeenCalled();
     expect(api.getDraft()).toEqual(original);
@@ -211,12 +331,242 @@ describe("standalone CommandComposer", () => {
     expect(send).not.toHaveBeenCalled();
     expect(editor.textContent).toContain("提问补充");
     act(() => unregister());
-    click("发送 ↑");
+    click("Send");
     await screen.findByText(/command is disabled/);
     expect(send).not.toHaveBeenCalled();
-    click("移除基金 B");
-    click("发送 ↑");
+    const { editor: instance } = editor as HTMLElement & { editor: Editor };
+    act(() => { instance.commands.setTextSelection(1); });
+    fireEvent.keyDown(editor, { key: "Delete", code: "Delete", keyCode: 46 });
+    click("Send");
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(send.mock.calls[0]![0].text).toBe("提问补充");
+  });
+});
+
+describe("picker placement", () => {
+  it.each([
+    ["above", 330, "above"], ["below", 330, "below"], ["auto", 565, "above"],
+    ["above", 30, "below"], ["below", 650, "above"], ["auto", 30, "below"],
+  ] as const)("places %s at y=%i on the %s side", async (placement, y, side) => {
+    const { editor, api, send } = await setup({ ...fundBinding, pickerPresentation: { mode: "popover", placement } });
+    const anchor = editor.closest("[data-menu]")!;
+    vi.spyOn(anchor, "getBoundingClientRect").mockReturnValue(new DOMRect(100, y, 600, 100));
+    choose(/^基金筛选/);
+    const dialog = screen.getByRole("dialog");
+    const input = screen.getByRole("searchbox");
+    expect(dialog.dataset.placement).toBe(side);
+    expect(dialog.style.top).toBe(`${side === "above" ? y - 8 : y + 108}px`);
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(editor);
+    expect(api.getDraft()).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("follows the input, clamps to the viewport, and keeps the popover and its choices on narrow screens", async () => {
+    const { editor, api } = await setup();
+    const bounds = vi.spyOn(editor.closest("[data-menu]")!, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(960, 520, 700, 120));
+    choose(/^基金筛选/);
+    check(/基金 A/);
+    const dialog = screen.getByRole("dialog");
+    expect(parseFloat(dialog.style.left) + parseFloat(dialog.style.width)).toBe(window.innerWidth - 12);
+    bounds.mockReturnValue(new DOMRect(5, 70, 520, 120));
+    fireEvent.scroll(window);
+    expect(dialog.dataset.placement).toBe("below");
+    expect(dialog.style.left).toBe("12px");
+    vi.stubGlobal("innerWidth", 360);
+    fireEvent.resize(window);
+    expect(dialog.dataset.placement).toBe("below");
+    expect(dialog.style.width).toBe("336px");
+    expect(dialog.style.top).toBe("198px");
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    vi.stubGlobal("innerWidth", 840);
+    fireEvent.resize(window);
+    expect(dialog.dataset.placement).toBe("below");
+    click("加入输入框");
+    expect(api.getDraft()).toMatchObject([{ kind: "ref", value: { ids: ["F01"] } }]);
+    expect(document.activeElement).toBe(editor);
+    bounds.mockClear();
+    fireEvent.scroll(window);
+    expect(bounds).not.toHaveBeenCalled();
+  });
+
+  it("keeps clicks in the picker, including a React portal, away from the host focus handler", async () => {
+    const { editor, api } = await setup({ ...fundBinding, Picker: ({ confirm }) => (
+      <div>
+        <input aria-label="Filter"/>
+        {createPortal(<button type="button" onClick={() => confirm({ label: "基金 A", value: { ids: ["F01"] } })}>
+          Pick result
+        </button>, document.body)}
+      </div>
+    ) });
+    choose(/^基金筛选/);
+    const dialog = screen.getByRole("dialog");
+    const refocus = () => editor.focus();
+    document.addEventListener("click", refocus);
+    try {
+      fireEvent.click(dialog);
+      fireEvent.click(screen.getByLabelText("Filter"));
+      expect(screen.getByRole("dialog")).toBe(dialog);
+      const item = button("Pick result");
+      fireEvent.pointerDown(item);
+      act(() => item.focus());
+      expect(screen.getByRole("dialog")).toBe(dialog);
+      fireEvent.click(item);
+      expect(api.getDraft()).toMatchObject([{ kind: "ref", label: "基金 A" }]);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally { document.removeEventListener("click", refocus); }
+  });
+
+  it("only closes a modal from its backdrop, not from its own unused space", async () => {
+    await setup({ ...fundBinding, pickerPresentation: { mode: "dialog" } });
+    choose(/^基金筛选/);
+    const dialog = screen.getByRole("dialog");
+    vi.spyOn(dialog, "getBoundingClientRect").mockReturnValue(new DOMRect(150, 150, 400, 250));
+    fireEvent.click(dialog, { clientX: 160, clientY: 200 });
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    fireEvent.click(dialog, { clientX: 10, clientY: 10 });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("cancels on outside pointer or focus, aborts the picker and ignores late results", async () => {
+    const calls: PickerProps[] = [];
+    const { api, editor } = await setup({ ...fundBinding,
+      Picker: (props) => { calls.push(props); return <input aria-label="筛选"/>; },
+    });
+    act(() => api.insertText("保留"));
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try {
+      choose(/^基金筛选/);
+      const first = calls.at(-1)!;
+      fireEvent.pointerDown(screen.getByLabelText("筛选"));
+      expect(first.signal.aborted).toBe(false);
+      fireEvent.pointerDown(outside);
+      expect(first.signal.aborted).toBe(true);
+      choose(/^基金筛选/);
+      act(() => outside.focus());
+      expect(calls.at(-1)!.signal.aborted).toBe(true);
+      expect(document.activeElement).toBe(outside);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      act(() => first.confirm({ label: "基金 A", value: { ids: ["F01"] } }));
+      expect(editor.textContent).toBe("保留");
+    } finally { outside.remove(); }
+  });
+
+  it("defaults to a dialog but preserves an explicit popover with little vertical room", async () => {
+    const { editor, unmount } = await setup({ ...fundBinding, pickerPresentation: undefined });
+    choose(/^基金筛选/);
+    expect(screen.getByRole("dialog").dataset.placement).toBe("dialog");
+    fireEvent.pointerDown(editor);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    unmount();
+    vi.stubGlobal("innerHeight", 260);
+    const next = await setup();
+    vi.spyOn(next.editor.closest("[data-menu]")!, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 80, 460, 80));
+    choose(/^基金筛选/);
+    const popover = screen.getByRole("dialog");
+    expect(popover.dataset.placement).toBe("below");
+    expect(popover.style.maxHeight).toBe("120px");
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("plugin inline references", () => {
+  it("treats a custom reference as one unit, supports undo and shares only checked content with history", async () => {
+    const { editor, api, catalog, unregister } = await setup(fundBinding, {
+      referenceClassName: "pdf",
+      ReferenceContent: ({ label, surface, selected }) =>
+        <strong data-surface={surface} data-selected={selected}>{label}</strong>,
+    });
+    const { editor: instance } = editor as HTMLElement & { editor: Editor };
+    act(() => api.insertText("前"));
+    choose(/^风险检查/);
+    act(() => api.insertText("后"));
+    const draft = api.getDraft();
+    const history = render(<CommandMessageContent catalog={catalog} draft={draft} text="fallback"/>);
+    const readOnly = history.container.querySelector(".pdf strong");
+    expect(readOnly?.getAttribute("data-surface")).toBe("message");
+    expect(history.container.querySelector("button")).toBeNull();
+    await waitFor(() => expect(editor.querySelector(".pdf strong")?.getAttribute("data-surface")).toBe("editor"));
+    expect(editor.querySelector("[data-command-ref] button")).toBeNull();
+    expect(editor.querySelector(".pdf")?.closest('[contenteditable="false"]')).toBeTruthy();
+    act(() => { instance.commands.setNodeSelection(2); });
+    await waitFor(() => expect(editor.querySelector(".pdf strong")?.getAttribute("data-selected")).toBe("true"));
+    fireEvent.keyDown(editor, { key: "Backspace", keyCode: 8 });
+    expect(api.getDraft()).toEqual([{ kind: "text", text: "前后" }]);
+    fireEvent.keyDown(editor, { key: "z", ctrlKey: true, code: "KeyZ" });
+    expect(api.getDraft()).toEqual(draft);
+    act(() => { instance.commands.setTextSelection(2); });
+    fireEvent.keyDown(editor, { key: "Delete", keyCode: 46 });
+    expect(api.getDraft()).toEqual([{ kind: "text", text: "前后" }]);
+    expect(history.container.textContent).toBe("前风险检查后");
+    act(() => unregister());
+    expect(history.container.querySelector(".pdf")).toBeNull();
+    expect(history.container.textContent).toBe("前风险检查后");
+  });
+
+  it("reopens a picker through nested content and separates visible text from the draft and request", async () => {
+    const { api, editor, send, catalog } = await setup({
+      ...fundBinding,
+      ReferenceContent: ({ surface, label, value }) => (
+        <em data-value={JSON.stringify(value)} data-surface={surface}>组合 · {label}</em>
+      ),
+    });
+    act(() => api.insertText("比较"));
+    choose(/^基金筛选/);
+    check(/基金 B/);
+    click("加入输入框");
+    const draft = api.getDraft();
+    const label = await screen.findByText("组合 · 基金 B");
+    expect(label.getAttribute("data-value")).toBe('{"ids":["F02"]}');
+    fireEvent.click(label);
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /基金 B/ }).checked).toBe(true);
+    check(/基金 A/);
+    click("更新选择");
+    await waitFor(() => expect(editor.textContent).toContain("组合 · 基金 B、基金 A"));
+    expect(api.getDraft()[1]).toMatchObject({ ...draft[1], label: "基金 B、基金 A", value: { ids: ["F02", "F01"] } });
+    click("Send");
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    const [sent, saved] = send.mock.calls[0]!;
+    expect(JSON.stringify([sent, saved])).not.toContain("组合 ·");
+    expect(sent.parts[1]).toMatchObject({ kind: "intent", args: { fundIds: ["F02", "F01"] } });
+    const history = render(<CommandMessageContent catalog={catalog} draft={saved} text={sent.text}/>);
+    expect(history.container.querySelector("em")?.dataset.surface).toBe("message");
+    expect(history.container.querySelector("button")).toBeNull();
+  });
+
+  it("keeps the original label for legacy, mismatched and malformed snapshots", async () => {
+    const custom = vi.fn(() => <strong>custom</strong>);
+    const { catalog } = await setup({ ...fundBinding, ReferenceContent: custom });
+    const legacy = { kind: "ref" as const, refId: "1", label: "原始标签" };
+    const current = { ...legacy, pluginId: "research", commandId: "screen", revision: 7 };
+    const draft = [
+      legacy, { ...current, refId: "2", value: { ids: ["missing"] } },
+      { ...current, refId: "3", value: { ids: ["F01"] }, revision: 8 },
+    ];
+    const history = render(<CommandMessageContent catalog={catalog} text="fallback" draft={draft}/>);
+    expect(history.container.textContent).toBe("原始标签".repeat(3));
+    expect(custom).not.toHaveBeenCalled();
+  });
+
+  it("isolates a failing renderer from the editor and other references", async () => {
+    const { api, catalog, editor } = await setup(fundBinding, {
+      ReferenceContent: () => { throw new Error("Broken renderer"); },
+    });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    choose(/^风险检查/);
+    await waitFor(() => expect(editor.textContent).toBe("风险检查"));
+    act(() => api.insertText("继续输入"));
+    const history = render(<CommandMessageContent catalog={catalog} text="" draft={api.getDraft()}/>);
+    expect(history.container.textContent).toBe("风险检查继续输入");
+    expect(editor.textContent).toBe("风险检查继续输入");
+    expect(consoleError).toHaveBeenCalled();
   });
 });

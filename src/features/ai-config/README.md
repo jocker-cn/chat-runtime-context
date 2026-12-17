@@ -1,6 +1,6 @@
 # AI definitions / Skill packages
 
-`/extension-poc` 通过 [PluginWorkspace](../plugin-command/settings/pluginWorkspace.ts) 从后端查询插件、Skill 和 MCP 服务。发布版本与消息由后端写入 Redis。工作台只在当前页面临时保存草稿。流程和验收见 [Command 设计第 23 节](../../../CHAT_TURN_NAVIGATION_DESIGN.md#23-统一-plugin-与输入框-command-设计)。
+`/extension-poc` 通过 [PluginWorkspace](../plugin-management/settings/pluginWorkspace.ts) 从后端查询插件、Skill 和 MCP 服务。发布版本与消息由后端写入 Redis。工作台只在当前页面临时保存草稿。流程和验收见 [Command 设计第 23 节](../../../CHAT_TURN_NAVIGATION_DESIGN.md#23-统一-plugin-与输入框-command-设计)。
 
 ## 当前接入
 

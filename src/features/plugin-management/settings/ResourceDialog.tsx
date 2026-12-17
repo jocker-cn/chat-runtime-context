@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { SkillEditor } from "../../ai-config/skill";
 import { ExportSkill, Trial, useResourceActions } from "./ResourceActions";
-import type { PluginManifest } from "../contract";
+import type { PluginManifest } from "../../plugin-command";
 import { mcpOption } from "../plugins/providers";
 import { Icon, ResourceIcon } from "./icons";
 import type { PluginWorkspace } from "./pluginWorkspace";

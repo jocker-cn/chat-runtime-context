@@ -4,8 +4,8 @@ import { StrictMode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exportSkillZip } from "../../../src/features/ai-config";
-import { PluginSettings, PluginWorkspace } from "../../../src/features/plugin-command";
-import { mockCatalog } from "../plugin-command/workspaceFixture";
+import { PluginSettings, PluginWorkspace } from "../../../src/features/plugin-management";
+import { mockCatalog } from "../plugin-management/workspaceFixture";
 import { bundle } from "./fixtures";
 
 beforeEach(() => { vi.stubGlobal("crypto", webcrypto); });

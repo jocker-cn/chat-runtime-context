@@ -5,19 +5,19 @@ import { StockScreener } from "./StockScreener";
 /** Installed by the host. Both commands resolve entirely to message text before transport. */
 export const stockCommands = {
   manifest: {
-    id: "stocks", revision: 1, name: "股票工具", icon: "股",
+    id: "stocks", revision: 1, name: "Stocks", icon: "↗",
     resources: {
       screener: { type: "local", target: "stock-screener" },
       list: { type: "local", target: "stock-list" },
     },
     commands: [
       {
-        id: "screener", name: "Stock Screener", aliases: ["选股", "条件选股", "问财", "stock-screener", "stockscreener"],
-        description: "按条件生成选股问句", select: "picker", submit: "text", resource: "screener", icon: "筛",
+        id: "screener", name: "Stock Screener", aliases: ["股票工具", "选股", "条件选股", "问财", "stock-screener", "stockscreener"],
+        description: "Build a stock screening prompt", select: "picker", submit: "text", resource: "screener", icon: "≡",
       },
       {
-        id: "list", name: "Stock list", aliases: ["股票列表", "A股", "stock-list", "stocklist"],
-        description: "搜索并插入股票引用", select: "picker", submit: "text", resource: "list", editable: true,
+        id: "list", name: "Stock list", aliases: ["股票工具", "股票列表", "A股", "stock-list", "stocklist"],
+        description: "Find and insert stocks", select: "picker", submit: "text", resource: "list", editable: true,
       },
     ],
   },

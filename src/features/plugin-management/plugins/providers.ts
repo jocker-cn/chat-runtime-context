@@ -1,6 +1,7 @@
 import type { SkillSummary } from "../../ai-config/skill";
-import { validatePlugin } from "../catalog";
-import { createId, type Command, type CommandBinding, type PluginBindings, type PluginManifest, type Resource } from "../contract";
+import {
+  createId, validatePlugin, type Command, type CommandBinding, type PluginBindings, type PluginManifest, type Resource,
+} from "../../plugin-command";
 import { toolBinding, type McpService } from "./mcp";
 
 type Template =
@@ -61,14 +62,19 @@ function presetBinding(command: Command, preset: ResourcePreset) {
   if (template.select === "reference" && command.select === "reference" &&
       template.exclusiveGroup !== command.exclusiveGroup) { return; }
   if (template.select === "picker" && command.select === "picker" && command.submit === "text") {
-    return { Picker: binding?.Picker, validate: binding?.validate, formatText: binding?.formatText, pickerSize: binding?.pickerSize };
+    const { prepareSubmit: _prepare, ...textBinding } = binding ?? {};
+    return textBinding;
   }
   return binding ?? {};
 }
 
 function bindingFor(command: Command, resource: Resource, presets: readonly ResourcePreset[]) {
-  if (command.select === "reference" && command.submit === "text") { return {}; }
   const preset = presets.find((item) => sameResource(item.resource, resource));
+  if (command.select === "reference" && command.submit === "text") {
+    if (preset?.template.select !== "reference" || !preset.binding) { return {}; }
+    const { ReferenceContent, referenceClassName } = preset.binding;
+    return { ReferenceContent, referenceClassName };
+  }
   if (preset) { return presetBinding(command, preset); }
   if (resource.type === "mcp" && /^[\w.-]{1,128}$/.test(resource.target) && resource.revision && command.select === "picker") {
     return toolBinding(resource, command.submit === "prepare");

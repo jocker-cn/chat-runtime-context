@@ -2,11 +2,13 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCatalog } from "./workspaceFixture";
-import { CommandCatalog, PluginWorkspace, getPluginWorkspace, prepareSubmission, toCommandRequest,
-  type CommandDraft, type PluginManifest } from "../../../src/features/plugin-command";
-import { research } from "../../../src/chat/demo/extension-poc/plugins/research";
+import {
+  CommandCatalog, prepareSubmission, toCommandRequest, type CommandDraft, type PluginManifest,
+} from "../../../src/features/plugin-command";
+import { PluginWorkspace, getPluginWorkspace } from "../../../src/features/plugin-management";
+import { research, fundBinding } from "../../../src/chat/demo/extension-poc/plugins/research";
 import { pocResources } from "../../../src/chat/demo/extension-poc/plugins/resources";
-import { bindingsFor } from "../../../src/features/plugin-command/plugins/providers";
+import { bindingsFor } from "../../../src/features/plugin-management/plugins/providers";
 
 beforeEach(() => {
   vi.stubGlobal("crypto", webcrypto);
@@ -33,6 +35,26 @@ const local: PluginManifest = {
 };
 
 describe("installed plugins", () => {
+  it("retains trusted presentation when a command switches to text without forwarding its submit handler", () => {
+    const display = { referenceClassName: "fund", ReferenceContent: () => null };
+    const manifest: PluginManifest = {
+      ...local, revision: 1,
+      commands: [
+        { id: "risk", name: "风险", resource: "risk", select: "reference", submit: "text" },
+        { id: "fund", name: "基金", resource: "funds", select: "picker", submit: "text" },
+      ],
+    };
+    const bindings = bindingsFor(manifest, [
+      { name: "检查", resource: local.resources.risk!, template: { select: "reference", submit: "reference" }, binding: display },
+      { name: "基金", resource: local.resources.funds!, template: { select: "picker", submit: "prepare" },
+        binding: { ...fundBinding, ...display } },
+    ]);
+    expect(bindings.risk).toEqual(display);
+    expect(bindings.fund).toMatchObject({ ...display, Picker: fundBinding.Picker, pickerPresentation: fundBinding.pickerPresentation });
+    expect(bindings.fund?.prepareSubmit).toBeUndefined();
+    expect(() => new CommandCatalog().register(manifest, bindings)).not.toThrow();
+  });
+
   it("isolates trusted action bindings even when two hosts use the same resource ID", () => {
     const resource = { type: "action", target: "example" };
     const plugin: PluginManifest = {

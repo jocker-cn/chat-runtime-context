@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { workspaceRequest } from "../../workspaceApi";
-import type { CommandBinding, Json, PickerProps, PluginManifest, Resource } from "../contract";
+import type { CommandBinding, Json, PickerProps, PluginManifest, Resource } from "../../plugin-command";
 import styles from "./Pickers.module.css";
 
 const tool = z.object({ name: z.string(), title: z.string(), description: z.string() });

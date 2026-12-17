@@ -6,7 +6,7 @@ const features = "src/features";
 const demo = "src/chat/demo";
 const commands = `${features}/plugin-command`;
 const core = [
-  ...["workbench", "plugin-command", "message-chart", "ai-config", "ai-response-trace", "pendo"]
+  ...["workbench", "plugin-command", "plugin-management", "message-chart", "ai-config", "ai-response-trace", "pendo"]
     .flatMap((name) => sources(`${features}/${name}`)),
   `${features}/workspaceApi.ts`,
   ...sources("src/plugins/ag-ui-response-trace"),
@@ -90,10 +90,8 @@ function problem(node, message) {
   problems.push(`${source.fileName}:${line + 1} ${message}`);
 }
 
-function isComposer(file) {
-  return file.startsWith(`${commands}/composer/`) ||
-    ["catalog", "contract", "submission", "CommandMessageContent"].some((name) =>
-      file === `${commands}/${name}` || file === `${commands}/${name}.ts` || file === `${commands}/${name}.tsx`);
+function isPluginCommand(file) {
+  return file === commands || file.startsWith(`${commands}/`);
 }
 
 function checkImports(source) {
@@ -106,7 +104,7 @@ function checkImports(source) {
     if (dependency === "src/theme/tokens.css") { continue; }
     const invalid = dependency.startsWith("src/chat/") || dependency.startsWith(`${features}/stocks`) ||
       (file.startsWith(workbench) && !dependency.startsWith(workbench)) ||
-      (isComposer(file) && !isComposer(dependency));
+      (isPluginCommand(file) && !isPluginCommand(dependency));
     if (invalid) { problem(statement, `Unexpected dependency on ${target}.`); }
   }
 }

@@ -2,7 +2,8 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { CommandCatalog, PluginSettings, PluginWorkspace } from "../../../src/features/plugin-command";
+import { CommandCatalog } from "../../../src/features/plugin-command";
+import { PluginSettings, PluginWorkspace } from "../../../src/features/plugin-management";
 import { mockCatalog } from "./workspaceFixture";
 
 beforeEach(() => vi.stubGlobal("crypto", webcrypto));

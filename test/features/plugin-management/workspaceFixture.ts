@@ -1,8 +1,8 @@
 import { vi } from "vitest";
 import * as api from "../../../src/features/workspaceApi";
-import type { McpService, McpDraft } from "../../../src/features/plugin-command/plugins/mcp";
+import type { McpService, McpDraft } from "../../../src/features/plugin-management/plugins/mcp";
 import { research } from "../../../src/chat/demo/extension-poc/plugins/research";
-import type { InstalledPlugin, PublishedSkill } from "../../../src/features/plugin-command/settings/pluginWorkspace";
+import type { InstalledPlugin, PublishedSkill } from "../../../src/features/plugin-management/settings/pluginWorkspace";
 import type { PluginManifest } from "../../../src/features/plugin-command";
 import { createSkillSource, parseSkillDocument } from "../../../src/features/ai-config";
 

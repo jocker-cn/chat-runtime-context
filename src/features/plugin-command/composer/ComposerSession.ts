@@ -64,6 +64,7 @@ export class ComposerSession {
   private writing = false;
   private focusAfterPicker = false;
   private activePicker?: PickerSession;
+  private dismissed?: Query;
   private action?: AbortController;
   private preparation?: AbortController;
   private retry?: CommandSubmission;
@@ -108,6 +109,7 @@ export class ComposerSession {
 
   change(write: () => void) {
     this.writing = true;
+    this.dismissed = undefined;
     this.closeMenu();
     try { write(); } finally { this.writing = false; }
   }
@@ -130,7 +132,7 @@ export class ComposerSession {
     if (picker) { this.mapPicker(picker, editor, transaction); }
     const suppress = this.writing || this.composing || editor.view.composing || picker ||
       transaction.getMeta("paste") || isHistoryTransaction(transaction);
-    this.set({ busy: false, notice: "", error: undefined, empty: editor.isEmpty, query: suppress ? undefined : readQuery(editor) });
+    this.set({ busy: false, notice: "", error: undefined, empty: editor.isEmpty, query: suppress ? undefined : this.currentQuery(editor) });
   }
 
   onSelectionUpdate(editor: Editor) {
@@ -139,40 +141,53 @@ export class ComposerSession {
     if (!empty || this.state.query?.to !== from) { this.closeMenu(); }
   }
 
+  private currentQuery(editor: Editor) {
+    const query = readQuery(editor, this.catalog);
+    const old = this.dismissed;
+    if (old && query?.from === old.from && query.trigger === old.trigger && query.query.startsWith(old.query)) {
+      return undefined;
+    }
+    this.dismissed = undefined;
+    return query;
+  }
+
+  dismissNotice() {
+    this.set({ notice: undefined });
+  }
+
+  dismissMenu() {
+    const { query } = this.state;
+    if (query && query.from < query.to) { this.dismissed = query; }
+    this.closeMenu();
+  }
+
   closeMenu() {
     if (this.state.query) { this.set({ query: undefined }); }
   }
 
   toggle(trigger: Trigger) {
     const { editor, state: { query } } = this;
-    if (!editor || this.disabled) { return; }
+    if (!editor || this.disabled || this.activePicker) { return; }
     editor.view.focus();
     const at = editor.state.selection.from;
-    this.set({ query: query?.trigger === trigger ? undefined : {
-      trigger, query: "", from: query?.from ?? at, to: query?.to ?? at,
-    } });
+    const visible = query && this.catalog.search(query).length ? query : undefined;
+    if (visible?.trigger === trigger) { return this.dismissMenu(); }
+    this.set({ query: { trigger, query: "", from: visible?.from ?? at, to: visible?.to ?? at } });
   }
 
   endComposition() {
     this.composing = false;
     queueMicrotask(() => {
       const editor = this.editor;
-      if (editor && !editor.isDestroyed && !this.activePicker) { this.set({ query: readQuery(editor) }); }
+      if (editor && !editor.isDestroyed && !this.activePicker) { this.set({ query: this.currentQuery(editor) }); }
     });
   }
 
-  refreshReferences() {
-    const { editor, state: { picker, error } } = this;
-    if (!editor || editor.isDestroyed) { return; }
+  refreshPicker() {
+    const { picker } = this.state;
     if (picker && this.catalog.find(picker.entry) !== picker.entry) {
       this.cancelPicker(picker);
       this.set({ error: { message: "The command has changed. Select it again." } });
-    }
-    for (const el of editor.view.dom.querySelectorAll<HTMLElement>("[data-command-ref]")) {
-      const item = findReference(editor, el.dataset.commandRef!);
-      const invalid = item && (!this.catalog.find(item.ref) || error?.refId === item.ref.refId);
-      el.toggleAttribute("data-invalid", !!invalid);
-      if (item) { el.title = invalid ? `${item.ref.label} · Remove or reselect this reference` : item.ref.label; }
     }
   }
 
@@ -182,7 +197,7 @@ export class ComposerSession {
     const { refs, group } = references(entry, choice, previous);
     const item = refs[0]!;
     const other = group ? exclusiveReference(editor, catalog, group, item.refId) : undefined;
-    if (other && !window.confirm(`用「${item.label}」替换「${other.label}」？`)) { return []; }
+    if (other && !window.confirm(`Replace “${other.label}” with “${item.label}”?`)) { return []; }
     this.change(() => replaceRange(editor, range, refs, other?.refId));
     return refs.map((ref) => ref.refId);
   }
@@ -280,7 +295,7 @@ export class ComposerSession {
     this.action = controller;
     try {
       const result = await entry.binding.run!({ signal: controller.signal });
-      if (!controller.signal.aborted) { this.set({ notice: result || `已执行${entry.command.name}` }); }
+      if (!controller.signal.aborted) { this.set({ notice: result || `Executed ${entry.command.name}` }); }
     } catch (reason) {
       if (!controller.signal.aborted) { this.set({ error: { message: message(reason) } }); }
     } finally {

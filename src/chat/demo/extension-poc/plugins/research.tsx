@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { CommandBinding, Json, PickerProps, PluginManifest } from "../../../../features/plugin-command";
-import styles from "../../../../features/plugin-command/plugins/Pickers.module.css";
+import styles from "../../../../features/plugin-management/plugins/Pickers.module.css";
 
 export const research: PluginManifest = {
   id: "research", name: "投研助手", revision: 7, icon: "研", description: "检查风险、对比示例基金或咨询投研分析师。",
@@ -65,6 +65,7 @@ function FundPicker({ initial, confirm, cancel }: PickerProps) {
 
 export const fundBinding: CommandBinding = {
   Picker: FundPicker,
+  pickerPresentation: { mode: "popover", placement: "auto" },
   validate: isSelection,
   prepareSubmit({ value }) {
     if (!isSelection(value)) { return { kind: "error", message: "Some funds are unavailable. Select again." }; }

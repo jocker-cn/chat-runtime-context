@@ -13,35 +13,44 @@ interface MenuProps {
   input: HTMLElement;
   catalog: CommandCatalog;
   query: Query;
+  matches: RegisteredCommand[];
+  showToolSearch: boolean;
   onChoose(entry: RegisteredCommand): void;
   onClose(): void;
   ref: Ref<MenuApi>;
 }
 
-export function CommandMenu({ id, input, catalog, query, onChoose, onClose, ref }: MenuProps) {
+export function CommandMenu({ id, input, catalog, query, matches, showToolSearch, onChoose, onClose, ref }: MenuProps) {
   const optionId = useId();
   const search = useRef<HTMLInputElement>(null);
   const selected = useRef<HTMLButtonElement>(null);
   const manual = query.from === query.to;
-  const title = query.trigger === "/" ? "内部功能" : "全部工具";
+  const title = query.trigger === "/" ? "Internal tools" : "All tools";
   const [filter, setFilter] = useState(query.query);
-  const entries = catalog.search({ trigger: query.trigger, query: filter });
+  const entries = manual && filter ? catalog.search({ trigger: query.trigger, query: filter }) : matches;
   const [key, setKey] = useState(() => entries[0] && keyOf(entries[0]));
   // Enter must not choose a replacement if the highlighted entry disappears.
   const index = entries.findIndex((entry) => keyOf(entry) === key);
 
-  useLayoutEffect(() => { search.current?.focus({ preventScroll: true }); }, []);
+  useLayoutEffect(() => { search.current?.focus({ preventScroll: true }); }, [showToolSearch, manual]);
   useLayoutEffect(() => {
     const owner = search.current ?? input;
     selected.current?.scrollIntoView?.({ block: "nearest" });
     if (index >= 0) { owner.setAttribute("aria-activedescendant", `${optionId}-${index}`); }
     return () => owner.removeAttribute("aria-activedescendant");
-  }, [input, optionId, index]);
+  }, [input, optionId, index, manual, showToolSearch]);
 
   function changeFilter(value: string) {
     const first = catalog.search({ trigger: query.trigger, query: value })[0];
+    if (!first) { onClose(); return; }
     setFilter(value);
-    setKey(first && keyOf(first));
+    setKey(keyOf(first));
+  }
+
+  function chooseFromClick(option: HTMLElement, entry: RegisteredCommand) {
+    const selection = option.ownerDocument.getSelection();
+    if (selection?.rangeCount && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(option)) { return; }
+    onChoose(entry);
   }
 
   function handleKey(value: string) {
@@ -60,10 +69,13 @@ export function CommandMenu({ id, input, catalog, query, onChoose, onClose, ref 
   useImperativeHandle(ref, () => ({ handleKey }));
 
   return (
-    <div className={styles.menu}>
-      <header>
-        {manual ? (
-          <input type="search" ref={search} aria-label={`搜索${title}`} placeholder={`搜索${title}`}
+    <div className={styles.menu} onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}>
+      {!manual && <header><strong>{title}{filter && ` · ${filter}`}</strong></header>}
+      {manual && showToolSearch && (
+        <header>
+          <input type="search" ref={search} aria-label="Search tools" placeholder={title}
             aria-controls={id} aria-autocomplete="list" value={filter}
             onChange={(event) => changeFilter(event.target.value)}
             onKeyDown={(event) => {
@@ -71,27 +83,24 @@ export function CommandMenu({ id, input, catalog, query, onChoose, onClose, ref 
                 event.preventDefault();
               }
             }}/>
-        ) : <strong>{title}{filter && ` · ${filter}`}</strong>}
-        <span>↑ ↓ 选择　↵ 确认　Esc 关闭</span>
-      </header>
+        </header>
+      )}
       <div role="listbox" aria-label={title} id={id} className={styles.options}>
         {entries.map((entry, i) => {
           const { command, pluginName, pluginIcon } = entry;
-          const outcome = command.select === "reference" ? "插入引用" : command.select === "picker" ? "选择…" : "立即执行";
           return <button key={keyOf(entry)} id={`${optionId}-${i}`} type="button" role="option" aria-selected={i === index}
-            aria-label={`${command.name} ${pluginName} ${outcome}`} ref={i === index ? selected : undefined}
-            tabIndex={-1} onMouseDown={(event) => event.preventDefault()}
-            onMouseMove={() => setKey(keyOf(entry))} onClick={() => onChoose(entry)}>
+            aria-label={`${command.name} ${pluginName}`} aria-description={command.description} ref={i === index ? selected : undefined}
+            tabIndex={-1}
+            onMouseMove={(event) => { if (!event.buttons) { setKey(keyOf(entry)); } }}
+            onClick={(event) => chooseFromClick(event.currentTarget, entry)}>
             <span className={styles.icon} aria-hidden="true">{command.icon || pluginIcon || pluginName.slice(0, 1)}</span>
             <span className={styles.summary}>
               <strong>{command.name}</strong>
               <small>{pluginName}{command.description && ` · ${command.description}`}</small>
             </span>
-            <span className={styles.outcome}>{outcome}</span>
           </button>;
         })}
       </div>
-      {!entries.length && <p role="status">没有匹配的{title}，按 Esc 继续输入。</p>}
     </div>
   );
 }

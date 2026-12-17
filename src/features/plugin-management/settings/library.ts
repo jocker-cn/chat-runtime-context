@@ -1,5 +1,5 @@
 import { newSkillEditor, skillEditorView, type SkillEditorModel } from "../../ai-config/skill";
-import { createId, type PluginManifest } from "../contract";
+import { createId, type PluginManifest } from "../../plugin-command";
 import type { Directory, Kind, Target } from "./pluginWorkspace";
 import type { McpEditorState } from "./McpEditor";
 

@@ -11,8 +11,8 @@ import {ModelControls} from "./ModelControls";
 import {
     CommandComposer, CommandMessageContent,
     toCommandRequest, type ComposerApi, type CommandComposerProps,
-} from "../../../features/plugin-command/composer";
-import {getPluginWorkspace, usePluginCatalog} from "../../../features/plugin-command";
+} from "../../../features/plugin-command";
+import {getPluginWorkspace, usePluginCatalog} from "../../../features/plugin-management";
 import {compactMode} from "./plugins/compact";
 import {pocResources} from "./plugins/resources";
 import {stockCommands} from "../../../features/stocks/commands";
@@ -69,11 +69,12 @@ export function ExtensionPocPage(props: ChatPageProps) {
         resolveResponseTrace: controller.resolveResponseTrace,
         resolveMessageById: (id: string) => findChatMessageById(controller.runtime, id),
         chatFromHere: example ? undefined : (message: DemoMessage) => setReference({id: message.id, text: controller.readText(message)}),
-        renderUserContent,
+        renderUserContent: (message: DemoMessage) => <CommandMessageContent
+            catalog={catalog} draft={message.commandDraft} text={getDemoMessageText(message)}/>,
         editCommandDraft,
         navigateToMessage,
         getWorkflowMode,
-    }), [controller, example, messages, editCommandDraft, navigateToMessage]);
+    }), [controller, example, messages, editCommandDraft, navigateToMessage, catalog]);
     const readWorkflowMode = () => sessionExtensions.getWorkflowMode?.();
     const workflowMode = useSyncExternalStore(
         useCallback((notify: () => void) => sessionExtensions.subscribe(...workflowModeExtension, notify), [sessionExtensions]),
@@ -172,10 +173,6 @@ function previewTurn({inputMessage, selectedMessages}: {
     const response = selectedMessages?.find((message) => message.role === "assistant");
     const body = response && getDemoMessageText(response).slice(0, 500).replace(/^ {0,3}(?:`{3,}|~{3,})[ \t]*chart\b[\s\S]*/im, "〔图表〕");
     return {title, body, ariaLabel: `预览：${title}`};
-}
-
-function renderUserContent(message: DemoMessage) {
-    return <CommandMessageContent draft={message.commandDraft} text={getDemoMessageText(message)}/>;
 }
 
 function getWorkflowMode(this: ChatExtensionStore): WorkflowMode {

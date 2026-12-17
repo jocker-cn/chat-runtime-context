@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { downloadSkillFile, exportSkillZip, type SkillEditorModel } from "../../ai-config/skill";
-import type { CommandCatalog } from "../catalog";
-import type { CommandSubmission } from "../contract";
-import { CommandComposer } from "../composer/CommandComposer";
+import { CommandComposer, type CommandCatalog, type CommandSubmission } from "../../plugin-command";
 import styles from "./PluginSettings.module.css";
 
 export function useResourceActions(signal?: AbortSignal) {

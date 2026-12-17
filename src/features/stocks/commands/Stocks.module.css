@@ -1,8 +1,20 @@
+.stockReference[data-command-ref] {
+  border-radius: var(--ui-radius-pill);
+  font-variant-numeric: tabular-nums;
+}
+.stockReference svg {
+  width: 1em;
+  height: 1em;
+  margin-right: var(--ui-space-1);
+  vertical-align: -0.13em;
+}
+
 .picker {
   display: flex;
   flex-direction: column;
   gap: var(--ui-space-3);
   max-height: max(340px, calc(85dvh - 106px));
+  min-height: 0;
   min-width: 0;
 }
 .picker small { color: var(--ui-text-muted); font-size: var(--ui-text-md); }
@@ -118,7 +130,7 @@
 .options[data-up=true] { top: auto; bottom: calc(100% + var(--ui-space-1)); }
 .options button { display: block; text-align: left; width: 100%; padding: var(--ui-space-2); }
 
-.list { height: 560px; }
+.list { height: 560px; min-height: 360px; }
 @media (max-width: 850px) {
   .groups { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

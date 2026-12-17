@@ -32,6 +32,20 @@ describe("Plugin registration", () => {
     expect(() => catalog.register({ ...research, id: "fake", internal: true } as PluginManifest, { screen: fundBinding })).toThrow();
   });
 
+  it("keeps rendering and placement on supported bindings only", () => {
+    const catalog = new CommandCatalog();
+    expect(() => catalog.register(research, { screen: fundBinding, check: {
+      pickerPresentation: { mode: "dialog" },
+    } })).toThrow(/Only picker commands/);
+    expect(() => catalog.register(research, { screen: {
+      ...fundBinding, pickerPresentation: { mode: "popover", placement: "left" as "above" },
+    } })).toThrow(/Invalid picker presentation/);
+    expect(() => catalog.register(compact, { compact: {
+      run() {}, ReferenceContent: () => null,
+    } })).toThrow(/Actions do not insert/);
+    expect(catalog.search({ trigger: "@" })).toEqual([]);
+  });
+
   it("rejects invalid manifests and bindings atomically, keeping a newer registration after stale cleanup", () => {
     const catalog = new CommandCatalog();
     const original = structuredClone(research);

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Icon } from "./icons";
-import { createId, type Command, type PluginManifest, type Resource } from "../contract";
+import { createId, type Command, type PluginManifest, type Resource } from "../../plugin-command";
 import { commandFor, sameResource as same, type ResourceOption } from "../plugins/providers";
 import styles from "./PluginSettings.module.css";
 

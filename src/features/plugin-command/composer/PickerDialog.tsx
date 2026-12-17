@@ -1,7 +1,8 @@
-import { Component, useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { Component, useEffectEvent, useId, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { RegisteredCommand } from "../catalog";
 import type { CommandReference, PickerResult } from "../contract";
+import { openPicker } from "./pickerPosition";
 import styles from "./Composer.module.css";
 
 export interface PickerSession {
@@ -12,43 +13,56 @@ export interface PickerSession {
 }
 
 interface PickerProps {
+  anchor: HTMLElement;
   session: PickerSession;
   error?: string;
   confirm(result: PickerResult): void;
-  cancel(): void;
+  cancel(restoreFocus?: boolean): void;
 }
 
-export function PickerDialog({ session, error, confirm, cancel }: PickerProps) {
+function clickedBackdrop(event: MouseEvent<HTMLDialogElement>) {
+  const dialog = event.currentTarget;
+  if (event.target !== dialog || dialog.dataset.placement !== "dialog") { return false; }
+  const { left, top, right, bottom } = dialog.getBoundingClientRect();
+  return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
+}
+
+export function PickerDialog({ anchor, session, error, confirm, cancel }: PickerProps) {
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const { entry, previous, controller } = session;
   const Picker = entry.binding.Picker!;
 
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    if (element.showModal) { element.showModal(); }
-    else { element.setAttribute("open", ""); }
-    return () => element.close?.();
-  }, []);
+  const dismiss = useEffectEvent(() => cancel(false));
+  useLayoutEffect(() => openPicker(dialog.current!, anchor, entry.binding.pickerPresentation, dismiss), [anchor, entry]);
 
   return createPortal(
     <dialog className={styles.dialog} data-size={entry.binding.pickerSize} aria-labelledby={title} ref={dialog}
-      onCancel={(event) => { event.preventDefault(); cancel(); }}
+      onCancel={(event) => { event.preventDefault(); event.stopPropagation(); cancel(); }}
+      onPointerDown={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}
+      onFocus={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); cancel(); }
+        if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229) { return; }
+        event.preventDefault();
+        event.stopPropagation();
+        cancel();
       }}
-      onClick={(event) => { if (event.target === event.currentTarget) { cancel(); } }}>
+      onClick={(event) => {
+        event.stopPropagation();
+        if (clickedBackdrop(event)) { cancel(); }
+      }}>
       <div>
         <header>
           <div><small>{entry.pluginName}</small><h3 id={title}>{entry.command.name}</h3></div>
-          <button type="button" aria-label="关闭选择器" onClick={cancel}>×</button>
+          <button type="button" aria-label="Close picker" onClick={() => cancel()}>×</button>
         </header>
         <PickerBoundary>
-          <Picker initial={previous?.value} signal={controller.signal} confirm={confirm} cancel={cancel}/>
+          <Picker initial={previous?.value} signal={controller.signal} confirm={confirm} cancel={() => cancel()}/>
         </PickerBoundary>
         {error && <p role="alert" className={styles.error}>{error}</p>}
       </div>
-    </dialog>, document.body,
+    </dialog>, anchor.closest('dialog[open], [role="dialog"], [role="alertdialog"]') ?? document.body,
   );
 }
 

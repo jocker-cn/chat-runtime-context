@@ -52,7 +52,7 @@
 
 | 环节 | 已有能力 | 下一步与验收 |
 | --- | --- | --- |
-| 资源注册（第 23.7 节） | 统一命令注册已可用。[配置表单](src/features/plugin-command/settings/ResourceEditor.tsx)与[提供方](src/features/plugin-command/plugins/providers.ts)分别维护分类、默认命令和行为组合 | 让同一种资源的表单、安装校验与绑定读取同一份声明。新增类型时无需改 Tiptap，服务端仍单独鉴权和校验 |
+| 资源注册（第 23.7 节） | 统一命令注册已可用。[配置表单](src/features/plugin-management/settings/ResourceEditor.tsx)与[提供方](src/features/plugin-management/plugins/providers.ts)分别维护分类、默认命令和行为组合 | 让同一种资源的表单、安装校验与绑定读取同一份声明。新增类型时无需改 Tiptap，服务端仍单独鉴权和校验 |
 | Agent（第 21、23.6 节） | 可选择内置投研角色 | 支持用户创建、发布和调用自定义 Agent，固定其 Skill、MCP 版本并校验依赖和执行策略 |
 | MCP 与访问权限（第 21、23.6 节） | 已有免认证的 Streamable HTTP、连接测试、工具勾选与模型调用，当前工作区按单用户使用 | 多用户接入前隔离用户与工作区，补授权、凭据托管、撤权及有副作用操作的审批。新发现工具不自动获得调用权限 |
 | 输入框目录（第 23.2 节） | `/` 和 `@` 按可用命令检索。[菜单](src/features/plugin-command/composer/CommandMenu.tsx)有无匹配提示，管理页可重试加载 | 在命令菜单内区分无匹配、目录加载失败和待连接。连接或重试完成后重新校验，保留原草稿 |
@@ -1558,6 +1558,8 @@ completed（整个循环结束后一次）
 
 ## 23. 统一 Plugin 与输入框 Command 设计
 
+接到已有业务时可先读[输入框和插件接入指南](src/features/plugin-command/README.md)。其中按当前源码列出两套接入示例、资源注册入口、发送协议和联调步骤。
+
 > 2026-12-12 已在 `/extension-poc` 接入独立编辑器。第 20、21 节保留旧版方案。实现和验证见第 23.6 节。本节取代其中的四类管理入口、固定菜单分组、单选覆盖和统一预览规则。业务可以单独采用本设计，无需接入第 19 节的远程宿主或特定聊天 Runtime。
 
 输入框使用统一的 **Plugin** 注册机制。管理页支持独立维护 Skill 和 MCP 服务，发布后会自动提供可用命令，也可被插件复用。一个 Plugin 可以提供多项能力，作者通过 **Command** 决定用户能在输入框里选择哪些操作。用户可以直接搜索「风险检查」「基金筛选」这样的操作，无需先判断它是 Skill、MCP 还是 Agent。
@@ -1568,7 +1570,7 @@ completed（整个循环结束后一次）
 | `@基金筛选` | 打开选择器，确认前不插入任何工具节点 | 确认后才有 `[基金 A、基金 B]`，取消则没有 | 读取最终选中的 ID，生成后端参数 |
 | `/Stock Screener` | 打开条件选股，预览问句可手动修改 | 确认后把问句追加到已有正文末尾 | 作为普通文本发送 |
 | `/Stock list` | 按市场、代码或名称选股 | 每只股票生成独立引用，如 `[平安银行....000001]` | 在原位置写入 `[stock:000001]`，前导零保留 |
-| `/紧凑模式` | 切换显示密度并反馈当前状态 | 保留原正文，不插入引用 | 不参与发送 |
+| `/紧凑模式` | 切换显示密度并反馈当前状态，关闭提示不会改变显示密度 | 保留原正文，不插入引用 | 不参与发送 |
 
 这些命令使用同一个注册表。**入口决定能找到什么，注册声明决定选中后做什么，发送只处理草稿里仍然存在的引用。**
 
@@ -1626,7 +1628,7 @@ completed（整个循环结束后一次）
 
 发布时固定配置版本，实时资源按业务含义处理。上例固定第 3 版风险检查规则。基金选择器记录确认时的基金 ID，不冻结行情，也不在发送时重新跑一遍筛选扩大选中范围。
 
-这里 `quotes` 只作为插件内部依赖。若要让用户直接选行情查询，另加一条绑定它的命令。内置功能也用同一格式，例如内置插件的 `{ "id": "compact", "name": "紧凑模式", "select": "action" }`，由宿主绑定执行函数。
+这里 `quotes` 只作为插件内部依赖。若要让用户直接选行情查询，另加一条绑定它的命令。内置功能也用同一格式，例如内置插件的 `{ "id": "compact", "name": "Compact mode", "aliases": ["紧凑模式", "聊天"], "select": "action" }`，由宿主绑定执行函数。
 
 | 归属 | 必需内容 | 可选内容及约束 |
 | --- | --- | --- |
@@ -1649,7 +1651,7 @@ type CommandBehavior =
 
 - 用 `pluginId + commandId` 标识命令，再用 `revision` 指定发布版本。注册前检查命令 ID 冲突、资源存在性、版本和行为组合。缺少依赖的版本不替换当前正常版本，错误定位到具体命令。注销旧版本不得卸掉新版本。
 - 工作区目录按当前用户、工作区和权限隔离。先按当前环境和访问范围生成目录。可执行集合只包含已启用、依赖就绪且有使用权限的命令。`/` 仅取宿主标记为内部的子集，`@` 取全集。注册方不能自行声明内部身份。同一命令经两个入口选中时，行为完全相同。
-- 直接展示动作名，附所属 Plugin 和「引用 / 选择… / 立即执行」提示。搜插件名可看到该插件的所有可用命令，搜别名可直接命中具体项。例如键入 `@投研助手`，同组展示「风险检查」「基金筛选」「投研分析师」。插件名只作为分组，绝不猜测默认操作。同名命令保留来源。
+- 工具栏只保留一个 `+` 入口，点击后搜索范围与 `@` 相同。命令菜单显示图标、命令名、所属 Plugin 和描述，省略快捷键提示与右侧动作标签。标题、命令名和说明可拖选复制，拖选文字不会执行命令。搜插件名可看到该插件的所有可用命令，搜别名可直接命中具体项。例如键入 `@投研助手`，同组展示「风险检查」「基金筛选」「投研分析师」。插件名只作为分组，绝不猜测默认操作。同名命令保留来源。
 - 无匹配、加载失败和待连接分别提示。已安装且允许用户自行连接的项可单列「需要连接」，只能引导授权，回来后保留草稿，重新检查通过才允许使用。无查看权限的能力不展示。
 
 ### 23.3 组件选中、编辑与最终执行
@@ -1731,7 +1733,7 @@ const unregister = catalog.register(research, {
 2. **核对。** 按文档顺序收集仍在草稿里的全部引用，检查插件版本、当前可用性、互斥组和参数。失效引用保留原标签并允许重选、移除。禁止改用同名或最新版本。
 3. **准备。** 只对声明 `prepare` 的引用按顺序调用，每个 `refId` 每次提交一次。删除的引用、已取消的选择和立即执行过的命令不会被调用。只读查询可按资源 ID 去重，但不同位置的引用不能合并。
 4. **提交。** 所有项成功后，宿主按原顺序组装一次请求，校验参数能序列化且符合命令约定。后端按可信版本和当前用户重新校验资源、权限、参数，再解析上下文或执行获准动作。后端未支持的结构化意图要明确报错。
-5. **恢复。** 预处理失败或草稿已变化，丢弃未提交结果，保留当前内容并定位问题。提交被可靠接收后只清理对应版本。网络结果未知时先按 `submissionId` 查状态，重试使用原请求和同一键。服务端按用户、会话、提交 ID 及引用实例去重。若接收后执行失败，保留失败消息和「重新编辑」入口，不覆盖新草稿。用户改稿后重新发送算新请求。
+5. **恢复（设计目标）。** 预处理失败或草稿已变化，丢弃未提交结果，保留当前内容并定位问题。提交被可靠接收后只清理对应版本。网络结果未知时先按 `submissionId` 查状态，重试使用原请求和同一键。服务端按用户、会话、提交 ID 及引用实例去重。若接收后执行失败，保留失败消息和「重新编辑」入口，不覆盖新草稿。用户改稿后重新发送算新请求。
 
 例如草稿为「`[风险检查]` 对比 `[基金 A、基金 B]`」。发送时的业务数据可定义为以下结构，具体传输方式由接入方选择。
 
@@ -1748,6 +1750,8 @@ const unregister = catalog.register(research, {
 ```
 
 这里的 `7` 是 Plugin 发布版本，服务端据此将 `check` 解析到第 3 版 Skill。由后端统一保存发布版本，发送时按插件、版本与命令标识读取绑定。本地动作和纯文本路径可以独立使用。`intent` 表达请求的操作及参数，执行结果由后端返回。历史显示可使用原标签。重新编辑须另存可恢复的引用快照或受权限保护的结果 ID。仅有提交后的文字或参数时，无法恢复的引用要标明需要重选。回放历史不会触发执行。
+
+当前实现以宿主 `onSend` 成功作为交接点。示例页入队后，流式请求失败由消息层处理。工作区后端按 `threadId + submissionId` 拒绝重复的结构化请求，尚未实现提交状态查询与结果重放。详见[发送与重试边界](src/features/plugin-command/README.md#send)。
 
 ### 23.4 Tiptap 接入与联动
 
@@ -1773,8 +1777,9 @@ const unregister = catalog.register(research, {
 
 #### 菜单与键盘
 
-- 可用两组 [Tiptap Suggestion](https://tiptap.dev/docs/editor/api/utilities/suggestion)，分别设置 `/`、`@` 和独立 `PluginKey`，共享一个可见菜单。触发键只选择查询范围。按钮也能在当前光标直接打开菜单，不必先往正文塞一个符号。
-- 建议初版在段首、空白或中文开标点后识别两种键，`@` 也接受紧接汉字的输入。排除邮箱、网址、路径中间、代码区、粘贴及输入法组词过程。菜单打开后上下键移动，Enter 选择，Esc 关闭并保留手打的查询。触发串没变时不反复弹出。无匹配时 Enter 不误发整条草稿。
+- [触发识别](src/features/plugin-command/composer/document.ts)和 [CommandMenu](src/features/plugin-command/composer/CommandMenu.tsx) 共用 `@` 与 `/` 的查询逻辑。`+` 打开全部工具且保留编辑区焦点，独立搜索框默认隐藏，可通过 `showToolSearch` 恢复。
+- 单个空格继续匹配多词名称，例如 `@Stock list`。连续两个空格、起始空格或没有候选的多词短语结束搜索。Esc 后继续输入同一短语不会重新弹出。
+- 在段首、空白或中文开标点后识别两种键，`@` 也接受紧接汉字的输入。排除邮箱、网址、路径中间、代码区、粘贴及输入法组词过程。菜单打开后上下键移动，Enter 选择，Esc 关闭并保留手打的查询。触发串没变时不反复弹出。没有匹配项时收起菜单，不显示空结果提示。修正查询后自动恢复候选，单词查询无匹配时第一次 Enter 只结束查询，避免误发草稿。
 - 只替换本次命中的范围，不截断后文。异步检索按会话、触发键、查询序号丢弃过期结果。选择时再核对高亮项身份，不能因为列表刷新选到同一行的新工具。
 
 #### 引用、弹窗和编辑
@@ -1803,7 +1808,7 @@ const unregister = catalog.register(research, {
 
 #### 注册、选择和提交
 
-- [插件模块](src/features/plugin-command/index.ts)独立于 demo。宿主创建 `CommandCatalog`，只在初始化时提供内部命令。外部配置通过 `PluginWorkspace` 获取并注册。`CommandComposer` 通过 `ComposerApi` 暴露草稿、焦点和引用操作，插件拿不到 Tiptap 实例。聊天页只负责运行时、排队与发送。
+- [命令核心](src/features/plugin-command/index.ts)独立于管理页、Workbench 和聊天业务。宿主创建 `CommandCatalog`，只在初始化时提供内部命令。[资源管理模块](src/features/plugin-management/index.ts)通过 `PluginWorkspace` 获取外部配置并注册到目录。`CommandComposer` 通过 `ComposerApi` 暴露草稿、焦点和引用操作，插件拿不到 Tiptap 实例。聊天页只负责运行时、排队与发送。
 - `GET /api/workspace/catalog` 返回启用状态、插件清单、Skill 摘要和 MCP 服务。进入设置后可搜索、刷新、新增、编辑、停用或删除。内置资源只能停用。`POST /plugins`、`POST /skills`、`POST /mcp` 均相对于 `/api/workspace`。传入上次读取的 revision，新建传 0。后端校验并原子写入新版本，冲突返回 409。成功后同步当前聊天菜单，未发布草稿不注册。
 - 含后端待解析引用或意图的消息携带 `submissionId` 和有序 `parts`。直接引用 Skill 或 MCP 服务时使用 `skill:<id>`、`mcp:<id>`，组合插件保留自身标识和固定资源版本。后端再次验证可用性与动作类型，手动输入同名文本不会触发命令。`/` 紧凑模式在本地执行。
 
@@ -1811,8 +1816,8 @@ const unregister = catalog.register(research, {
 
 | 需要的功能 | 复制和接入范围 |
 | --- | --- |
-| 独立输入框 | [CommandComposer.tsx](src/features/plugin-command/composer/CommandComposer.tsx) 是主组件，从 [plugin-command/composer](src/features/plugin-command/composer/index.ts) 导入。保留 `composer/`、同级的 `contract.ts`、`catalog.ts`、`submission.ts`、`CommandMessageContent.tsx` 和 [主题变量](src/theme/tokens.css)。该入口不加载管理页、工作台或后端请求。 |
-| 资源注册与管理 | [plugin-command](src/features/plugin-command/index.ts) 包含上面的能力和管理入口。管理页使用 [Skill 文件包与编辑器](src/features/ai-config/skill.ts)、[工作区请求](src/features/workspaceApi.ts) 和独立 Workbench。当前路径不依赖旧版 IndexedDB 仓库。 |
+| 独立输入框 | [CommandComposer.tsx](src/features/plugin-command/composer/CommandComposer.tsx) 是主组件。复制 [plugin-command](src/features/plugin-command/index.ts) 整个目录和[主题变量](src/theme/tokens.css)。入口包含注册表、编辑器、提交和消息回显，保留 [composer](src/features/plugin-command/composer/index.ts) 导入路径。 |
+| 资源注册与管理 | 增加 [plugin-management](src/features/plugin-management/index.ts)。`settings/` 维护管理页与 `PluginWorkspace`，`plugins/` 负责可信资源绑定和 MCP 选择器。管理模块依赖命令核心、[Skill 文件包与编辑器](src/features/ai-config/skill.ts)、[工作区请求](src/features/workspaceApi.ts) 和独立 Workbench。当前路径不依赖旧版 IndexedDB 仓库。 |
 | 聊天业务 | [接入配置](src/chat/demo/extension-poc/plugins/resources.ts)提供投研、基金、时钟等资源模板和可信绑定。设置和聊天用同一份稳定的 `pocResources` 调用 `getPluginWorkspace`。不同宿主使用各自的数组或显式创建 `PluginWorkspace`。`systemIcons` 由宿主提供。 |
 | 工作台 | 从 [workbench](src/features/workbench/index.ts) 导入并保留主题变量。聊天专用的来源定位、图表、看板、股票和回填动作在 [会话适配器](src/chat/demo/extension-poc/workbench/chatWorkbench.tsx) 注册。 |
 
@@ -1868,7 +1873,7 @@ const unregister = catalog.register(research, {
 | 优先级 | 当前具体问题 | 建议与验收 |
 | --- | --- | --- |
 | 已实现 | [输入框](src/features/plugin-command/composer/CommandComposer.tsx)支持外部批量插入 | 沿用校验、互斥组、光标和撤销逻辑。任一项失效时草稿保持原样，成功后一次撤销整批 |
-| 随下一种资源做 | [资源配置](src/features/plugin-command/settings/ResourceEditor.tsx)和[资源实现](src/features/plugin-command/plugins/providers.ts)分别判断分类、默认命令、允许的行为与绑定 | 每种资源在同一处声明分类、可选交互、发送方式和校验。配置表单与安装校验共享声明，后端保留独立鉴权与参数校验。新增资源不需要修改 Tiptap。 |
+| 随下一种资源做 | [资源配置](src/features/plugin-management/settings/ResourceEditor.tsx)和[资源实现](src/features/plugin-management/plugins/providers.ts)分别判断分类、默认命令、允许的行为与绑定 | 每种资源在同一处声明分类、可选交互、发送方式和校验。配置表单与安装校验共享声明，后端保留独立鉴权与参数校验。新增资源不需要修改 Tiptap。 |
 | 补齐发送规则 | [发送准备](src/features/plugin-command/submission.ts)根据是否有 `formatText` 判断引用能否单独发送，格式化和发送资格因此耦合 | 独立声明「可单独发送」。股票可以直接发，Skill 仍需问题。改变复制格式不会改变发送资格。失效引用保留原标签，提示用户重新选择，禁止自动改用新版。 |
 
 ### 23.8 输入框接收选择的约定
@@ -1880,6 +1885,16 @@ insertReferences(key: CommandKey, choices: readonly Choice[]): readonly string[]
 ```
 
 写入前校验当前注册版本和全部选项。输入框有选区时保留选中文字，在选区末尾插入。已有草稿不清空。输入框将新引用的 ID 返回给调用方。单项调用仍可使用 `insertReference`。
+
+### 23.9 选择器位置与行内引用（2026-12-17 已实现）
+
+[命令核心](src/features/plugin-command/index.ts)持有定位、键盘、光标书签、提交和回显。[资源管理](src/features/plugin-management/plugins/providers.ts)只把可信的本地绑定转交给目录，切换成纯文本提交时保留展示配置。选择器组件、样式和回调均不进入清单、草稿或请求。参见[接入示例](src/features/plugin-command/README.md#presentation)。
+
+- `menuPlacement` 控制 `@` 和 `/` 的候选菜单。每条命令的 `CommandBinding.pickerPresentation` 独立控制选中后的选择器。省略或指定 `{ mode: "dialog" }` 时沿用居中弹窗。`{ mode: "popover", placement: "above" | "below" | "auto" }` 锚定整个输入框。
+- [定位逻辑](src/features/plugin-command/composer/pickerPosition.ts)跟随滚动、视口和输入框尺寸变化，按可用空间翻转、限宽和限高。浮层始终保持非模态，插件负责内部布局和窄屏适配。沿用同一个选择器实例，保留筛选状态。选择器内的点击、空白区域和同一 React 树下的 Portal 下拉选项属于内部交互。Esc 恢复编辑焦点，浮层外点击或焦点移出时取消且不抢焦点。真正的插入位置仍由 [ComposerSession](src/features/plugin-command/composer/ComposerSession.ts) 的文档书签决定。
+- 固定引用和选择器返回的 `Choice` 均为原子节点。`referenceClassName` 设置外框，`ReferenceContent` 渲染内容。[ReferenceView](src/features/plugin-command/composer/ReferenceView.tsx) 复用编辑器的 React 树和只读消息展示。光标不能进入引用内部，退格或 Delete 整块删除，支持撤销。可重选的引用仍能点击修改。
+- 消息带 `catalog` 和完整快照时按同版本命令重新校验，仅读取展示信息。没有对应绑定、只有脱敏快照或渲染异常时显示原标签。复制与发送仍遵循原有 `formatText` 和 `prepareSubmit`。
+- 普通 `{ kind: "text", text }` 仍可逐字编辑。逐字编辑时保留 Markdown 样式、光标锚点浮层与指定侧栏容器留待单独设计。
 
 ## 24. 右侧 Workbench 首版设计
 
@@ -2165,7 +2180,7 @@ ExtensionPocPage（当前会话）
 | 范围 | 验证结果 |
 | --- | --- |
 | [独立工作台](test/features/workbench/Workbench.test.tsx)和[资源生命周期](test/features/workbench/WorkbenchStore.test.ts) | 无 Chat、BE 或模型时可挂载。覆盖按需打开、复用与新开、返回、拖动排序对应的状态、搜索取消、超时重试、注销、单页异常、只读文件、网址限制与沙箱 |
-| [Skill 预览](test/features/ai-config/SkillLibrary.test.tsx)和[插件、MCP 联动](test/features/plugin-command/McpLibrary.test.tsx) | 验证读取中关闭、失败重试、跨版本切换、关联详情、返回插件、定位到目录和刷新删除。仅查看 MCP 不建立连接 |
+| [Skill 预览](test/features/ai-config/SkillLibrary.test.tsx)和[插件、MCP 联动](test/features/plugin-management/McpLibrary.test.tsx) | 验证读取中关闭、失败重试、跨版本切换、关联详情、返回插件、定位到目录和刷新删除。仅查看 MCP 不建立连接 |
 | [调度器](test/features/workbench/ResourceScheduler.test.ts) | 验证标签优先、抢占后重算、隐藏和恢复、权限复查、队列上限、超时、重试、过期回包、注销与会话销毁 |
 | [消息图表](test/features/message-chart/Chart.test.tsx)与[计算结果](test/features/message-chart/chartTask.test.ts) | 验证围栏位置、非法输入、10 万行极值和跨系列对齐、原始序号、缓冲区转移、缺失绘制能力以及未采样行的精确取值 |
 | [流式接入](test/chat/demo/extensionPocRuntime.test.ts)与[轨迹](test/plugins/ag-ui-response-trace/backendEvents.test.ts) | 验证拆分的围栏、同名分支、断流、保存和历史恢复。轨迹逐帧追加且旧快照只读 |
@@ -2273,11 +2288,11 @@ A/B 流 → 分支内识别围栏 → 消息保留临时引用和普通正文
 
 #### 管理工作台
 
-[插件管理](src/features/plugin-command/settings/PluginSettings.tsx)与当前聊天共用 `WorkbenchSplit` 和 `Workbench`，各自创建 `WorkbenchStore`。管理工作台只注册目录资源，聊天工作台只持有当前会话允许访问的内容。来回切换保留已打开的标签。窄屏和展开时暂停背景区域的交互，编辑弹窗挂在分栏之外。
+[插件管理](src/features/plugin-management/settings/PluginSettings.tsx)与当前聊天共用 `WorkbenchSplit` 和 `Workbench`，各自创建 `WorkbenchStore`。管理工作台只注册目录资源，聊天工作台只持有当前会话允许访问的内容。来回切换保留已打开的标签。窄屏和展开时暂停背景区域的交互，编辑弹窗挂在分栏之外。
 
 | 操作 | 调用和关联 | 数据生命周期 |
 | --- | --- | --- |
-| 点击目录项 | [接入层](src/features/plugin-command/settings/ResourcePreview.tsx)用 `store.open(target, { source })` 打开。`target` 记录类型、资源 ID 和版本，`source` 记录目录分类与条目 ID | 目录点击相同版本复用标签。`mode: "new"` 可显式新开。`at` 是定位信息，不参与资源身份比较 |
+| 点击目录项 | [接入层](src/features/plugin-management/settings/ResourcePreview.tsx)用 `store.open(target, { source })` 打开。`target` 记录类型、资源 ID 和版本，`source` 记录目录分类与条目 ID | 目录点击相同版本复用标签。`mode: "new"` 可显式新开。`at` 是定位信息，不参与资源身份比较 |
 | 查看 Skill | `native` 提供方在 `resolve(target, signal)` 读取指定版本。Markdown、包内文件、导出和试用在当前标签展示 | 读取结果随本次标签的 `output` 交给视图。关闭中止请求，重试使用新代次。历史版本可单独打开，允许以此版本编辑 |
 | 从插件看资源 | 插件中的可解析 Skill、MCP 通过 `requestOpen(next)` 打开。工作台把当前插件作为来源，点「返回」回到原标签 | MCP 展示已发布服务和工具。点「测试连接」才发起发现请求。刷新目录会清理已删除或已失效的版本 |
 | 回到调用方 | 从目录进入时「定位到目录」切换分类、清除搜索并聚焦条目。从图表进入时「定位原消息」按分支与消息 ID 定位 | `source` 是最近一次明确指定的来源，`sources` 记录去重后的来源。工作台内的返回路径另行记录。来源不能授予数据访问权限 |

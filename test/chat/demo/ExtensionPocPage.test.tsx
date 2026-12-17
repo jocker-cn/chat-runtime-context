@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { Editor } from "@tiptap/core";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/client";
@@ -8,7 +9,7 @@ import { McpAppCard } from "../../../src/chat/demo/extension-poc/McpAppCard";
 import { MCP_APP_ACTIVITY_TYPE } from "../../../src/chat/demo/mcpAppActivity";
 import { webcrypto } from "node:crypto";
 import * as workspaceApi from "../../../src/features/workspaceApi";
-import { mockCatalog } from "../../features/plugin-command/workspaceFixture";
+import { mockCatalog } from "../../features/plugin-management/workspaceFixture";
 import { StrictMode } from "react";
 import * as pocRuntime from "../../../src/chat/demo/extension-poc/extensionPocRuntime";
 import { WorkbenchStore, type WorkerRequest } from "../../../src/features/workbench";
@@ -16,7 +17,7 @@ import { processChart, type ChartTask } from "../../../src/features/message-char
 import { chatData } from "../../../src/chat/demo/extension-poc/chatHistory";
 import { createMockChatData as createMemoryChatSessionRepository } from "./chatHistoryFixture";
 import { pocResources } from "../../../src/chat/demo/extension-poc/plugins/resources";
-import * as config from "../../../src/features/plugin-command/settings/pluginWorkspace";
+import * as config from "../../../src/features/plugin-management/settings/pluginWorkspace";
 type ChatSessionRepository = ReturnType<typeof createMemoryChatSessionRepository>;
 function useChatData(data: ChatSessionRepository) {
   for (const key of Object.keys(data) as (keyof ChatSessionRepository)[]) {
@@ -45,7 +46,7 @@ async function renderPage(chatRepository?: ChatSessionRepository) {
   render(<ExtensionPocLayout />);
   await config.getPluginWorkspace().start();
   await screen.findByRole("heading", { name: "发布风险讨论" });
-  await screen.findByRole("textbox", { name: /消息输入框/ });
+  await screen.findByRole("textbox", { name: "Message" });
 }
 
 function openChatSettings() {
@@ -68,7 +69,7 @@ describe("ExtensionPocPage", () => {
     const list = vi.mocked(workspaceApi.workspaceRequest);
     list.mockClear();
     expect(list).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
+    fireEvent.click(screen.getByRole("button", { name: /All tools/ }));
     expect(list).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("option", { name: /^选择服务工具/ }));
     const quote = await screen.findByRole("button", { name: /Quote Calculator/ });
@@ -76,15 +77,15 @@ describe("ExtensionPocPage", () => {
     expect(screen.queryByRole("button", { name: "app_only" })).toBeNull();
     expect(list).toHaveBeenLastCalledWith("/mcp/workspace-tools/tools?revision=1", "GET", undefined, expect.anything());
     fireEvent.click(quote);
-    const editor = screen.getByLabelText(/消息输入/);
-    expect(editor.textContent).toContain("Quote Calculator");
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    await waitFor(() => expect(editor.textContent).toContain("Quote Calculator"));
     expect(FakeSse.requests).toHaveLength(0);
     const question = document.createTextNode(" 计算报价");
-    editor.querySelector("[data-command-ref]")!.after(question);
+    editor.querySelector("[data-command-atom]")!.after(question);
     window.getSelection()?.collapse(question, question.length);
     fireEvent.input(editor);
     await waitFor(() => expect(editor.textContent).toContain("计算报价"));
-    fireEvent.click(screen.getByRole("button", { name: "发送 ↑" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(FakeSse.requests).toHaveLength(2));
     expect(FakeSse.requests[0]?.input).toMatchObject({ parts: [
       { kind: "intent", pluginId: "services", revision: 2, commandId: "choose", args: { toolName: "show_quote_calculator" } },
@@ -301,22 +302,22 @@ describe("ExtensionPocPage", () => {
       stream.end();
     }));
     await renderPage();
-    const editor = screen.getByLabelText(/消息输入框/);
-    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.click(screen.getByRole("button", { name: /All tools/ }));
     fireEvent.click(screen.getByRole("option", { name: /^风险检查/ }));
-    const token = editor.querySelector("[data-command-ref]")!;
+    const token = editor.querySelector("[data-command-atom]")!;
     const question = document.createTextNode(" 对比 ");
     token.after(question);
     window.getSelection()?.collapse(question, question.length);
     fireEvent.input(editor);
     await waitFor(() => expect(editor.textContent).toContain("对比"));
-    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
+    fireEvent.click(screen.getByRole("button", { name: /All tools/ }));
     fireEvent.click(screen.getByRole("option", { name: /^基金筛选/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /基金 A/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /基金 B/ }));
     fireEvent.click(screen.getByRole("button", { name: "加入输入框" }));
     expect(FakeSse.requests).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "发送 ↑" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(FakeSse.requests).toHaveLength(2));
     for (const { input } of FakeSse.requests) {
       expect(input).toMatchObject({
@@ -341,8 +342,8 @@ describe("ExtensionPocPage", () => {
     expect(card.textContent).toContain("风险检查 对比 基金 A、基金 B");
     expect(card.querySelector("[data-edit-ref], [data-remove-ref]")).toBeNull();
     fireEvent.click(edit);
-    expect(editor.querySelectorAll("[data-command-ref]")).toHaveLength(2);
-    fireEvent.click(screen.getByRole("button", { name: /编辑基金 A/ }));
+    await waitFor(() => expect(editor.querySelectorAll("[data-command-ref]")).toHaveLength(2));
+    fireEvent.click(screen.getByRole("button", { name: /Edit 基金 A/ }));
     expect((screen.getByRole("checkbox", { name: /基金 B/ }) as HTMLInputElement).checked).toBe(true);
     expect(FakeSse.requests).toHaveLength(2);
   });
@@ -367,16 +368,16 @@ describe("ExtensionPocPage", () => {
     expect(within(directory).queryByRole("button", { name: "投研助手" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
-    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
+    fireEvent.click(screen.getByRole("button", { name: /All tools/ }));
     expect(screen.getByRole("option", { name: /合规检查 我的组合/ })).toBeTruthy();
     expect(screen.getAllByRole("option", { name: /^基金筛选/ })).toHaveLength(2);
     fireEvent.click(screen.getByRole("option", { name: /合规检查 我的组合/ }));
-    expect(screen.getByText("合规检查")).toBeTruthy();
+    expect(await screen.findByText("合规检查")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "插件管理" }));
     fireEvent.click(screen.getByRole("button", { name: "停用 我的组合" }));
     await screen.findByRole("button", { name: "启用 我的组合" });
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
-    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
+    fireEvent.click(screen.getByRole("button", { name: /All tools/ }));
     expect(screen.queryByRole("option", { name: /合规检查/ })).toBeNull();
     expect(document.querySelector("[data-command-ref]")?.hasAttribute("data-invalid")).toBe(true);
   });
@@ -415,17 +416,17 @@ describe("ExtensionPocPage", () => {
 
   });
 
-  it("appends screened text via / and sends @ stock chips as literal codes to both agents", async () => {
+  it("appends screened text from the tools menu and sends stock chips as literal codes to both agents", async () => {
     vi.stubGlobal("fetch", FakeSse.fetch((stream) => {
       stream.message({ event: "completed" });
       stream.end();
     }));
     await renderPage();
-    const editor = screen.getByLabelText(/消息输入框/);
+    const editor = screen.getByRole("textbox", { name: "Message" });
     const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
     fireEvent.input(editor, { target: { textContent: "选股" } });
-    await waitFor(() => expect((screen.getByRole("button", { name: "发送 ↑" }) as HTMLButtonElement).disabled).toBe(false));
-    click(/内部功能/);
+    await waitFor(() => expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false));
+    click(/All tools/);
     fireEvent.click(screen.getByRole("option", { name: /^Stock Screener/ }));
     click("均线");
     click("股价站上5日线");
@@ -441,17 +442,18 @@ describe("ExtensionPocPage", () => {
     const prompt = "选股 股价站上5日线，量比大于5，非ST";
     expect(editor.textContent).toBe(prompt);
     expect(editor.querySelector("[data-command-ref]")).toBeNull();
-    click(/全部工具/);
+    click(/All tools/);
     fireEvent.click(screen.getByRole("option", { name: /^Stock list/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /平安银行/ }));
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "600519" } });
     fireEvent.click(screen.getByRole("checkbox", { name: /贵州茅台/ }));
     expect(editor.textContent).toBe(prompt);
     click("确认");
-    expect(editor.textContent).toContain("[平安银行....000001]");
+    await waitFor(() => expect(editor.textContent).toContain("[平安银行....000001]"));
     expect(editor.textContent).toContain("[贵州茅台....600519]");
+    expect(editor.querySelectorAll("[data-command-ref] svg")).toHaveLength(2);
     expect(FakeSse.requests).toHaveLength(0);
-    click("发送 ↑");
+    click("Send");
     await waitFor(() => expect(FakeSse.requests).toHaveLength(2));
     for (const { input } of FakeSse.requests) {
       expect(input.message).toBe(prompt + "[stock:000001][stock:600519]");
@@ -462,11 +464,13 @@ describe("ExtensionPocPage", () => {
     const card = edit.closest("article")!;
     expect(card.textContent).toContain(prompt + "[平安银行....000001][贵州茅台....600519]");
     expect(card.textContent).not.toContain("[stock:");
-    expect(card.querySelectorAll("[data-command-ref]")).toHaveLength(2);
+    expect(card.querySelectorAll("[data-command-ref] svg")).toHaveLength(2);
     expect(card.querySelector("[data-edit-ref], [data-remove-ref]")).toBeNull();
     fireEvent.click(edit);
-    expect(editor.querySelectorAll("[data-command-ref]")).toHaveLength(2);
-    click("移除[平安银行....000001]");
+    await waitFor(() => expect(editor.querySelectorAll("[data-command-ref]")).toHaveLength(2));
+    const { editor: instance } = editor as HTMLElement & { editor: Editor };
+    act(() => { instance.commands.setTextSelection(instance.state.doc.content.size - 2); });
+    fireEvent.keyDown(editor, { key: "Backspace", code: "Backspace", keyCode: 8 });
     expect(editor.textContent).toContain("[贵州茅台....600519]");
     expect(editor.textContent).not.toContain("000001");
     expect(card.textContent).toContain("[平安银行....000001]");
@@ -498,16 +502,22 @@ describe("ExtensionPocPage", () => {
   it("invokes the same host action via / and @ without changing the draft", async () => {
     await renderPage();
     const region = screen.getByRole("region", { name: "聊天：发布风险讨论" });
-    const editor = screen.getByLabelText(/消息输入框/);
+    const editor = screen.getByRole("textbox", { name: "Message" });
     fireEvent.input(editor, { target: { textContent: "继续 " } });
-    await waitFor(() => expect((screen.getByRole("button", { name: "发送 ↑" }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByRole("button", { name: /内部功能/ }));
-    fireEvent.click(screen.getByRole("option", { name: /紧凑模式/ }));
-    await screen.findByText("已开启紧凑模式");
+    await waitFor(() => expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false));
+    const { editor: instance } = editor as HTMLElement & { editor: Editor };
+    act(() => { instance.chain().setTextSelection(instance.state.doc.content.size - 1).insertContent("/").run(); });
+    expect(screen.getByRole("listbox", { name: "Internal tools" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("option", { name: /Compact mode/ }));
+    await screen.findByText("Compact mode on");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss notification" }));
+    expect(screen.queryByText("Compact mode on")).toBeNull();
     expect(region.dataset.compact).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
-    fireEvent.click(screen.getByRole("option", { name: /紧凑模式/ }));
-    await screen.findByText("已关闭紧凑模式");
+    expect(editor.textContent).toBe("继续 ");
+    expect(document.activeElement).toBe(editor);
+    fireEvent.click(screen.getByRole("button", { name: /All tools/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Compact mode/ }));
+    await screen.findByText("Compact mode off");
     expect(region.dataset.compact).toBe("false");
     expect(editor.textContent).toBe("继续 ");
     expect(FakeSse.requests).toHaveLength(0);
@@ -526,9 +536,9 @@ describe("ExtensionPocPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "发布" }));
     await screen.findByText(/已发布.*v1/);
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
-    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
+    fireEvent.click(screen.getByRole("button", { name: /All tools/ }));
     fireEvent.click(screen.getByRole("option", { name: /检查清单/ }));
-    expect(screen.getByLabelText(/消息输入框/).textContent).toContain("检查清单");
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message" }).textContent).toContain("检查清单"));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -542,7 +552,7 @@ describe("ExtensionPocPage", () => {
     expect(toggle.getAttribute("aria-controls")).toBe(history.id);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     const count = create.mock.calls.length;
-    const editor = screen.getByRole("textbox", { name: /消息输入框/ });
+    const editor = screen.getByRole("textbox", { name: "Message" });
     fireEvent.input(editor, { target: { textContent: "保留草稿" } });
     fireEvent.click(toggle);
     expect(button("展开侧边栏")).toBe(toggle);
@@ -559,7 +569,7 @@ describe("ExtensionPocPage", () => {
     fireEvent.click(button("展开侧边栏"));
     expect(sidebar.getByRole("region", { name: "聊天历史" })).toBe(history);
     fireEvent.click(button("发布风险讨论"));
-    expect(screen.getByRole("textbox", { name: /消息输入框/ })).toBe(editor);
+    expect(screen.getByRole("textbox", { name: "Message" })).toBe(editor);
     expect(editor.textContent).toBe("保留草稿");
     expect(create).toHaveBeenCalledTimes(count);
     expect(chatData.listSessions).toHaveBeenCalledOnce();
@@ -593,12 +603,12 @@ describe("ExtensionPocPage", () => {
     const navigation = screen.getByRole("complementary", { name: "工作台导航" });
     fireEvent.click(within(navigation).getByRole("button", { name: "插件管理" }));
     expect(screen.getByRole("heading", { name: "插件管理" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /全部工具/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /All tools/ })).toBeNull();
     expect(screen.getByRole("region", { name: "聊天历史" })).toBeTruthy();
     expect(within(navigation).queryByRole("button", { name: /自定义/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
     expect(screen.queryByRole("region", { name: "插件管理页面" })).toBeNull();
-    expect(screen.getByRole("button", { name: /全部工具/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /All tools/ })).toBeTruthy();
   });
 
   it("preserves the current input and Agent B setting when visiting a feature page", async () => {
@@ -608,12 +618,12 @@ describe("ExtensionPocPage", () => {
     const secondary = within(openChatSettings()).getByRole("checkbox", { name: /Agent B/ });
     fireEvent.click(secondary);
     fireEvent.click(screen.getByRole("button", { name: "聊天设置" }));
-    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
+    fireEvent.click(screen.getByRole("button", { name: /All tools/ }));
     fireEvent.click(screen.getByRole("option", { name: /发布风险检查/ }));
-    const token = screen.getByText("发布风险检查");
+    const token = await screen.findByText("发布风险检查");
     fireEvent.click(screen.getByRole("button", { name: "插件管理" }));
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
-    expect(screen.getByText("发布风险检查")).toBe(token);
+    expect(await screen.findByText("发布风险检查")).toBe(token);
     expect((within(openChatSettings()).getByRole("checkbox", { name: /Agent B/ }) as HTMLInputElement).checked).toBe(false);
     expect(createRuntime).toHaveBeenCalledTimes(runtimeCount);
   });
@@ -629,11 +639,11 @@ describe("ExtensionPocPage", () => {
     expect(createRuntime.mock.calls.at(-1)?.[0]?.history).toEqual([]);
     const newSessionId = createRuntime.mock.calls.at(-1)?.[0]?.threadId;
     expect(newSessionId).not.toBe("extension-poc");
-    await screen.findByRole("textbox", {name: /消息输入框/});
+    await screen.findByRole("textbox", {name: "Message"});
     expect(createRuntime.mock.results.at(-1)?.value.runtime.getSnapshot().turnIds).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: /全部工具/ }));
+    fireEvent.click(screen.getByRole("button", { name: /All tools/ }));
     fireEvent.click(screen.getByRole("option", { name: /^投研分析师/ }));
-    expect(screen.getByText("投研分析师")).toBeTruthy();
+    expect(await screen.findByText("投研分析师")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
     await screen.findByRole("heading", { name: "发布风险讨论" });
     expect(within(screen.getByRole("region", { name: "聊天：发布风险讨论" }))
@@ -667,10 +677,10 @@ describe("ExtensionPocPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "新建对话" }));
     await screen.findByRole("heading", { name: "新对话" });
     const editor = within(screen.getByRole("region", { name: "聊天：新对话" }))
-      .getByLabelText(/消息输入框/);
+      .getByRole("textbox", { name: "Message" });
     fireEvent.input(editor, { target: { textContent: "帮我检查发布风险" } });
-    await waitFor(() => expect((screen.getByRole("button", { name: "发送 ↑" }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByRole("button", { name: "发送 ↑" }));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "帮我检查发布风险" })).toBeTruthy());
     await waitFor(() => expect(screen.getByText("A answer: 帮我检查发布风险")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "发布风险讨论" }));
@@ -739,8 +749,8 @@ describe("ExtensionPocPage", () => {
 
 describe("empty chat and local controls", () => {
   const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
-  const editor = () => screen.findByRole("textbox", { name: /消息输入框/ });
-  const send = () => screen.getByRole("button", { name: "发送 ↑" }) as HTMLButtonElement;
+  const editor = () => screen.findByRole("textbox", { name: "Message" });
+  const send = () => screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
 
   it("renders the composer despite unavailable APIs, retries the directory and keeps an unsent draft", async () => {
     vi.mocked(chatData.listSessions).mockRejectedValueOnce(new Error("工作区请求失败，请稍后重试。"));
@@ -805,18 +815,18 @@ describe("empty chat and local controls", () => {
     const input = await editor();
     fireEvent.input(input, {target: {textContent: "第一条问题"}});
     await waitFor(() => expect(send().disabled).toBe(false));
-    click("模型与工具：DeepSeek Fast");
-    const slider = screen.getByRole("slider", { name: "思考模式" });
-    const tools = within(screen.getByRole("group", { name: "工具" }));
+    click("Model and tools, DeepSeek Fast");
+    const slider = screen.getByRole("slider", { name: "Thinking mode" });
+    const tools = within(screen.getByRole("group", { name: "Tools" }));
     expect(tools.getAllByRole("switch")).toHaveLength(3);
-    fireEvent.click(tools.getByRole("switch", { name: "联网搜索" }));
+    fireEvent.click(tools.getByRole("switch", { name: "Web search" }));
     fireEvent.change(slider, { target: { value: "1" } });
     expect(slider.getAttribute("aria-valuetext")).toBe("DeepThink");
     fireEvent.keyDown(slider, { key: "Escape" });
-    expect(screen.queryByRole("region", { name: "模型与工具" })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "模型与工具：DeepSeek DeepThink" }));
-    click("模型与工具：DeepSeek DeepThink");
-    expect(screen.getByRole("switch", { name: "联网搜索" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("region", { name: "Model and tools" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Model and tools, DeepSeek DeepThink" }));
+    click("Model and tools, DeepSeek DeepThink");
+    expect(screen.getByRole("switch", { name: "Web search" }).getAttribute("aria-checked")).toBe("false");
     click("Fast");
     click("DeepThink");
     fireEvent.pointerDown(input);
@@ -834,7 +844,7 @@ describe("empty chat and local controls", () => {
     for (const { input: request } of FakeSse.requests) {
       expect(request.threadId.startsWith(id + ":")).toBe(true);
       expect(request.message).toBe("第一条问题");
-      expect(JSON.stringify(request)).not.toMatch(/DeepSeek|DeepThink|联网搜索|数据分析|文件检索|empty-draft/);
+      expect(JSON.stringify(request)).not.toMatch(/DeepSeek|DeepThink|Web search|Data analysis|File search|empty-draft/);
     }
     await waitFor(() => expect(chatData.saveHistory).toHaveBeenCalledWith(id, expect.any(Array)));
   });
@@ -904,7 +914,7 @@ describe("workbench integration", () => {
     messages[3]!.content = "## 本月情况\n\n```chart\n" + chart + "\n```\n\n[说明](https://example.org/chart)";
     vi.spyOn(chatData, "getHistory").mockResolvedValue(messages);
     render(<StrictMode><ExtensionPocPage sessionId="extension-poc"/></StrictMode>);
-    const editor = await screen.findByRole("textbox", { name: /消息输入/ });
+    const editor = await screen.findByRole("textbox", { name: "Message" });
     const source = (await screen.findByRole("slider")).closest("article")!;
     source.scrollIntoView = vi.fn();
     fireEvent.keyDown(screen.getByRole("slider"), { key: "Home" });
@@ -934,7 +944,7 @@ describe("workbench integration", () => {
     expect(panel().getByRole("table", { name: "订单趋势数据明细" })).toBeTruthy();
     click("定位原消息");
     await waitFor(() => expect(source.scrollIntoView).toHaveBeenCalledOnce());
-    expect(screen.getByRole("textbox", { name: /消息输入/ })).toBe(editor);
+    expect(screen.getByRole("textbox", { name: "Message" })).toBe(editor);
     expect(FakeSse.requests).toHaveLength(0);
   });
 
@@ -957,7 +967,7 @@ describe("workbench integration", () => {
     }) + "\n```";
     vi.spyOn(chatData, "getHistory").mockResolvedValue(messages);
     render(<StrictMode><ExtensionPocPage sessionId="extension-poc"/></StrictMode>);
-    const editor = await screen.findByRole("textbox", { name: /消息输入/ });
+    const editor = await screen.findByRole("textbox", { name: "Message" });
     const slider = await screen.findByRole("slider");
     expect(Number(slider.getAttribute("aria-valuemax"))).toBeLessThanOrEqual(120);
     expect(modes).toEqual(["worker"]);
@@ -997,7 +1007,7 @@ describe("workbench integration", () => {
       stream.end();
     }));
     await renderPage();
-    const editor = screen.getByLabelText(/消息输入框/);
+    const editor = screen.getByRole("textbox", { name: "Message" });
     click("工作台");
     click("股票列表");
     fireEvent.click(await panel().findByRole("checkbox", { name: /平安银行/ }));
@@ -1010,9 +1020,9 @@ describe("workbench integration", () => {
     expect(editor.textContent).toBe("");
     click("加入输入框");
     await waitFor(() => expect((panel().getByRole("checkbox", { name: /平安银行/ }) as HTMLInputElement).checked).toBe(false));
-    expect(editor.querySelectorAll("[data-command-ref]")).toHaveLength(2);
+    await waitFor(() => expect(editor.querySelectorAll("[data-command-ref]")).toHaveLength(2));
     expect(FakeSse.requests).toHaveLength(0);
-    click("发送 ↑");
+    click("Send");
     await waitFor(() => expect(FakeSse.requests).toHaveLength(2));
     expect(FakeSse.requests.map(({ input }) => input.message)).toEqual(Array(2).fill("[stock:000001][stock:600519]"));
     click("新建对话");
@@ -1054,7 +1064,7 @@ describe("workbench integration", () => {
     const read = vi.spyOn(Client.prototype, "readResource").mockRejectedValue(new Error("offline"));
     const spy = vi.spyOn(pocRuntime, "createExtensionPocRuntime");
     render(<ExtensionPocPage sessionId="extension-poc"/>);
-    const editor = await screen.findByRole("textbox", { name: /消息输入/ });
+    const editor = await screen.findByRole("textbox", { name: "Message" });
     const controller = spy.mock.results.at(-1)!.value as pocRuntime.ExtensionPocRuntimeController;
     controller.setSecondaryAgentEnabled(false);
     act(() => { controller.queue.enqueue({ text: "看板" }); });
@@ -1068,7 +1078,7 @@ describe("workbench integration", () => {
       } });
     });
     fireEvent.input(editor, { target: { textContent: "保留的草稿" } });
-    await waitFor(() => expect((screen.getByRole("button", { name: "发送 ↑" }) as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false));
     expect(read).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole("button", { name: "在工作台查看经营看板" }));
     await panel().findByText("Cannot display this resource.");
@@ -1082,18 +1092,18 @@ describe("workbench integration", () => {
       emit("completed");
     });
     expect(await screen.findByText("仍然收到回复")).toBeTruthy();
-    expect(screen.getByRole("textbox", { name: /消息输入/ })).toBe(editor);
+    expect(screen.getByRole("textbox", { name: "Message" })).toBe(editor);
     expect(editor.textContent).toBe("保留的草稿");
     expect(FakeSse.requests).toHaveLength(1);
     click("收起工作台");
-    click("发送 ↑");
+    click("Send");
     await waitFor(() => expect(FakeSse.requests[1]?.input.message).toBe("保留的草稿"));
   });
 
   it("can discard and recover a failed workbench root without replacing the chat", async () => {
     const registration = vi.spyOn(WorkbenchStore.prototype, "registerProvider");
     render(<ExtensionPocPage sessionId="extension-poc"/>);
-    const editor = await screen.findByRole("textbox", { name: /消息输入/ });
+    const editor = await screen.findByRole("textbox", { name: "Message" });
     fireEvent.input(editor, { target: { textContent: "草稿文字" } });
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const current = registration.mock.contexts.at(-1);
@@ -1101,12 +1111,12 @@ describe("workbench integration", () => {
     const snapshot = vi.spyOn(current, "getSnapshot").mockImplementation(() => { throw new Error("broken shell"); });
     click("工作台");
     await screen.findByText("Workbench is temporarily unavailable.");
-    expect(screen.getByRole("textbox", { name: /消息输入/ })).toBe(editor);
+    expect(screen.getByRole("textbox", { name: "Message" })).toBe(editor);
     expect(editor.textContent).toContain("草稿文字");
     snapshot.mockRestore();
     click("重新载入工作台");
     await panel().findByRole("combobox");
-    expect(screen.getByRole("textbox", { name: /消息输入/ })).toBe(editor);
+    expect(screen.getByRole("textbox", { name: "Message" })).toBe(editor);
     error.mockRestore();
   });
 
@@ -1114,7 +1124,7 @@ describe("workbench integration", () => {
     vi.stubGlobal("fetch", FakeSse.fetch());
     const spy = vi.spyOn(pocRuntime, "createExtensionPocRuntime");
     render(<ExtensionPocPage sessionId="extension-poc"/>);
-    await screen.findByRole("textbox", { name: /消息输入/ });
+    await screen.findByRole("textbox", { name: "Message" });
     click("工作台");
     click("运行日志");
     await panel().findByRole("combobox", { name: "按 Agent 筛选" });
@@ -1142,7 +1152,7 @@ describe("workbench integration", () => {
     vi.stubGlobal("fetch", FakeSse.fetch());
     const spy = vi.spyOn(pocRuntime, "createExtensionPocRuntime");
     render(<ExtensionPocPage sessionId="extension-poc"/>);
-    await screen.findByRole("textbox", { name: /消息输入/ });
+    await screen.findByRole("textbox", { name: "Message" });
     const controller = spy.mock.results.at(-1)!.value as pocRuntime.ExtensionPocRuntimeController;
     act(() => { controller.queue.enqueue({ text: "compare" }); });
     await waitFor(() => expect(FakeSse.requests).toHaveLength(2));

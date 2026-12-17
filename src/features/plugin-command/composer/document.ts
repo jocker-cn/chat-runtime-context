@@ -1,7 +1,9 @@
 import { Node, type Editor, type JSONContent } from "@tiptap/core";
+import { ReactNodeViewRenderer } from "@tiptap/react";
 import { Fragment, type Node as PMNode, type ResolvedPos } from "@tiptap/pm/model";
-import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { closeHistory } from "@tiptap/pm/history";
+import { EditorReference } from "./ReferenceView";
 import type { CommandCatalog } from "../catalog";
 import {
   commandKey, createId, type CommandDraft, type CommandReference, type DraftPart, type Trigger,
@@ -15,18 +17,23 @@ export function matchTrigger(pos: ResolvedPos): Query | undefined {
   const before = pos.parent.textBetween(0, pos.parentOffset, "", (node) =>
     node.type.name === "hardBreak" ? "\n" : "\ufffc");
   if ((before.match(/`/g)?.length ?? 0) % 2) { return; }
-  const match = before.match(/([@/])([^\s@/\\\ufffc]*)$/u);
+  const match = before.match(/([@/])([^\r\n\t@/\\\ufffc]*)$/u);
   if (!match || match.index === undefined) { return; }
   const prev = before.slice(0, match.index);
   const trigger = match[1] as Trigger;
   if (prev && !/[\s（【「『《“‘(，。！？、：；\ufffc]$/u.test(prev)
     && !(trigger === "@" && /\p{Script=Han}$/u.test(prev) && !/[:/\\][^\s]*$/u.test(prev))) { return; }
-  return { trigger, query: match[2]!, from: pos.pos - match[0].length, to: pos.pos };
+  const query = match[2]!.replace(/[\u00a0\u3000]/g, " ");
+  if (query.startsWith(" ") || query.includes("  ")) { return; }
+  return { trigger, query, from: pos.pos - match[0].length, to: pos.pos };
 }
 
-export function readQuery(editor: Editor) {
+export function readQuery(editor: Editor, catalog: CommandCatalog) {
   const { selection } = editor.state;
-  return selection.empty ? matchTrigger(selection.$from) : undefined;
+  const query = selection.empty ? matchTrigger(selection.$from) : undefined;
+  // Stop consuming prose as soon as a phrase no longer matches any available command.
+  if (query?.query.includes(" ") && !catalog.search(query).length) { return; }
+  return query;
 }
 
 export function referenceText(catalog: CommandCatalog, ref: CommandReference) {
@@ -34,53 +41,46 @@ export function referenceText(catalog: CommandCatalog, ref: CommandReference) {
   return binding?.formatText && binding.validate?.(ref.value, ref.label) ? binding.formatText(ref.value) : ref.label;
 }
 
-function referenceLabel(ref: CommandReference, editable?: boolean) {
-  const label = document.createElement(editable ? "button" : "span");
-  if (label instanceof HTMLButtonElement) {
-    label.type = "button";
-    label.dataset.editRef = ref.refId;
-    label.setAttribute("aria-label", `编辑${ref.label}`);
+function deleteReference(editor: Editor, backwards: boolean) {
+  const selection = editor.state.selection;
+  if (!editor.isEditable || editor.view.composing) { return false; }
+  if (selection instanceof NodeSelection) {
+    if (selection.node.type.name !== "commandReference") { return false; }
+    replaceRange(editor, selection);
+    return true;
   }
-  label.textContent = ref.label;
-  return label;
+  if (!selection.empty) { return false; }
+  const { $from, from: at } = selection;
+  const node = backwards ? $from.nodeBefore : $from.nodeAfter;
+  if (node?.type.name !== "commandReference") { return false; }
+  replaceRange(editor, backwards ? { from: at - 1, to: at } : { from: at, to: at + 1 });
+  return true;
 }
 
-function removeButton(ref: CommandReference) {
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.dataset.removeRef = ref.refId;
-  remove.setAttribute("aria-label", `移除${ref.label}`);
-  remove.textContent = "×";
-  return remove;
-}
+const referenceView = ReactNodeViewRenderer(EditorReference, {
+  as: "span", attrs: { "data-command-atom": "" },
+  stopEvent: ({ event }) => event.target instanceof Element && !!event.target.closest("[data-edit-ref]"),
+});
 
-function referenceView(catalog: CommandCatalog, ref: CommandReference) {
-  const command = catalog.find(ref)?.command;
-  const editable = command?.select === "picker" && command.editable;
-  const dom = document.createElement("span");
-  dom.contentEditable = "false";
-  dom.dataset.commandRef = ref.refId;
-  dom.title = ref.label;
-  dom.append(referenceLabel(ref, editable), removeButton(ref));
-  return {
-    dom,
-    stopEvent: (event: Event) => event.target instanceof HTMLButtonElement,
-    ignoreMutation: () => true,
-  };
+function referenceAttributes() {
+  return Object.fromEntries(["refId", "pluginId", "revision", "commandId", "label", "value"]
+    .map((name) => [name, { default: null, rendered: false }]));
 }
 
 /** HTML is a display format, never a way to import executable command identity. */
 export function referenceNode(catalog: CommandCatalog) {
   return Node.create({
-    name: "commandReference",
-    inline: true, group: "inline", atom: true, selectable: true, draggable: false,
-    addAttributes() {
-      return Object.fromEntries(["refId", "pluginId", "revision", "commandId", "label", "value"]
-        .map((name) => [name, { default: null, rendered: false }]));
-    },
+    name: "commandReference", inline: true, group: "inline", atom: true,
+    addAttributes: referenceAttributes,
     renderHTML: ({ node }) => ["span", {}, String(node.attrs.label)],
     renderText: ({ node }) => referenceText(catalog, node.attrs as CommandReference),
-    addNodeView: () => ({ node }) => referenceView(catalog, node.attrs as CommandReference),
+    addKeyboardShortcuts() {
+      return {
+        Backspace: () => deleteReference(this.editor, true),
+        Delete: () => deleteReference(this.editor, false),
+      };
+    },
+    addNodeView: () => referenceView,
   });
 }
 

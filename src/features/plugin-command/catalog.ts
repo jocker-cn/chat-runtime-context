@@ -65,17 +65,23 @@ function validateCommands(plugin: PluginManifest, bindings: PluginBindings) {
 type Fail = (reason: string) => never;
 
 function validatePicker(item: Command, binding: CommandBinding | undefined, fail: Fail) {
+  const presentation = binding?.pickerPresentation;
+  if (presentation && presentation.mode !== "dialog" &&
+    (presentation.mode !== "popover" || !["above", "below", "auto"].includes(presentation.placement))) {
+    fail("Invalid picker presentation.");
+  }
   if (item.select === "picker") {
     if (!binding?.Picker || ((item.submit !== "text" || item.editable || binding.formatText)
       && typeof binding.validate !== "function")) { fail("A picker or validator is missing."); }
     if (binding?.formatText && item.submit !== "text") { fail("Only text submissions support custom formatting."); }
-  } else if (binding?.Picker || binding?.validate || binding?.pickerSize || binding?.formatText) {
+  } else if (binding?.Picker || binding?.validate || binding?.pickerSize || presentation || binding?.formatText) {
     fail("Only picker commands can provide a picker and validator.");
   }
 }
 
 function validateHandlers(item: Command, binding: CommandBinding | undefined, fail: Fail) {
   if (item.select === "action") {
+    if (binding?.ReferenceContent || binding?.referenceClassName) { fail("Actions do not insert references."); }
     if (typeof binding?.run !== "function") { fail("Missing action handler."); }
   } else if (binding?.run) { fail("Only action commands can provide a run handler."); }
   if (item.select !== "action" && item.submit === "prepare") {
