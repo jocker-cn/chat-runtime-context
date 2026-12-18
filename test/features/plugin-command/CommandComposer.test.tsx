@@ -348,6 +348,8 @@ describe("standalone CommandComposer", () => {
     fireEvent.keyDown(editor, { key: "Enter" });
     fireEvent.keyDown(editor, { key: "Enter" });
     expect(prepare).toHaveBeenCalledTimes(1);
+    expect(api.invokeCommand({ pluginId: "research", revision: 7, commandId: "screen" })).toBe(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
     act(() => api.insertText("补充"));
     await act(async () => resolve({ kind: "text", text: "旧结果" }));
     expect(send).not.toHaveBeenCalled();
@@ -362,6 +364,135 @@ describe("standalone CommandComposer", () => {
     click("Send");
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(send.mock.calls[0]![0].text).toBe("提问补充");
+  });
+});
+
+describe("external commands", () => {
+  const funds = { pluginId: "research", revision: 7, commandId: "screen" };
+  const risk = { ...funds, commandId: "check" };
+  const compactKey = { pluginId: "host", revision: 1, commandId: "compact" };
+
+  it("uses the last selection end from an outside button and reopens only the requested live group", async () => {
+    const { api, editor, send } = await setup();
+    const { editor: instance } = editor as HTMLElement & { editor: Editor };
+    render(<button onClick={() => api.invokeCommand(funds)}>Choose funds</button>);
+    act(() => {
+      api.insertText("Compare now");
+      instance.commands.setTextSelection({ from: 1, to: 8 });
+      button("Choose funds").focus();
+    });
+    click("Choose funds");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByRole("dialog").dataset.placement).toMatch(/above|below/);
+    expect(api.invokeCommand(risk)).toBe(false);
+    check(/基金 A/);
+    click("加入输入框");
+    const first = api.getDraft()[1]!;
+    expect(api.getDraft()).toMatchObject([{ text: "Compare" }, { label: "基金 A" }, { text: " now" }]);
+    expect(document.activeElement).toBe(editor);
+    click("Choose funds");
+    expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(0);
+    check(/基金 B/);
+    click("加入输入框");
+    const second = api.getDraft()[2]!;
+    if (first.kind !== "ref") { throw new Error("Expected a reference."); }
+    act(() => { expect(api.editReference(first.refId)).toBe(true); });
+    expect(screen.getByRole("checkbox", { name: /基金 A/, checked: true })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: /基金 B/, checked: false })).toBeTruthy();
+    check(/基金 C/);
+    click("更新选择");
+    expect(api.getDraft()).toMatchObject([
+      { text: "Compare" }, { refId: first.refId, value: { ids: ["F01", "F03"] } }, second, { text: " now" },
+    ]);
+    expect(send).not.toHaveBeenCalled();
+    click("Send");
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0]![0].parts[1]).toMatchObject({ kind: "intent", args: { fundIds: ["F01", "F03"] } });
+    expect(api.editReference(first.refId)).toBe(false);
+  });
+
+  it("inserts a fixed reference without consuming a pending trigger and refuses to edit it", async () => {
+    const { editor, api, unregister } = await setup();
+    const { editor: instance } = editor as HTMLElement & { editor: Editor };
+    act(() => { instance.commands.insertContent("Review @fund"); });
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    act(() => { expect(api.invokeCommand(risk)).toBe(true); });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    const saved = api.getDraft();
+    expect(saved).toMatchObject([{ text: "Review @fund" }, { ...risk, label: "风险检查" }]);
+    const item = saved[1]!;
+    expect(item.kind === "ref" && api.editReference(item.refId)).toBe(false);
+    expect(api.invokeCommand({ ...risk, revision: 8 })).toBe(false);
+    act(() => unregister());
+    expect(api.invokeCommand(funds)).toBe(false);
+    expect(api.getDraft()).toEqual(saved);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("restores an editable dialog in place and rejects late results after removal", async () => {
+    const calls: PickerProps[] = [];
+    const { api, unregister } = await setup({
+      validate: fundBinding.validate, prepareSubmit: fundBinding.prepareSubmit,
+      Picker: (props: PickerProps) => { calls.push(props); return <span>Confirm</span>; },
+    });
+    act(() => { expect(api.invokeCommand(funds)).toBe(true); });
+    expect(screen.getByRole("dialog").dataset.placement).toBe("dialog");
+    expect(api.getDraft()).toEqual([]);
+    act(() => calls.at(-1)!.confirm({ label: "A", value: { ids: ["F01"] } }));
+    const first = api.getDraft()[0]!;
+    if (first.kind !== "ref") { throw new Error("Expected a reference."); }
+    act(() => { expect(api.editReference(first.refId)).toBe(true); });
+    expect(calls.at(-1)!.initial).toEqual(first.value);
+    act(() => calls.at(-1)!.confirm({ label: "B", value: { ids: ["F02"] } }));
+    const saved = api.getDraft();
+    expect(saved).toMatchObject([{ refId: first.refId, label: "B" }]);
+    act(() => { expect(api.editReference(first.refId)).toBe(true); });
+    const stale = calls.at(-1)!;
+    act(() => unregister());
+    expect(stale.signal.aborted).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    act(() => stale.confirm({ label: "C", value: { ids: ["F03"] } }));
+    expect(api.editReference(first.refId)).toBe(false);
+    expect(api.getDraft()).toEqual(saved);
+  });
+
+  it("respects availability, composition, disabled state and editor lifetime", async () => {
+    let available = false;
+    const catalog = new CommandCatalog({ available: () => available });
+    catalog.register(research, { screen: fundBinding });
+    const ref = createRef<ComposerApi>();
+    const renderEditor = (disabled: boolean) => <CommandComposer ref={ref} catalog={catalog} disabled={disabled}/>;
+    const { rerender, unmount } = render(renderEditor(false));
+    const editor = await screen.findByRole("textbox");
+    const api = ref.current!;
+    expect(api.invokeCommand(funds)).toBe(false);
+    available = true;
+    rerender(renderEditor(true));
+    expect(api.invokeCommand(funds)).toBe(false);
+    rerender(renderEditor(false));
+    fireEvent.compositionStart(editor);
+    expect(api.invokeCommand(funds)).toBe(false);
+    fireEvent.compositionEnd(editor);
+    await waitFor(() => expect((editor as HTMLElement & { editor: Editor }).editor.view.composing).toBe(false));
+    act(() => { expect(api.invokeCommand(funds)).toBe(true); });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    unmount();
+    expect(api.invokeCommand(funds)).toBe(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("runs an action once, keeps the draft and does not send a message", async () => {
+    const { api, send, compact, editor } = await setup();
+    act(() => api.insertText("Keep this"));
+    act(() => {
+      expect(api.invokeCommand(compactKey)).toBe(true);
+      expect(api.invokeCommand(compactKey)).toBe(false);
+    });
+    await screen.findByText("已切换");
+    expect(compact).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(editor);
+    expect(api.getDraft()).toEqual([{ kind: "text", text: "Keep this" }]);
+    expect(send).not.toHaveBeenCalled();
   });
 });
 

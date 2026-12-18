@@ -157,6 +157,10 @@ export interface CommandSubmission {
 /** The host may grant individual methods to trusted integrations. No editor or DOM access. */
 export interface ComposerApi {
   focus(): void;
+  /** Start a registered command at the selection end. True means accepted, not completed. */
+  invokeCommand(key: CommandKey): boolean;
+  /** Reopen the editable picker for this draft reference, including its live group. */
+  editReference(refId: string): boolean;
   insertText(text: string): void;
   insertReference(key: CommandKey, choice?: Choice): string;
   insertReferences(key: CommandKey, choices: readonly Choice[]): readonly string[];

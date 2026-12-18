@@ -239,6 +239,8 @@ export class ComposerSession {
 
   readonly api: ComposerApi = {
     focus: () => this.editor?.view.focus(),
+    invokeCommand: (key) => this.dispatch(this.catalog.find(key)),
+    editReference: (refId) => this.edit(refId),
     insertText: (text) => {
       if (!text) { return; }
       const { editor, range } = this.insertionPoint(true);
@@ -260,35 +262,44 @@ export class ComposerSession {
 
   edit(refId: string) {
     const item = this.editor && findReference(this.editor, refId);
-    const entry = item && this.catalog.find(item.ref);
-    if (entry && item) { this.choose(entry, item.ref); }
-    else { this.set({ error: { message: "This reference is no longer valid. Remove it and select it again.", refId } }); }
+    if (!item) { return false; }
+    const entry = this.catalog.find(item.ref);
+    if (entry?.command.select !== "picker" || !entry.command.editable) { return false; }
+    return this.dispatch(entry, item.range, item.ref);
   }
 
-  choose(entry: RegisteredCommand, previous?: CommandReference) {
-    const { editor, disabled, activePicker, action } = this;
-    if (!editor || disabled || activePicker || action) { return; }
-    const range = previous ? findReference(editor, previous.refId)?.range : this.state.query;
-    if (!range) { return; }
-    this.set({ error: undefined, notice: "", query: undefined });
+  choose(entry: RegisteredCommand) {
+    if (this.state.query) { this.dispatch(entry, this.state.query); }
+  }
+
+  private dispatch(entry?: RegisteredCommand, range?: CommandRange, previous?: CommandReference) {
+    const { editor, disabled, activePicker, action, composing } = this;
+    if (!entry || !editor || editor.isDestroyed || disabled || activePicker || action || this.state.busy) { return false; }
+    if (composing || editor.view.composing) { return false; }
+    // Only a menu selection consumes a trigger. External commands preserve the draft and selection text.
+    const { to } = editor.state.selection;
     try {
-      this.select(editor, entry, range, previous);
+      if (previous) { createReference(entry, previous.refId, previous); }
+      this.set({ error: undefined, notice: "", query: undefined });
+      return this.select(editor, entry, range ?? { from: to, to }, previous);
     } catch (reason) {
-      this.set({ error: { message: message(reason) } });
+      this.set({ error: { message: message(reason), refId: previous?.refId } });
+      return false;
     }
   }
 
   private select(editor: Editor, entry: RegisteredCommand, range: CommandRange, previous?: CommandReference) {
     if (this.catalog.require(entry) !== entry) { throw new Error("The command list has changed. Select again."); }
     if (entry.command.select === "reference") {
-      if (this.insert(entry, range).length) { return; }
+      if (this.insert(entry, range).length) { return true; }
       if (range.from !== range.to) { this.change(() => replaceRange(editor, range)); }
       else { editor.view.focus(); }
-      return;
+      return false;
     }
     if (!previous && range.to !== range.from) { this.change(() => replaceRange(editor, range)); }
     if (entry.command.select === "picker") { this.startPicker(editor, entry, range.from, previous); }
     else { void this.runAction(editor, entry); }
+    return true;
   }
 
   private async runAction(editor: Editor, entry: RegisteredCommand) {

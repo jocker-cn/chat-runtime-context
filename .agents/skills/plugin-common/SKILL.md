@@ -30,7 +30,7 @@ description: 给 React 项目接入 plugin-common 或 plugin-command 核心输�
 - `menuPlacement` 控制命令菜单。`binding.pickerPresentation` 设置选中后的弹窗模式、宽度和选边策略。`showToolSearch` 只影响 `+` 打开的独立搜索框。
 - 点击引用重选用 `select: "picker"` 和 `editable: true`。默认确认模式从 `initial` 读取旧值，多选传 `Choice[]`。实时模式从 `choices` 读取同组选择，保存按钮只调用 `close()`。`ReferenceContent` 只负责行内展示。
 - `onSend(submission, draft)` 收到已准备的内容。不要再次执行 `prepareSubmission`。正文取 `submission.text`，通过 `toCommandRequest(catalog, submission)` 保留必要的结构化参数。`draft` 是可恢复的编辑快照，单独传递。返回真实交接 Promise，失败时拒绝以保留草稿。
-- 外部操作通过 `ref` 获取 `ComposerApi`，不要改 Tiptap DOM。仅对当前任务所需的方法开放调用。
+- 外部按钮通过 `ref` 获取 `ComposerApi`。新触发命令用 `invokeCommand(key)`，重开当前草稿里的可编辑引用用 `editReference(refId)`。已有选项时可用 `insertReferences`。只传所需的回调，避免模拟键入 `@` 或直接操作 Tiptap DOM。
 
 ## 验证
 

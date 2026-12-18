@@ -138,7 +138,7 @@ export function CompanyComposer({ accept }: { accept: Accept }) {
 | --- | --- |
 | `catalog` | 唯一必填项。传稳定的 `CommandCatalog`，业务命令通过它进入输入框 |
 | `onSend` | 接收 `(submission, draft)`，可同步或异步。上例用异步函数明确表示交接完成 |
-| `ref` | 获取 [ComposerApi](contract.ts)，供重新编辑或工作台回填使用 |
+| `ref` | 获取 [ComposerApi](contract.ts)，供外部按钮触发命令、重选引用或回填结果 |
 | `disabled` | 例如加载当前会话期间设为 `true`，同时关闭菜单、取消待处理的选择和准备任务 |
 | `children` | 放在编辑区上方，适合渲染引用上一条消息的内容和取消按钮 |
 | `toolbarExtra` | 放在工具栏的发送按钮左侧，适合模型选择和宿主工具开关 |
@@ -446,6 +446,25 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 - `focus()`、`getDraft()`、`restoreDraft(draft)` 管理焦点和草稿。`insertText(text)` 在当前选区末尾插入文本。
 - `insertReference(key, choice?)` 按当前选区插入或替换，返回一个引用 ID。固定引用可省略 `choice`。`updateReference(refId, choice)` 适用于可编辑选择器，`removeReference(refId)` 删除对应实例。
 - `insertReferences(key, choices)` 保留选中文字，在选区末尾批量写入。任一项校验失败就不写入，成功后可一次撤销。参见[工作台回填](../../chat/demo/extension-poc/workbench/chatWorkbench.tsx)中股票选择与图表点位的处理。宿主要处理命令已撤销、弹窗未结束或编辑器未就绪等错误。
+
+### 从外部按钮打开插件
+
+在第 2 节的 `CompanyComposer` 中从 React 导入 `useRef`，从命令核心导入 `type ComposerApi`。保留原有的 `catalog` 和 `onSend`，把下面的按钮放在输入框外。按钮也可以放在其他组件中，由宿主把回调传过去。
+
+```tsx
+const composer = useRef<ComposerApi>(null);
+const { id: pluginId, revision } = customerPlugin.manifest;
+const key = { pluginId, revision, commandId: "pick" };
+
+return <>
+  <button type="button" onClick={() => composer.current?.invokeCommand(key)}>选择客户</button>
+  <CommandComposer ref={composer} catalog={catalog} onSend={onSend}/>
+</>;
+```
+
+- `invokeCommand(key)` 新触发一次已注册的命令。`reference` 插入固定引用，`picker` 按插件配置打开弹窗，`action` 立即执行。无需模拟键入 `@` 或先聚焦。保留原文和选中文字，引用落在当前选区末尾。返回纯文本的选择器仍按原规则追加到文末。调用不会发送消息。
+- `composer.current?.editReference(refId)` 重开当前草稿中 `editable: true` 的选择器。`refId` 来自 `getDraft()` 中目标 `kind: "ref"` 的那一项，或插入引用时返回的 ID。普通选择器用 `initial` 读取原值，确认后原位替换。实时选择器用 `choices` 恢复同组勾选。重复调用 `invokeCommand` 会新建一组。
+- 两个方法同步返回 `boolean`。`true` 表示已插入引用、打开选择器或启动动作，异步动作结果由输入框展示。命令不可用或版本不符、目标引用不可编辑、输入框未就绪或禁用、正在组词或发送、已有弹窗或动作运行中时返回 `false`。取消互斥引用替换也返回 `false`。接入方只传当前输入框的回调，切换会话后不要复用旧实例。
 
 历史里可能保存业务值。只需显示时尽量少存。需要恢复敏感数据时可改用受权限保护的业务 ID。资源停用后历史仍能显示原标签，回放不会自动执行旧命令。
 

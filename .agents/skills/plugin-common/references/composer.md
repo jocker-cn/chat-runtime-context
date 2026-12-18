@@ -141,7 +141,11 @@ export const prepareSubmit: NonNullable<CommandBinding["prepareSubmit"]> = ({ va
 | 目的 | 用法 |
 | --- | --- |
 | 插入和更新 | `const ref = useRef<ComposerApi>(null)`，将 `ref` 传给 `CommandComposer`。`insertText(text)` 在选区末尾插入。`insertReference(key, choice)` 可替换选区 |
+| 外部按钮触发 | `<button type="button" onClick={() => ref.current?.invokeCommand({ pluginId: "customers", commandId: "pick", revision: 1 })}>选择客户</button>`。按 `select` 打开选择器、插入引用或直接执行动作。引用在选区末尾插入，原文保留 |
+| 重开已有选择 | `ref.current?.editReference(refId)`。用当前草稿中目标引用的 `refId`。需要 `editable: true`。确认模式回传 `initial`，实时模式恢复同组 `choices`。再次 `invokeCommand` 会开启一组新选择 |
 | 一次插入多项 | `ref.current?.insertReferences({ pluginId: "customers", commandId: "pick", revision: 1 }, choices)`，整批校验后写入选区末尾，保留原选中文字 |
 | 精确修改或删除 | `updateReference(refId, choice)` 用于可重选项，`removeReference(refId)` 删除对应实例。同一命令重复插入时每项有独立的 `refId` |
 | 获取和恢复 | `getDraft()` 读取完整快照，`restoreDraft(draft)` 覆盖当前草稿。仅有标签或纯文本无法还原引用身份 |
 | 只读展示 | `<CommandMessageContent catalog={catalog} draft={draft} text={text}/>`。同版本绑定可复用样式，缺少绑定时显示原标签 |
+
+`invokeCommand` 和 `editReference` 同步返回是否受理。`true` 代表动作已启动、弹窗已打开或引用已插入。命令失效、引用不可编辑、输入框未就绪、禁用或正忙时会返回 `false`。两者都不会发送消息。

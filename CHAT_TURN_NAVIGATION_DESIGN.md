@@ -1816,7 +1816,7 @@ const unregister = catalog.register(research, {
 
 #### 注册、选择和提交
 
-- [命令核心](src/features/plugin-command/index.ts)独立于管理页、Workbench 和聊天业务。宿主创建 `CommandCatalog`，只在初始化时提供内部命令。[资源管理模块](src/features/plugin-management/index.ts)通过 `PluginWorkspace` 获取外部配置并注册到目录。`CommandComposer` 通过 `ComposerApi` 暴露草稿、焦点和引用操作，插件拿不到 Tiptap 实例。聊天页只负责运行时、排队与发送。
+- [命令核心](src/features/plugin-command/index.ts)独立于管理页、Workbench 和聊天业务。宿主创建 `CommandCatalog`，只在初始化时提供内部命令。[资源管理模块](src/features/plugin-management/index.ts)通过 `PluginWorkspace` 获取外部配置并注册到目录。`CommandComposer` 通过 `ComposerApi` 暴露草稿、焦点、命令调度和引用操作，插件拿不到 Tiptap 实例。聊天页只负责运行时、排队与发送。
 - `GET /api/workspace/catalog` 返回启用状态、插件清单、Skill 摘要和 MCP 服务。进入设置后可搜索、刷新、新增、编辑、停用或删除。内置资源只能停用。`POST /plugins`、`POST /skills`、`POST /mcp` 均相对于 `/api/workspace`。传入上次读取的 revision，新建传 0。后端校验并原子写入新版本，冲突返回 409。成功后同步当前聊天菜单，未发布草稿不注册。
 - 含后端待解析引用或意图的消息携带 `submissionId` 和有序 `parts`。直接引用 Skill 或 MCP 服务时使用 `skill:<id>`、`mcp:<id>`，组合插件保留自身标识和固定资源版本。后端再次验证可用性与动作类型，手动输入同名文本不会触发命令。`/` 紧凑模式在本地执行。
 
@@ -1886,15 +1886,20 @@ const unregister = catalog.register(research, {
 | 随下一种资源做 | [资源配置](src/features/plugin-management/settings/ResourceEditor.tsx)和[资源实现](src/features/plugin-management/plugins/providers.ts)分别判断分类、默认命令、允许的行为与绑定 | 每种资源在同一处声明分类、可选交互、发送方式和校验。配置表单与安装校验共享声明，后端保留独立鉴权与参数校验。新增资源不需要修改 Tiptap。 |
 | 补齐发送规则 | [发送准备](src/features/plugin-command/submission.ts)根据是否有 `formatText` 判断引用能否单独发送，格式化和发送资格因此耦合 | 独立声明「可单独发送」。股票可以直接发，Skill 仍需问题。改变复制格式不会改变发送资格。失效引用保留原标签，提示用户重新选择，禁止自动改用新版。 |
 
-### 23.8 输入框接收选择的约定
+### 23.8 外部触发命令、重选和回填
 
-外部调用方只提交已确认的选择。[ComposerApi](src/features/plugin-command/contract.ts) 已提供以下方法，输入框负责生成 `refId` 和执行一次原子写入。调用方不能替换整份草稿或触发发送。
+宿主通过 [ComposerApi](src/features/plugin-command/contract.ts) 传递当前输入框的操作。给工具栏、消息卡片或工作台提供所需的回调即可。以下操作均不会自动发送消息。
 
 ```ts
+invokeCommand(key: CommandKey): boolean
+editReference(refId: string): boolean
 insertReferences(key: CommandKey, choices: readonly Choice[]): readonly string[]
 ```
 
-写入前校验当前注册版本和全部选项。输入框有选区时保留选中文字，在选区末尾插入。已有草稿不清空。输入框将新引用的 ID 返回给调用方。单项调用仍可使用 `insertReference`。
+- 需要执行命令时调用 `invokeCommand`。`key` 指定 `pluginId`、`revision` 和 `commandId`。[调度逻辑](src/features/plugin-command/composer/ComposerSession.ts)复用命令菜单的注册校验、引用插入、弹窗和立即执行流程。外部调用保留触发文本和选区内容，在选区末尾插入引用。纯文本选择器仍追加到文末。
+- 修改当前草稿中的可编辑引用时调用 `editReference`。按 `refId` 定位原引用，校验当前版本、可用性和引用值。确认模式原位替换，实时模式恢复同组选项。新调用 `invokeCommand` 会建立独立的实时选择组。
+- 两个调度方法同步返回是否受理。输入框未就绪、禁用、正在组词或发送、已有选择器或动作进行中、命令失效或用户拒绝替换互斥引用时返回 `false`。弹窗选择和异步动作各自沿用原有生命周期。参见[外部调用示例](src/features/plugin-command/README.md#history)。
+- 已经拿到选项时可调用 `insertReferences`，写入前校验当前注册版本和全部选项。在选区末尾一次写入，保留选中文字，返回新引用 ID 列表。单项写入可使用 `insertReference`。
 
 ### 23.9 选择器位置与行内引用（2026-12-17 已实现）
 
