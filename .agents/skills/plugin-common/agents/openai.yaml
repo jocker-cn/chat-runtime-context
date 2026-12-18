@@ -1,0 +1,4 @@
+interface:
+  display_name: "Plugin Common 接入"
+  short_description: "在 React 聊天页接入命令输入框、业务插件、资源管理和消息回显"
+  default_prompt: "使用 $plugin-common，在现有聊天页接入一个可重选的业务插件，验证选择、发送和消息回显。"
