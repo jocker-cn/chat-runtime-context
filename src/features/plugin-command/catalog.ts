@@ -56,6 +56,7 @@ function validateCommands(plugin: PluginManifest, bindings: PluginBindings) {
     ids.add(item.id);
     if (item.resource && !Object.hasOwn(plugin.resources, item.resource)) { fail("The referenced resource does not exist."); }
     const binding = Object.hasOwn(bindings, item.id) ? bindings[item.id] : undefined;
+    validateStatus(binding?.status, fail);
     validatePicker(item, binding, fail);
     validateHandlers(item, binding, fail);
   }
@@ -64,14 +65,26 @@ function validateCommands(plugin: PluginManifest, bindings: PluginBindings) {
 
 type Fail = (reason: string) => never;
 
+function validWidth(width: unknown) {
+  if (typeof width === "number") { return Number.isFinite(width) && width > 0; }
+  return typeof width === "string" && width.trim().length > 0;
+}
+
+function validateStatus(status: CommandBinding["status"], fail: Fail) {
+  if (status === undefined) { return; }
+  if (!status || typeof status !== "object" || Array.isArray(status)) { fail("Invalid status presentation."); }
+  const { layout, width, onDismiss } = status;
+  if (layout !== undefined && layout !== "row" && layout !== "inline") { fail("Invalid status layout."); }
+  if (width !== undefined && !validWidth(width)) { fail("Invalid status width."); }
+  if (onDismiss !== undefined && typeof onDismiss !== "function") { fail("Invalid status dismiss handler."); }
+}
+
 function validatePresentation(presentation: CommandBinding["pickerPresentation"], fail: Fail) {
   if (!presentation) { return; }
   const { width, showHeader, showCloseButton } = presentation;
   if (showHeader !== undefined && typeof showHeader !== "boolean") { fail("Invalid picker showHeader flag."); }
   if (showCloseButton !== undefined && typeof showCloseButton !== "boolean") { fail("Invalid picker showCloseButton flag."); }
-  const validWidth = typeof width === "number" ? Number.isFinite(width) && width > 0
-    : typeof width === "string" && width.trim().length > 0;
-  if (width !== undefined && !validWidth) { fail("Invalid picker width."); }
+  if (width !== undefined && !validWidth(width)) { fail("Invalid picker width."); }
   if (presentation.mode === "dialog") { return; }
   if (presentation.mode !== "popover" || (typeof presentation.placement !== "function" &&
     !["above", "below", "auto"].includes(presentation.placement))) { fail("Invalid picker presentation."); }

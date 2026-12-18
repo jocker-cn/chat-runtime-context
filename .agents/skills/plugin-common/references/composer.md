@@ -138,8 +138,11 @@ export const prepareSubmit: NonNullable<CommandBinding["prepareSubmit"]> = ({ va
 
 ## 核心组件的其他入口
 
+自定义输入框的上下区域、工具栏两端或多插件状态时，参见[插槽与状态栏](slots.md)。
+
 | 目的 | 用法 |
 | --- | --- |
+| 更新插件状态 | `ref.current?.setStatus(key, { label: "Reading", value: 2 })`。绑定需要声明 `status`。传 `null` 仅清理展示 |
 | 插入和更新 | `const ref = useRef<ComposerApi>(null)`，将 `ref` 传给 `CommandComposer`。`insertText(text)` 在选区末尾插入。`insertReference(key, choice)` 可替换选区 |
 | 外部按钮触发 | `<button type="button" onClick={() => ref.current?.invokeCommand({ pluginId: "customers", commandId: "pick", revision: 1 })}>选择客户</button>`。按 `select` 打开选择器、插入引用或直接执行动作。引用在选区末尾插入，原文保留 |
 | 重开已有选择 | `ref.current?.editReference(refId)`。用当前草稿中目标引用的 `refId`。需要 `editable: true`。确认模式回传 `initial`，实时模式恢复同组 `choices`。再次 `invokeCommand` 会开启一组新选择 |

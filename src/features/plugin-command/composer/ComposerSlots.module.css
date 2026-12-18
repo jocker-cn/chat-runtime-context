@@ -1,0 +1,82 @@
+/* Copy this module with the slots and status bar. It does not style the editor or host controls. */
+.editorSlot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2, 8px);
+  min-width: 0;
+}
+.editorSlot[data-composer-slot="editorTop"] { margin-bottom: var(--ui-space-2, 8px); }
+.editorSlot[data-composer-slot="editorBottom"] { margin-top: var(--ui-space-2, 8px); }
+.editorSlot:empty, .toolbarStart:empty, .toolbarEnd:empty { display: none; }
+
+/* The leading group yields space first. A preview can scroll inside its own component. */
+.toolbar:has(> [data-composer-slot]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+.toolbar > button { flex: none; }
+.toolbarStart, .toolbarEnd {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2, 8px);
+  min-width: 0;
+}
+.toolbarStart { flex: 1 1 40px; }
+.toolbarStart > * { min-width: 0; max-width: 100%; }
+.toolbarEnd {
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Only the default status gets chip styling. Plugins own their custom content. */
+.statusBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2, 8px);
+  min-width: 0;
+}
+.statusItem {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.statusItem[data-status-layout="row"] { flex: 0 0 100%; }
+.defaultStatus {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-1, 4px);
+  padding: 3px 4px 3px 10px;
+  min-height: 30px;
+  border: 1px solid var(--ui-border, #dedee1);
+  background: var(--ui-sidebar, #f7f7f8);
+  color: var(--ui-text-secondary, #50505a);
+  border-radius: var(--ui-radius-lg, 12px);
+  font-size: var(--ui-text-md, 13px);
+  line-height: var(--ui-leading-base, 1.5);
+}
+.defaultStatus > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.defaultStatus > button[type="button"] {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.defaultStatus > button:hover { background: var(--ui-hover, #eeeeef); }
+.defaultStatus > button:focus-visible { outline: 2px solid var(--ui-focus, #3b6fc7); }

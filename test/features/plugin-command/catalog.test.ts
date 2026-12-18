@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { CommandCatalog } from "../../../src/features/plugin-command/catalog";
 import type {
-  CommandDraft, CommandReference, PluginManifest, Prepared,
+  CommandDraft, CommandReference, PluginManifest, Prepared, StatusPresentation,
 } from "../../../src/features/plugin-command/contract";
 import { prepareSubmission } from "../../../src/features/plugin-command/submission";
 import { stockCommands } from "../../../src/features/stocks/commands";
@@ -65,6 +65,14 @@ describe("Plugin registration", () => {
     expect(() => catalog.register(compact, { compact: {
       run() {}, ReferenceContent: () => null,
     } })).toThrow(/Actions do not insert/);
+    expect(catalog.search({ trigger: "@" })).toEqual([]);
+  });
+
+  it("validates status configuration before a command becomes available", () => {
+    const catalog = new CommandCatalog();
+    for (const status of [{ layout: "column" }, { width: 0 }, { width: " " }, { onDismiss: true }]) {
+      expect(() => catalog.register(compact, { compact: { run() {}, status: status as StatusPresentation } })).toThrow(/Invalid status/);
+    }
     expect(catalog.search({ trigger: "@" })).toEqual([]);
   });
 

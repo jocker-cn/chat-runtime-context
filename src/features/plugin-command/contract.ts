@@ -122,7 +122,32 @@ export interface ReferenceContentProps {
   invalid: boolean;
 }
 
+/** Display state owned by one composer. Never part of a draft or message. */
+export interface PluginStatus {
+  label: string;
+  value?: Json;
+}
+
+export interface StatusContentProps {
+  label: string;
+  value?: Readonly<Json>;
+  dismiss(): void;
+}
+
+export interface StatusPresentation {
+  /** Inline items wrap on narrow screens. A row takes the entire available width. */
+  layout?: "inline" | "row";
+  width?: CSSProperties["width"];
+  Content?: ComponentType<StatusContentProps>;
+  /** Called only when the user dismisses this status. */
+  onDismiss?(status: Readonly<PluginStatus>): void;
+}
+
+export type ActionResult = string | void | PluginStatus | null;
+
 interface BindingOptions {
+  /** Opt in to persistent status instead of a one-off action notice. */
+  status?: StatusPresentation;
   /** Host-owned presentation, never serialized into a manifest, draft or model request. */
   pickerPresentation?: PickerPresentation;
   referenceClassName?: string;
@@ -134,7 +159,7 @@ interface BindingOptions {
   /** Stable plain text for copy and send, independent of the visible label. */
   formatText?(value: Json): string;
   prepareSubmit?(input: PrepareInput): Prepared | Promise<Prepared>;
-  run?(input: { signal: AbortSignal }): string | void | Promise<string | void>;
+  run?(input: { signal: AbortSignal; status?: Readonly<PluginStatus> }): ActionResult | Promise<ActionResult>;
 }
 
 export type CommandBinding = BindingOptions & (
@@ -161,6 +186,8 @@ export interface ComposerApi {
   invokeCommand(key: CommandKey): boolean;
   /** Reopen the editable picker for this draft reference, including its live group. */
   editReference(refId: string): boolean;
+  /** Show or replace the registered status. Pass null to clear it without calling onDismiss. */
+  setStatus(key: CommandKey, status: PluginStatus | null): boolean;
   insertText(text: string): void;
   insertReference(key: CommandKey, choice?: Choice): string;
   insertReferences(key: CommandKey, choices: readonly Choice[]): readonly string[];

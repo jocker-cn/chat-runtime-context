@@ -503,6 +503,72 @@ describe("ExtensionPocPage", () => {
     expect(FakeSse.requests).toHaveLength(0);
   });
 
+  it("opens the local File tool from @ and + and keeps the previews out of both agents' requests", async () => {
+    vi.stubGlobal("fetch", FakeSse.fetch(stream => {
+      stream.message({ event: "completed" });
+      stream.end();
+    }));
+    await renderPage();
+    const editor = screen.getByRole("textbox", { name: "Message" }) as HTMLElement & { editor: Editor };
+    const input = screen.getByLabelText("Choose local files") as HTMLInputElement;
+    const open = vi.spyOn(input, "click");
+    const send = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+    expect(input.type).toBe("file");
+    expect(input.multiple).toBe(true);
+    expect((screen.getByRole("button", { name: "Voice input" }) as HTMLButtonElement).disabled).toBe(true);
+    act(() => { editor.editor.commands.insertContent("@file"); });
+    await act(async () => { fireEvent.click(screen.getByRole("option", { name: /^File / })); });
+    expect(open).toHaveBeenCalledOnce();
+    expect(editor.textContent).toBe("");
+    const attachment = new File(["private content"], "notes.txt", { type: "text/plain" });
+    fireEvent.change(input, { target: { files: [attachment] } });
+    expect(screen.getByText("notes.txt").closest('[data-composer-slot="editorTop"]')).toBeTruthy();
+    expect(send.disabled).toBe(true);
+    expect(FakeSse.requests).toHaveLength(0);
+    act(() => { editor.editor.commands.insertContent("Text only"); });
+    fireEvent.click(screen.getByRole("button", { name: /All tools/ }));
+    await act(async () => { fireEvent.click(screen.getByRole("option", { name: /^File / })); });
+    expect(open).toHaveBeenCalledTimes(2);
+    fireEvent.change(input, { target: { files: [new File(["pdf"], "report.pdf")] } });
+    fireEvent.click(screen.getByRole("button", { name: "Remove notes.txt" }));
+    expect(screen.queryByText("notes.txt")).toBeNull();
+    expect(screen.getByText("report.pdf")).toBeTruthy();
+    expect(screen.queryByText("Executed File")).toBeNull();
+    expect(editor.textContent).toBe("Text only");
+    fireEvent.click(send);
+    await waitFor(() => expect(FakeSse.requests).toHaveLength(2));
+    for (const request of FakeSse.requests) {
+      expect(request.input.message).toBe("Text only");
+      expect(JSON.stringify(request.input)).not.toMatch(/notes\.txt|private content|report\.pdf|chat\.files|blob:/);
+    }
+    expect(screen.queryByRole("group", { name: "File previews" })).toBeNull();
+  });
+
+  it("releases image previews on removal, decode failure and session change", async () => {
+    const create = vi.fn((file: File) => `blob:${file.name}`);
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL = create;
+      static revokeObjectURL = revoke;
+    });
+    await renderPage();
+    const input = screen.getByLabelText("Choose local files");
+    const files = ["one.png", "broken.png", "two.png"].map(name => new File(["img"], name, { type: "image/png" }));
+    fireEvent.change(input, { target: { files } });
+    expect(screen.getByRole("img", { name: "one.png" }).getAttribute("src")).toBe("blob:one.png");
+    expect(create).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole("button", { name: "Remove one.png" }));
+    expect(revoke).toHaveBeenCalledWith("blob:one.png");
+    fireEvent.error(screen.getByRole("img", { name: "broken.png" }));
+    expect(screen.getByText("broken.png")).toBeTruthy();
+    expect(revoke).toHaveBeenCalledWith("blob:broken.png");
+    expect(revoke).not.toHaveBeenCalledWith("blob:two.png");
+    fireEvent.click(screen.getByRole("button", { name: "图表示例" }));
+    expect(revoke).toHaveBeenCalledWith("blob:two.png");
+    expect(screen.queryByRole("group", { name: "File previews" })).toBeNull();
+    expect(FakeSse.requests).toHaveLength(0);
+  });
+
   it("invokes the same host action via / and @ without changing the draft", async () => {
     await renderPage();
     const region = screen.getByRole("region", { name: "聊天：发布风险讨论" });

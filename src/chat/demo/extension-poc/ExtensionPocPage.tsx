@@ -8,8 +8,9 @@ import {demoRenderer, type DemoChatExtensions} from "../demoRenderer";
 import {getDemoMessageText, type DemoMessage} from "../demoMessage";
 import {useChatSession, type ChatPageProps} from "./useChatSession";
 import {ModelControls} from "./ModelControls";
+import {FilePreview, useFilePreview, VoiceButton} from "./ComposerExtras";
 import {
-    CommandComposer, CommandMessageContent,
+    CommandComposer, CommandMessageContent, PluginStatusBar,
     toCommandRequest, type ComposerApi, type CommandComposerProps,
 } from "../../../features/plugin-command";
 import {getPluginWorkspace, usePluginCatalog} from "../../../features/plugin-management";
@@ -37,7 +38,8 @@ export function ExtensionPocPage(props: ChatPageProps) {
         secondaryEnabled, setSecondaryEnabled, send, example,
     } = useChatSession(props);
     const [compact, setCompact] = useState(false);
-    const internal = useMemo(() => [compactMode(setCompact), stockCommands], []);
+    const files = useFilePreview();
+    const internal = useMemo(() => [files.plugin, compactMode(setCompact), stockCommands], [files.plugin]);
     const catalog = usePluginCatalog(getPluginWorkspace(pocResources), internal);
     const composer = useRef<ComposerApi>(null);
     const [reference, setReference] = useState<Reference>();
@@ -89,6 +91,7 @@ export function ExtensionPocPage(props: ChatPageProps) {
             command: toCommandRequest(catalog, submission),
             commandDraft: draft.some((part) => part.kind === "ref") ? draft : undefined,
         });
+        files.clear();
         setReference((current) => current?.id === reference?.id ? undefined : current);
     });
 
@@ -149,8 +152,15 @@ export function ExtensionPocPage(props: ChatPageProps) {
 
                 <div className={styles.composerArea}>
                     {formError && <p className={styles.formError} role="alert">{formError}</p>}
-                    <CommandComposer catalog={catalog} ref={composer} toolbarExtra={<ModelControls/>} disabled={!ready}
-                                     onSend={onSend}>
+                    <input type="file" hidden multiple aria-label="Choose local files" {...files.inputProps}/>
+                    <CommandComposer catalog={catalog} ref={composer} disabled={!ready} onSend={onSend}
+                                     slots={{
+                                         editorTop: <>
+                                             <FilePreview items={files.items} onRemove={files.remove}/>
+                                             <PluginStatusBar/>
+                                         </>,
+                                         toolbarEnd: <><ModelControls/><VoiceButton/></>,
+                                     }}>
                         {reference && <div className={styles.selectedChip}>
                             <strong>Chat from here</strong>
                             <button type="button" className={styles.referenceLink} title={reference.text}

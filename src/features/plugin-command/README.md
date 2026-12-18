@@ -6,6 +6,7 @@
 | --- | --- |
 | 找到输入框、改布局 | [聊天页的调用位置](../../chat/demo/extension-poc/ExtensionPocPage.tsx) → [CommandComposer](composer/CommandComposer.tsx) 的 `useEditor` 和 `return` |
 | 在公司项目跑通第一条消息 | [复制范围](#copy) · [最小接入示例](#quickstart) |
+| 组合输入框、插件状态和工具栏 | [四个插槽与状态栏](#slots) · [独立样式](composer/ComposerSlots.module.css) |
 | 新增一个公司工具 | [资源与命令定义](#contract) · [注册路径](#register) · [选择器和发送方式](#dispatch) |
 | 复用发布、启停、详情页 | [接入管理页](#settings) · [工作区接口](#api) |
 | 查看输入框到后端的完整数据 | [风险检查与基金筛选实例](#example) · [发送和重试](#send) · [服务端解析](#backend) |
@@ -23,7 +24,7 @@ CommandComposer → CommandMenu → catalog.search（/ 仅内部，@ 外部 + �
   └─ ComposerSession.choose
        ├─ reference → 原位插入引用
        ├─ picker    → 打开选择器 → 确认后写入，或实时同步引用
-       └─ action    → 立即 run，结束
+       └─ action    → 立即 run，显示临时提示或更新此命令的状态
 
 点击发送 → Tiptap 文本和行内引用 → readDraft → prepareSubmission
   └─ onSend(submission, draft)
@@ -140,10 +141,64 @@ export function CompanyComposer({ accept }: { accept: Accept }) {
 | `onSend` | 接收 `(submission, draft)`，可同步或异步。上例用异步函数明确表示交接完成 |
 | `ref` | 获取 [ComposerApi](contract.ts)，供外部按钮触发命令、重选引用或回填结果 |
 | `disabled` | 例如加载当前会话期间设为 `true`，同时关闭菜单、取消待处理的选择和准备任务 |
-| `children` | 放在编辑区上方，适合渲染引用上一条消息的内容和取消按钮 |
-| `toolbarExtra` | 放在工具栏的发送按钮左侧，适合模型选择和宿主工具开关 |
+| `slots` | [自定义编辑区上下方和工具栏两端](#slots)，每个位置均接收 `ReactNode` |
+| `children` | 放在 `editorTop` 之后、编辑区上方，适合渲染引用上一条消息的内容和取消按钮 |
+| `toolbarExtra` | 兼容已有控件，位于 `toolbarEnd` 内容之前 |
 | `showToolSearch` | 默认 `false`。使用 `+` 时保留输入框焦点，传 `true` 可恢复独立搜索框。键入 `@` 或 `/` 始终在正文中搜索 |
 | `menuPlacement` | 默认 `above`，管理页试用可传 `below`。[布局样式](composer/Composer.module.css)使用容器查询，注意父容器的裁剪和可用高度 |
+
+<a id="slots"></a>
+
+### 插槽与插件状态栏
+
+**已定制过输入框的项目可以保留原有的 `Composer.module.css`。** 本次新增布局和默认标签样式都在 [ComposerSlots.module.css](composer/ComposerSlots.module.css)。把它和 [PluginStatusBar.tsx](composer/PluginStatusBar.tsx) 放在 `composer/` 目录，更新 `contract.ts`、`catalog.ts`、`composer/index.ts`、`composer/ComposerSession.ts` 和 `composer/CommandComposer.tsx`。
+
+不传 `slots` 时，`PluginStatusBar` 默认在编辑区上方。自定义 `slots` 时，在希望展示状态的区域显式放一个 `<PluginStatusBar/>`。没有激活状态时不占空间。各插槽按下面的顺序渲染，多个组件可用 Fragment 组合。
+
+```text
+editorTop
+children · 临时提示 · 错误
+Tiptap 编辑区
+editorBottom
++  toolbarStart                   toolbarExtra  toolbarEnd  Send
+```
+
+```tsx
+<CommandComposer ref={composer} catalog={catalog} onSend={onSend} slots={{
+  editorTop: <PluginStatusBar/>,
+  toolbarStart: <FilePreview/>,
+  toolbarEnd: <><ModelSelector/><VoiceButton/></>,
+}}/>
+```
+
+`FilePreview`、`ModelSelector` 和 `VoiceButton` 由接入方提供。预览放在 `+` 右侧时，可以给根元素设置 `display: flex; width: 240px; max-width: 100%; overflow-x: auto`，每张卡片设置 `flex: none`。要把图片放在状态上方，改成 `editorTop: <><FilePreview/><PluginStatusBar/></>` 并移除 `toolbarStart` 中的预览。文件处理和发送协议由业务决定。
+
+#### 让插件声明状态
+
+在本地 `bindings` 中声明 `status`。下面两个绑定分别对应清单中 `select: "action"` 的两条命令。
+
+```tsx
+const bindings = {
+  search: {
+    status: { layout: "inline", width: 140 },
+    run: ({ status }) => status ? null : "Search on",
+  },
+  selection: {
+    status: {
+      layout: "row",
+      Content: ({ label, value, dismiss }) => (
+        <button type="button" onClick={dismiss}>{label} · {String(value)} ×</button>
+      ),
+    },
+    run: () => ({ label: "Selected", value: 3 }),
+  },
+} satisfies PluginBindings;
+```
+
+- `layout` 默认 `inline`，多项并排，空间不足换行。`width` 可指定像素或 CSS 宽度。`row` 占满整行。默认显示标签和关闭按钮。自定义 `Content` 负责完整展示，可调用 `dismiss()`。点击关闭后通知 `status.onDismiss(data)`，程序清理不会触发该回调。
+- 已配置状态的 `action` 可读取当前状态副本。返回字符串显示标签，返回 `{ label, value }` 可携带 JSON 数据，无返回值使用命令名，返回 `null` 移除。未配置 `status` 的动作仍使用临时提示。
+- 任意已声明 `status` 的命令都能由宿主调用 `composer.current?.setStatus(key, { label: "Selected", value: 3 })` 激活或更新，传 `null` 清除。`key` 使用 `pluginId`、`revision` 和 `commandId`。`picker` 和 `reference` 仅通过此接口更新状态，原有插入行为保持不变。
+- 状态按输入框隔离。同一命令原位更新，注销、权限撤销、版本替换、卸载时清理。输入和发送保留状态。状态不计入消息内容，不会写入草稿或请求。
 
 <a id="contract"></a>
 
@@ -290,7 +345,7 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 
 | `select` | `submit` | 必需实现与实际结果 | 对照示例 |
 | --- | --- | --- | --- |
-| `action` | 无 | `run({ signal })` 立即执行，可返回提示。点击 `×` 仅关闭提示，不撤销动作，不留引用 | [紧凑模式](../../chat/demo/extension-poc/plugins/compact.ts) |
+| `action` | 无 | `run` 立即执行，默认返回临时提示。配置 `status` 可[展示持续状态](#slots)，不留引用 | [紧凑模式](../../chat/demo/extension-poc/plugins/compact.ts) |
 | `reference` | `reference` | 直接创建 `label = 命令名, value = null` 的引用。提交命令身份 | 风险检查、投研分析师 |
 | `reference` | `text` | 插入固定引用，发送时只保留名称 | 管理页的仅发送文字 |
 | `reference` | `prepare` | `prepareSubmit` 收到 `value: null`，可按授权读取草稿 | 前端契约支持，当前 Java 发布规则未开放 |
@@ -388,7 +443,7 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 | [extensionPocRuntime](../../chat/demo/extension-poc/extensionPocRuntime.ts) | `submissionInput` 通过 `parameters.forwardedProps` 携带命令。`runOptions` 为 UI 消息保留引用快照。`serializeChatStreamRun` 组装实际 HTTP 请求 |
 | [chatHistory](../../chat/demo/extension-poc/chatHistory.ts) | 按会话串行保存可见历史和写入版本。聊天历史与模型请求走不同接口 |
 
-本项目 `onSend` 成功代表宿主已接手，不保证流式回复完成。公司已有自己的队列时，只要能实现上面的交接语义即可，无需复制这套 Runtime。模型控件 [ModelControls](../../chat/demo/extension-poc/ModelControls.tsx) 是 `toolbarExtra` 的 UI 示例，其中工具开关不会改变注册表、MCP 授权或发送参数。
+本项目 `onSend` 成功代表宿主已接手，不保证流式回复完成。公司已有自己的队列时，只要能实现上面的交接语义即可，无需复制这套 Runtime。模型控件 [ModelControls](../../chat/demo/extension-poc/ModelControls.tsx) 是 `slots.toolbarEnd` 的 UI 示例，其中工具开关不会改变注册表、MCP 授权或发送参数。
 
 <a id="api"></a>
 

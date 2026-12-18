@@ -1723,7 +1723,7 @@ const unregister = catalog.register(research, {
 })
 ```
 
-这是运行时绑定示例。`checkReadableFunds` 表示可选的只读校验，若后端能在同一次提交中验证，可直接生成参数，省去预检请求。`check` 和 `ask` 只传引用，所以无需绑定空回调。`action` 只需提供 `run({ signal })`。`catalog.register` 校验清单与绑定是否一一匹配。例如 `picker` 缺少 Picker 或校验器、`prepare` 缺少处理函数、`action` 又声明 `submit`，都应在注册时报告。
+这是运行时绑定示例。`checkReadableFunds` 表示可选的只读校验，若后端能在同一次提交中验证，可直接生成参数，省去预检请求。`check` 和 `ask` 只传引用，所以无需绑定空回调。`action` 提供 `run({ signal, status })`，可选的 `binding.status` 控制持续展示。`catalog.register` 校验清单与绑定是否一一匹配。例如 `picker` 缺少 Picker 或校验器、`prepare` 缺少处理函数、`action` 又声明 `submit`，都应在注册时报告。
 
 #### 发送阶段
 
@@ -1845,9 +1845,25 @@ const unregister = catalog.register(research, {
 - [Stock list](src/features/stocks/commands/StockList.tsx) 使用六位代码作为 `key` 和 `value`，`validate(value, label)` 核对名称和代码。每只股票保留独立的 `refId`，点击任一标签恢复同组选择，确认只关闭弹窗。`formatText` 保证纯文本复制和消息正文中的代码一致。与 Skill 等混用时，代码仍在有序 `parts` 的文本段中。历史中的 `commandDraft` 用于显示与重新编辑，模型只读取消息文本。
 - 已用浏览器验证单项编辑、批量撤销、搜索、多选、复制和刷新后重新编辑。Stock list 开启空格后缀，连选两只股票时，A/B 请求正文均为 `[stock:000001] [stock:600519]`，消息首尾空白按原规则去除。静态名单仅用于交互，不提供证券行情。
 
+#### 输入框插槽与插件状态
+
+[输入框核心](src/features/plugin-command/composer/CommandComposer.tsx)通过 `slots` 提供四个 `ReactNode` 区域。`editorTop` 在已有 `children` 之前，`editorBottom` 在正文和工具栏之间，`toolbarStart` 紧挨 `+`，`toolbarEnd` 放在已有 `toolbarExtra` 和发送按钮之间。宿主控制各区域的内容和顺序。图片预览可放在状态栏前，或由宿主提供一个可横向滚动的定宽预览条放在 `toolbarStart`。插件组件和上传逻辑由接入方实现。发送和草稿协议保持不变。
+
+- 未传 `slots` 时在编辑区上方默认提供 [PluginStatusBar](src/features/plugin-command/composer/PluginStatusBar.tsx)。自定义布局时由宿主显式放置状态栏。[独立样式](src/features/plugin-command/composer/ComposerSlots.module.css)负责布局和默认标签，已有主题和编辑器样式可以继续使用。
+- 插件在本地绑定的 `status` 中配置展示。`inline` 默认并排、超宽换行，可以自定 `width`。`row` 独占整行。两种布局都可提供 `Content` 替换默认标签。组件接收 `label`、`value` 和 `dismiss()`。用户主动关闭时触发 `onDismiss`。自定义展示失败时回退到可关闭的默认标签。
+- `action` 不声明 `status` 时维持临时提示。声明后，`run` 可以读取当前状态，执行成功后用返回的文本、`{ label, value }` 或默认命令名更新状态，返回 `null` 移除。外部也可通过 `ComposerApi.setStatus(key, data)` 控制已声明状态的命令，传 `null` 清理。
+- [ComposerSession](src/features/plugin-command/composer/ComposerSession.ts)按输入框和命令隔离状态，原位更新，不写入编辑器。输入、提交和恢复草稿不改变状态。注销、版本更换、权限撤销和会话卸载后清理，过期动作结果不能重建旧状态。参见[接入示例](src/features/plugin-command/README.md#slots)。
+- 普通 `picker` 若只展示选择结果，在绑定中声明 `status`，由选择按钮调用当前输入框的 `setStatus(key, { label, value })`，成功后通过 `cancel()` 关闭。调用 `confirm()` 则会把结果写入正文。状态仅用于展示，发送时不会附带所选数据。
+
+#### 输入框的本地文件预览与语音入口
+
+[聊天页](src/chat/demo/extension-poc/ExtensionPocPage.tsx)在当前会话注册内置 `File` 动作。通过 `@file`、`+` 或 `/` 选择 File 后直接打开本地多选框。取消保留已有预览。选择的文件只保存在组件内存中，[FilePreview](src/chat/demo/extension-poc/ComposerExtras.tsx) 在 `editorTop` 中排在 `PluginStatusBar` 前面。常见图片显示缩略图，其余文件和解码失败的图片显示文件名与大小。预览可横向滚动、单独移除，正文提交成功或会话卸载时清理，图片对象地址随预览释放。文件不上传，不写入正文、草稿、历史或发送参数，单独选择文件不会启用发送按钮。
+
+`toolbarEnd` 在模型控件和发送按钮之间显示禁用的麦克风图标，未接入录音或语音识别。预览与图标的[样式](src/chat/demo/extension-poc/ComposerExtras.module.css)由聊天页单独提供。
+
 #### 输入框的模型与工具预览
 
-[聊天页](src/chat/demo/extension-poc/ExtensionPocPage.tsx)通过 `CommandComposer.toolbarExtra` 把[模型控件](src/chat/demo/extension-poc/ModelControls.tsx)放在发送按钮左侧。当前固定为 DeepSeek，默认 Fast。点击模式名、拖动滑条或按方向键都可以切换模式。上方的联网搜索、数据分析、文件检索可单独开关。点击外部或按 Esc 收起，Esc 会把焦点还给入口按钮。
+[聊天页](src/chat/demo/extension-poc/ExtensionPocPage.tsx)通过 `slots.toolbarEnd` 放置[模型控件](src/chat/demo/extension-poc/ModelControls.tsx)。当前固定为 DeepSeek，默认 Fast。点击模式名、拖动滑条或按方向键都可以切换模式。上方的联网搜索、数据分析、文件检索可单独开关。点击外部或按 Esc 收起，Esc 会把焦点还给入口按钮。
 
 这一组状态仅由控件保存，切换会话或刷新后重置。调整开关不会修改 `@` 菜单、已选 MCP、提交参数或后端可调用的工具。插件试用输入框可以省略这个位置。
 

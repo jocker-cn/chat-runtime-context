@@ -12,8 +12,21 @@ import { ReferenceContext } from "./ReferenceView";
 import { ComposerSession } from "./ComposerSession";
 import { CommandMenu, type MenuApi } from "./CommandMenu";
 import { PickerDialog } from "./PickerDialog";
+import { PluginStatusBar, StatusContext } from "./PluginStatusBar";
 import styles from "./Composer.module.css";
+import layout from "./ComposerSlots.module.css";
 import "../../../theme/tokens.css";
+
+export interface ComposerSlots {
+  editorTop?: ReactNode;
+  editorBottom?: ReactNode;
+  /** Immediately after the + button. */
+  toolbarStart?: ReactNode;
+  /** Immediately before Send, after any legacy toolbarExtra controls. */
+  toolbarEnd?: ReactNode;
+}
+
+const defaultSlots: ComposerSlots = { editorTop: <PluginStatusBar/> };
 
 export interface CommandComposerProps {
   catalog: CommandCatalog;
@@ -23,6 +36,8 @@ export interface CommandComposerProps {
   menuPlacement?: "above" | "below";
   /** Opt in to a separate search field when opening the menu with +. */
   showToolSearch?: boolean;
+  /** Defaults to a status bar above the editor. In custom layouts, place <PluginStatusBar/> explicitly. */
+  slots?: ComposerSlots;
   /** Host-owned content, e.g. a reply to a previous message. */
   children?: ReactNode;
   /** Host controls next to Send, independent of the command registry and submission. */
@@ -32,13 +47,15 @@ export interface CommandComposerProps {
 
 /** Chat input and plugin trial. Each mounted editor owns one command session. */
 export function CommandComposer({
-  catalog, disabled = false, menuPlacement = "above", showToolSearch = false, onSend, children, toolbarExtra, ref,
+  catalog, disabled = false, menuPlacement = "above", showToolSearch = false, onSend, slots = defaultSlots,
+  children, toolbarExtra, ref,
 }: CommandComposerProps) {
   const root = useRef<HTMLDivElement>(null);
   const listId = useId();
   const menu = useRef<MenuApi>(null);
   const session = useMemo(() => new ComposerSession(catalog), [catalog]);
-  const { query, picker, pickerError, notice, error, busy, empty } = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const { query, picker, pickerError, notice, error, busy, empty, statuses } = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const statusContext = useMemo(() => ({ items: statuses, dismiss: session.dismissStatus }), [session, statuses]);
   const revision = useSyncExternalStore(catalog.subscribe, catalog.getSnapshot, catalog.getSnapshot);
 
   const editor = useEditor({
@@ -57,7 +74,7 @@ export function CommandComposer({
   useLayoutEffect(() => () => session.dispose(), [session]);
   useLayoutEffect(() => session.attach(editor, disabled), [session, editor, disabled]);
   useLayoutEffect(() => session.restoreFocus(), [session, editor, disabled, picker]);
-  useLayoutEffect(() => session.refreshPicker(), [session, revision, picker]);
+  useLayoutEffect(() => session.refreshCommands(), [session, revision, picker]);
   useImperativeHandle(ref, () => session.api, [session]);
 
   const matches = query && catalog.search(query);
@@ -112,7 +129,11 @@ export function CommandComposer({
     edit: disabled ? undefined : (id: string) => session.edit(id),
   }), [catalog, disabled, session, error?.refId]);
 
-  return (
+  const closeMenu = () => session.closeMenu();
+  const slotEvents = { onPointerDownCapture: closeMenu, onFocusCapture: closeMenu };
+  const customToolbar = slots.toolbarStart != null || slots.toolbarEnd != null;
+
+  const composer = (
     <div ref={root} className={styles.composer} data-menu={menuPlacement}>
       {query && matches && menuOpen && editor && (
         <CommandMenu key={`${query.trigger}${query.query}`} ref={menu} input={editor.view.dom} id={listId}
@@ -124,6 +145,9 @@ export function CommandComposer({
         <PickerDialog anchor={root.current} session={picker} error={pickerError}
           syncChoices={(choices, options) => session.syncChoices(picker, choices, options)}
           confirm={(choice) => session.confirm(picker, choice)} cancel={(focus) => session.cancelPicker(picker, focus)}/>
+      )}
+      {slots.editorTop != null && (
+        <div data-composer-slot="editorTop" className={layout.editorSlot} {...slotEvents}>{slots.editorTop}</div>
       )}
       {children}
       {notice && (
@@ -146,7 +170,10 @@ export function CommandComposer({
         </ReferenceContext.Provider>
       </div>
 
-      <div className={styles.toolbar}>
+      {slots.editorBottom != null && (
+        <div data-composer-slot="editorBottom" className={layout.editorSlot} {...slotEvents}>{slots.editorBottom}</div>
+      )}
+      <div className={customToolbar ? `${styles.toolbar} ${layout.toolbar}` : styles.toolbar}>
         <button className={styles.add} type="button" aria-label="All tools" title="All tools"
           aria-haspopup="listbox" aria-expanded={menuOpen && query?.trigger === "@"} aria-controls={listId}
           disabled={!editor || disabled} onMouseDown={(event) => event.preventDefault()}
@@ -156,10 +183,14 @@ export function CommandComposer({
             <path d="M10 3v14M3 10h14"/>
           </svg>
         </button>
-        {toolbarExtra && (
-          <div className={styles.toolbarExtra} onPointerDownCapture={() => session.closeMenu()}
-            onFocusCapture={() => session.closeMenu()}>
+        {slots.toolbarStart != null && (
+          <div data-composer-slot="toolbarStart" className={layout.toolbarStart} {...slotEvents}>{slots.toolbarStart}</div>
+        )}
+        {(toolbarExtra != null || slots.toolbarEnd != null) && (
+          <div data-composer-slot="toolbarEnd" {...slotEvents}
+            className={customToolbar ? `${styles.toolbarExtra} ${layout.toolbarEnd}` : styles.toolbarExtra}>
             {toolbarExtra}
+            {slots.toolbarEnd}
           </div>
         )}
         <button className={styles.send} type="button" disabled={sendDisabled} onClick={send}>
@@ -172,4 +203,5 @@ export function CommandComposer({
       </div>
     </div>
   );
+  return <StatusContext.Provider value={statusContext}>{composer}</StatusContext.Provider>;
 }

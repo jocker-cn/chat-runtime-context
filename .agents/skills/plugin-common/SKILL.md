@@ -1,6 +1,6 @@
 ---
 name: plugin-common
-description: 给 React 项目接入 plugin-common 或 plugin-command 核心输入框时使用。涵盖 CommandComposer、CommandCatalog、插件注册、@ 和 / 搜索、Picker 弹窗、行内引用、发送前处理与 ComposerApi。
+description: 给 React 项目接入 plugin-common 或 plugin-command 核心输入框时使用。涵盖 CommandComposer、CommandCatalog、插件注册、@ 和 / 搜索、Picker 弹窗、行内引用、slots 布局、PluginStatusBar 插件状态、发送前处理与 ComposerApi。
 ---
 
 # 接入 Plugin Common 核心输入框
@@ -18,12 +18,19 @@ description: 给 React 项目接入 plugin-common 或 plugin-command 核心输�
 
 | 需求 | 命令配置 | 绑定或返回值 |
 | --- | --- | --- |
-| 立即执行，不写入输入框 | `select: "action"`，省略 `submit` | `run({ signal })` 可返回状态提示。关闭提示不撤销动作 |
+| 立即执行并临时提示 | `select: "action"`，省略 `submit` | `run({ signal })` 可返回提示文本。关闭提示不撤销动作 |
+| 展示多个持续状态 | 在本地绑定上配置 `status` | `run({ status })` 返回文本或 `{ label, value }`，返回 `null` 清除。布局、示例和手动更新见[插槽与状态栏](references/slots.md) |
 | 直接插入固定引用 | `select: "reference"` | `submit: "reference"` 保留命令身份，`"text"` 只发名称。固定引用没有重选弹窗 |
 | 弹窗生成可逐字编辑的文字 | `picker + text` | `Picker` 调用 `confirm({ kind: "text", text })`，追加在文末 |
 | 弹窗插入整体引用，发送纯文本 | `picker + text` | `confirm({ label, value })` 在触发位置插入，`validate` 校验，`formatText` 控制复制和发送 |
 | 勾选立即插入、取消勾选立即删除 | `picker + text` 或 `picker + prepare` | 绑定设置 `pickerInteraction: "live"`，用 `LivePickerProps.choices` 回显，`syncChoices` 同步，`close()` 收起 |
 | 发送时再生成参数 | `picker + prepare` | 提供 `Picker`、`validate`、`prepareSubmit`。返回 `intent`、`text` 或 `error` |
+
+## 调整布局或接入插件状态
+
+- 先读[插槽与状态栏](references/slots.md)。用 `slots.editorTop`、`editorBottom`、`toolbarStart`、`toolbarEnd` 组合 React 组件。自定义 `slots` 时在目标位置显式放一个 `<PluginStatusBar/>`。宿主提供文件预览等组件。
+- `binding.status` 配置 `layout: "inline" | "row"`、可选的 `width` 和 `Content`。外部使用 `ref.current?.setStatus(key, data)` 更新，传 `null` 移除。状态不进入草稿和发送参数。
+- 复制增量样式只需 `composer/ComposerSlots.module.css`。保留目标项目已定制的 `Composer.module.css` 和主题变量。
 
 ## 容易接错的地方
 
@@ -34,4 +41,4 @@ description: 给 React 项目接入 plugin-common 或 plugin-command 核心输�
 
 ## 验证
 
-按改动验证注册范围、确认模式取消不写入、实时模式关闭后回显、重选原位替换、复制与发送格式、提交失败保留草稿。至少对比一次界面标签、`getDraft()` 和 `onSend` 的实际结果。使用目标项目已有的类型检查和测试，说明哪些行为已实测。
+按改动验证注册范围、确认模式取消不写入、实时模式关闭后回显、重选原位替换、复制与发送格式、提交失败保留草稿。至少对比一次界面标签、`getDraft()` 和 `onSend` 的实际结果。涉及布局时验证窄屏换行、多个状态独立关闭和切换会话隔离。使用目标项目已有的类型检查和测试，说明哪些行为已实测。
