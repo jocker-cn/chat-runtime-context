@@ -578,6 +578,45 @@ describe("live picker", () => {
 });
 
 describe("picker placement", () => {
+  it("lets a live popover hide just the close button and keep the plugin's save action", async () => {
+    const { editor, api } = await setup({ ...fundBinding,
+      pickerPresentation: { mode: "popover", placement: "auto", showCloseButton: false },
+    });
+    choose(/^基金筛选/);
+    expect(screen.getByRole("heading", { name: "基金筛选" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Close picker" })).toBeNull();
+    check(/基金 A/);
+    click("加入输入框");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(editor);
+    expect(api.getDraft()).toMatchObject([{ label: "基金 A" }]);
+  });
+
+  it("keeps an accessible name and lets a custom modal handle Escape before the host", async () => {
+    const { editor } = await setup({
+      validate: fundBinding.validate, prepareSubmit: fundBinding.prepareSubmit,
+      pickerPresentation: { mode: "dialog", showHeader: false, showCloseButton: true },
+      Picker: ({ cancel }: PickerProps) => (
+        <header>
+          <input aria-label="Filter" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); } }}/>
+          <button type="button" onClick={cancel}>Dismiss</button>
+        </header>
+      ),
+    });
+    choose(/^基金筛选/);
+    const dialog = screen.getByRole("dialog", { name: "基金筛选" });
+    expect(dialog.querySelectorAll("header")).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "基金筛选" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Close picker" })).toBeNull();
+    fireEvent.keyDown(screen.getByLabelText("Filter"), { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    click("Dismiss");
+    expect(document.activeElement).toBe(editor);
+    choose(/^基金筛选/);
+    fireEvent.keyDown(button("Dismiss"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it.each([
     ["above", 330, "above"], ["below", 330, "below"], ["auto", 565, "above"],
     ["above", 30, "below"], ["below", 650, "above"], ["auto", 30, "below"],

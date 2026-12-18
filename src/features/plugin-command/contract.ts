@@ -99,6 +99,10 @@ export interface PickerSpace {
 export type PickerPresentation = {
   /** Outer width in CSS units or pixels. Omit to size the picker from its content. */
   width?: CSSProperties["width"];
+  /** Show the built-in header. Setting false also hides its close button. Defaults to true. */
+  showHeader?: boolean;
+  /** Show the built-in close button when the header is visible. Defaults to true. */
+  showCloseButton?: boolean;
 } & (
   | { mode: "dialog" }
   | { mode: "popover"; placement: PickerSide | "auto" | ((space: PickerSpace) => PickerSide) }

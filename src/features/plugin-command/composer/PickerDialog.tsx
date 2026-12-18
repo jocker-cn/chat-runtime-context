@@ -35,20 +35,21 @@ export function PickerDialog({ anchor, session, error, confirm, syncChoices, can
   const dialog = useRef<HTMLDialogElement>(null);
   const { entry, previous, controller } = session;
   const { pickerPresentation, pickerSize, pickerInteraction, Picker } = entry.binding;
+  const { showHeader = true, showCloseButton = true } = pickerPresentation ?? {};
   const width = pickerPresentation?.width ?? (pickerSize === "wide" ? "var(--picker-anchor-width, 100%)" : undefined);
 
   const dismiss = useEffectEvent(() => cancel(false));
   useLayoutEffect(() => openPicker(dialog.current!, anchor, pickerPresentation, dismiss), [anchor, pickerPresentation]);
 
   return createPortal(
-    <dialog className={styles.dialog} data-size={pickerSize} aria-labelledby={title} ref={dialog}
-      style={{ width }}
+    <dialog className={styles.dialog} data-size={pickerSize} ref={dialog} style={{ width }}
+      aria-labelledby={showHeader ? title : undefined} aria-label={showHeader ? undefined : entry.command.name}
       onCancel={(event) => { event.preventDefault(); event.stopPropagation(); cancel(); }}
       onPointerDown={(event) => event.stopPropagation()}
       onMouseDown={(event) => event.stopPropagation()}
       onFocus={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229) { return; }
+        if (event.defaultPrevented || event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229) { return; }
         event.preventDefault();
         event.stopPropagation();
         cancel();
@@ -58,10 +59,12 @@ export function PickerDialog({ anchor, session, error, confirm, syncChoices, can
         if (clickedBackdrop(event)) { cancel(); }
       }}>
       <div>
-        <header>
-          <div><small>{entry.pluginName}</small><h3 id={title}>{entry.command.name}</h3></div>
-          <button type="button" aria-label="Close picker" onClick={() => cancel()}>×</button>
-        </header>
+        {showHeader && (
+          <header className={styles.pickerHeader}>
+            <div><small>{entry.pluginName}</small><h3 id={title}>{entry.command.name}</h3></div>
+            {showCloseButton && <button type="button" aria-label="Close picker" onClick={() => cancel()}>×</button>}
+          </header>
+        )}
         <PickerBoundary>
           {pickerInteraction === "live" ? (
             <Picker choices={session.live!.choices} signal={controller.signal} syncChoices={syncChoices} close={() => cancel()}/>

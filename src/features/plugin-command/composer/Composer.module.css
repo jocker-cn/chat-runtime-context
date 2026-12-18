@@ -75,7 +75,7 @@
 .input [data-edit-ref]:hover { text-decoration: underline; }
 .input [data-invalid] { color: var(--ui-danger); background: var(--ui-danger-bg); border-color: var(--ui-danger); }
 .input :global(.ProseMirror-selectednode) { outline: 2px solid var(--ui-focus); }
-.toolbar, .menu header, .options button, .dialog header {
+.toolbar, .menu header, .options button, .pickerHeader {
   display: flex;
   align-items: center;
   gap: var(--ui-space-2);
@@ -95,7 +95,7 @@
   height: 34px;
   padding: 0;
 }
-.toolbar > button[aria-expanded=true], .toolbar > button:not(:disabled):hover, .dialog header button:hover {
+.toolbar > button[aria-expanded=true], .toolbar > button:not(:disabled):hover, .pickerHeader button:hover {
   background: var(--ui-hover);
 }
 .composer .toolbar .send {
@@ -269,13 +269,13 @@
   min-height: 0;
   padding: var(--ui-space-4);
 }
-.dialog:not([data-placement="dialog"]) header { flex: none; }
-.dialog:not([data-placement="dialog"]) header small { display: none; }
-.dialog:not([data-placement="dialog"]) header h3 { font-size: var(--ui-text-base); }
+.dialog:not([data-placement="dialog"]) .pickerHeader { flex: none; }
+.dialog:not([data-placement="dialog"]) .pickerHeader small { display: none; }
+.dialog:not([data-placement="dialog"]) .pickerHeader h3 { font-size: var(--ui-text-base); }
 .dialog > div { padding: var(--ui-space-5); }
-.dialog header { justify-content: space-between; margin-bottom: var(--ui-space-4); }
-.dialog h3 { margin: 0; font-size: var(--ui-text-title); }
-.dialog header button { font-size: var(--ui-text-lg); width: 32px; height: 32px; }
+.pickerHeader { justify-content: space-between; margin-bottom: var(--ui-space-4); }
+.pickerHeader h3 { margin: 0; font-size: var(--ui-text-title); }
+.pickerHeader button { font-size: var(--ui-text-lg); width: 32px; height: 32px; }
 .dialog .error { margin: var(--ui-space-3) 0 0; }
 @media (max-width: 480px) {
   .composer { padding: var(--ui-space-2); }

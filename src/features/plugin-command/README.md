@@ -274,11 +274,13 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 | `{ mode: "popover", placement: "below" }` | 优先在输入框下方 |
 | `{ mode: "popover", placement: "auto" }` | 选空间更大的一侧，参见[基金筛选](../../chat/demo/extension-poc/plugins/research.tsx) |
 
+**标题和关闭按钮**　居中弹窗与浮层默认显示内置标题和 ×。在 `pickerPresentation` 里设置 `showCloseButton: false` 可单独隐藏 ×，`showHeader: false` 则隐藏整行，保留命令名作为弹窗的无障碍名称。插件可以自行渲染标题和操作区，确认模式用 `confirm(result)` 或 `cancel()`，实时模式用 `close()`。若内部控件需要先处理 Esc，可在其 `onKeyDown` 中调用 `event.preventDefault()`。点击外部的关闭规则保持不变。
+
 **宽度**　两种模式都可设置 `width`，数字按像素计算，字符串使用 CSS 宽度。省略时由内容决定，可直接在 Picker 根元素写宽度和 `max-width: 100%`。要精确控制包含标题、边框、内边距的外框，用 `width: 1200`。浮层跟随输入框宽度可用 `width: "var(--picker-anchor-width)"`。旧的 `pickerSize: "wide"` 在浮层下跟随输入框，在居中弹窗下占满可用宽度，显式 `width` 优先。外框在视口两侧各留 12px。
 
 **选边**　字符串 `"above"` 和 `"below"` 保持原有偏好，首选侧不足 180px 时使用空间更大的一侧。插件也可提供同步函数 `placement({ above, below })`，收到扣除视口边距和输入框间隙后的可用高度（px）。返回 `"above"` 或 `"below"` 即可决定位置，核心不会再次翻转。固定上方可写 `placement: () => "above"`。[Stock list](../stocks/commands/StockList.tsx) 在上方不足 360px 且下方更宽裕时才向下展开。回调应保持纯函数，抛错或返回无效值时按 `"auto"` 处理。
 
-浮层在小屏上仍保持非模态，插件负责内部响应式布局。滚动和尺寸变化会重新定位，保留已有选择。Esc 取消并回到输入框，点到浮层外部会取消。位置只影响展示，确认仍写回原选择位置。
+浮层在小屏上仍保持非模态，插件负责内部响应式布局。滚动和尺寸变化会重新定位，保留已有选择。未被插件处理的 Esc 会关闭浮层并回到输入框，点击外部也会关闭。实时模式保留已同步内容，确认模式保留原稿。
 
 固定引用和 `Choice` 都支持 `referenceClassName` 外框类名及 `ReferenceContent` 行内组件。组件接收 `label`、已校验的 `value`、`surface`（`editor` 或 `message`）、`selected` 和 `invalid`。只渲染行内图标和文本，避免嵌套按钮。核心负责点击重选、整块选中、Backspace 和 Delete 删除以及撤销。普通文本可以逐字改，`ReferenceContent` 不作用于纯文本。
 

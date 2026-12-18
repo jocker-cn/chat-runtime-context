@@ -40,6 +40,11 @@ describe("Plugin registration", () => {
     expect(() => catalog.register(research, { screen: {
       ...fundBinding, pickerPresentation: { mode: "popover", placement: "left" as "above" },
     } })).toThrow(/Invalid picker presentation/);
+    for (const flag of ["showHeader", "showCloseButton"]) {
+      expect(() => catalog.register(research, { screen: {
+        ...fundBinding, pickerPresentation: { mode: "dialog", [flag]: "false" },
+      } })).toThrow(/Invalid picker show/);
+    }
     for (const width of [-1, Infinity, "  "]) {
       expect(() => catalog.register(research, { screen: {
         ...fundBinding, pickerPresentation: { mode: "dialog", width },

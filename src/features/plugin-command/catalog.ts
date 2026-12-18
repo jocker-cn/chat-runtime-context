@@ -66,7 +66,9 @@ type Fail = (reason: string) => never;
 
 function validatePresentation(presentation: CommandBinding["pickerPresentation"], fail: Fail) {
   if (!presentation) { return; }
-  const { width } = presentation;
+  const { width, showHeader, showCloseButton } = presentation;
+  if (showHeader !== undefined && typeof showHeader !== "boolean") { fail("Invalid picker showHeader flag."); }
+  if (showCloseButton !== undefined && typeof showCloseButton !== "boolean") { fail("Invalid picker showCloseButton flag."); }
   const validWidth = typeof width === "number" ? Number.isFinite(width) && width > 0
     : typeof width === "string" && width.trim().length > 0;
   if (width !== undefined && !validWidth) { fail("Invalid picker width."); }

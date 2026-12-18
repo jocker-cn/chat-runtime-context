@@ -83,6 +83,7 @@ export function CustomerChat({ sessionId, accept }: { sessionId: string; accept:
 - 保持目录、清单和绑定身份稳定。聊天页每次渲染都新建目录会重置编辑会话。用 `key={sessionId}` 隔离草稿，切换权限范围时重新创建对应目录。
 - `+` 默认展开全部工具，`showToolSearch` 可恢复独立搜索框。输入 `@` 直接搜索，`/` 限定内部命令。单空格可继续匹配多词名称，无结果隐藏菜单。`menuPlacement` 只管命令菜单。
 - 每条选择器命令独立配置 `pickerPresentation`。省略或 `{ mode: "dialog" }` 为居中弹窗。浮层使用 `mode: "popover"`，窄屏仍是浮层。
+- 插件自带关闭按钮时，在 `pickerPresentation` 里加 `showCloseButton: false`。自带整行标题与操作区时用 `showHeader: false`，同时隐藏内置 ×。省略两项时默认显示。确认模式调用 `cancel()` 或 `confirm(result)`，实时模式调用 `close()`。内部控件可用 `event.preventDefault()` 优先处理 Esc。
 - 两种模式都可省略 `width`，由内容撑开。指定外框宽度可传数字（px）或 CSS 字符串。浮层跟随输入框可传 `width: "var(--picker-anchor-width)"`。核心只保留视口边距，旧版 `pickerSize: "wide"` 的优先级低于显式宽度。
 - 浮层 `placement` 可传 `"above"`、`"below"`（首选侧不足 180px 时选空间更大的一侧）或 `"auto"`（始终选更大的一侧）。要自己决定时，传同步纯函数，参数 `above`、`below` 为扣除边距和间隙后的可用高度（px）。返回的方向不会再自动翻转。固定上方可写 `placement: () => "above"`。滚动和尺寸变化时会再次计算。
 - 业务负责内部布局、可滚动区域和 `signal` 取消。嵌套下拉优先放在选择器内或使用同一 React 树下的 Portal，避免宿主捕获阶段强制聚焦编辑器。

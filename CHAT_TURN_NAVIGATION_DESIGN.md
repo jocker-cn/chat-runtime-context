@@ -1900,6 +1900,7 @@ insertReferences(key: CommandKey, choices: readonly Choice[]): readonly string[]
 [命令核心](src/features/plugin-command/index.ts)持有定位、键盘、光标书签、提交和回显。[资源管理](src/features/plugin-management/plugins/providers.ts)只把可信的本地绑定转交给目录，切换成纯文本提交时保留展示配置。选择器组件、样式和回调均不进入清单、草稿或请求。参见[接入示例](src/features/plugin-command/README.md#presentation)。
 
 - `menuPlacement` 控制 `@` 和 `/` 的候选菜单。每条命令的 `CommandBinding.pickerPresentation` 独立控制选中后的选择器。省略或指定 `{ mode: "dialog" }` 时沿用居中弹窗。`mode: "popover"` 锚定整个输入框。两种模式的外框默认由内容撑开，插件可用 `width` 指定像素数或 CSS 宽度值，核心保留视口边距。
+- [选择器容器](src/features/plugin-command/composer/PickerDialog.tsx)默认显示标题和关闭按钮。命令可通过 `pickerPresentation.showCloseButton: false` 只隐藏 ×，或用 `showHeader: false` 隐藏整行，交给插件绘制。无内置标题时沿用命令名作为无障碍名称。插件内部可用 `preventDefault()` 优先处理 Esc。
 - [定位逻辑](src/features/plugin-command/composer/pickerPosition.ts)跟随滚动、视口、输入框和选择器尺寸变化。浮层 `placement` 支持 `"above"`、`"below"` 两种偏好和 `"auto"` 自动选边。插件可传 `({ above, below }) => "above" | "below"`，按两侧可用高度（px）直接决定方向，核心按选定方向定位并提供滚动。浮层始终保持非模态，插件负责内部布局和窄屏适配。沿用同一个选择器实例，保留筛选状态。选择器内的点击、空白区域和同一 React 树下的 Portal 下拉选项属于内部交互。Esc 恢复编辑焦点，浮层外点击或焦点移出时取消且不抢焦点。真正的插入位置仍由 [ComposerSession](src/features/plugin-command/composer/ComposerSession.ts) 的文档书签决定。
 - 固定引用和选择器返回的 `Choice` 均为原子节点。`referenceClassName` 设置外框，`ReferenceContent` 渲染内容。[ReferenceView](src/features/plugin-command/composer/ReferenceView.tsx) 复用编辑器的 React 树和只读消息展示。光标不能进入引用内部，退格或 Delete 整块删除，支持撤销。可重选的引用仍能点击修改。
 - 消息带 `catalog` 和完整快照时按同版本命令重新校验，仅读取展示信息。没有对应绑定、只有脱敏快照或渲染异常时显示原标签。复制与发送仍遵循原有 `formatText` 和 `prepareSubmit`。
