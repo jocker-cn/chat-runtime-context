@@ -4,7 +4,7 @@ import { isHistoryTransaction } from "@tiptap/pm/history";
 import { CommandCatalog, createReference, type RegisteredCommand } from "../catalog";
 import {
   createId, type Choice, type CommandDraft, type CommandReference, type CommandSubmission,
-  type ComposerApi, type LiveChoice, type PickerResult, type Trigger,
+  type ComposerApi, type LiveChoice, type LiveSyncOptions, type PickerResult, type Trigger,
 } from "../contract";
 import { prepareSubmission, SubmissionError, validateDraft } from "../submission";
 import {
@@ -362,14 +362,14 @@ export class ComposerSession {
     }
   }
 
-  syncChoices(session: PickerSession, choices: readonly LiveChoice[]) {
+  syncChoices(session: PickerSession, choices: readonly LiveChoice[], options?: LiveSyncOptions) {
     const { editor } = this;
     const { live, controller, entry } = session;
     if (!live || session !== this.activePicker || controller.signal.aborted || this.disabled || !editor || editor.isDestroyed) { return; }
     if (this.catalog.find(entry) !== entry) { return this.refreshPicker(); }
     try {
       this.checkLiveGroup(editor, session, choices.length);
-      this.change(() => live.sync(editor, session.anchor, choices));
+      this.change(() => live.sync(editor, session.anchor, choices, options?.suffix));
       if (this.state.pickerError) { this.set({ pickerError: "" }); }
     } catch (reason) { this.set({ pickerError: message(reason) }); }
   }

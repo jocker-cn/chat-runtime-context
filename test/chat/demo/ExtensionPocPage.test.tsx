@@ -445,10 +445,10 @@ describe("ExtensionPocPage", () => {
     click(/All tools/);
     fireEvent.click(screen.getByRole("option", { name: /^Stock list/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /平安银行/ }));
-    await waitFor(() => expect(editor.textContent).toBe(prompt + "[平安银行....000001]"));
+    await waitFor(() => expect(editor.textContent).toBe(prompt + "[平安银行....000001] "));
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "600519" } });
     fireEvent.click(screen.getByRole("checkbox", { name: /贵州茅台/ }));
-    await waitFor(() => expect(editor.textContent).toBe(prompt + "[平安银行....000001][贵州茅台....600519]"));
+    await waitFor(() => expect(editor.textContent).toBe(prompt + "[平安银行....000001] [贵州茅台....600519] "));
     expect(screen.getByRole("dialog")).toBeTruthy();
     click("确认");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -457,22 +457,22 @@ describe("ExtensionPocPage", () => {
     click("Send");
     await waitFor(() => expect(FakeSse.requests).toHaveLength(2));
     for (const { input } of FakeSse.requests) {
-      expect(input.message).toBe(prompt + "[stock:000001][stock:600519]");
+      expect(input.message).toBe(prompt + "[stock:000001] [stock:600519]");
       expect(input.parts).toBeUndefined();
-      expect(JSON.stringify(input)).not.toMatch(/平安银行|贵州茅台|commandDraft/);
+      expect(JSON.stringify(input)).not.toMatch(/平安银行|贵州茅台|commandDraft|suffixOf/);
     }
     const edit = await screen.findByRole("button", { name: "重新编辑" });
     const card = edit.closest("article")!;
-    expect(card.textContent).toContain(prompt + "[平安银行....000001][贵州茅台....600519]");
+    expect(card.textContent).toContain(prompt + "[平安银行....000001] [贵州茅台....600519]");
     expect(card.textContent).not.toContain("[stock:");
     expect(card.querySelectorAll("[data-command-ref] svg")).toHaveLength(2);
     expect(card.querySelector("[data-edit-ref], [data-remove-ref]")).toBeNull();
     fireEvent.click(edit);
     await waitFor(() => expect(editor.querySelectorAll("[data-command-ref]")).toHaveLength(2));
     const { editor: instance } = editor as HTMLElement & { editor: Editor };
-    act(() => { instance.commands.setTextSelection(instance.state.doc.content.size - 2); });
+    act(() => { instance.commands.setTextSelection(prompt.length + 2); });
     fireEvent.keyDown(editor, { key: "Backspace", code: "Backspace", keyCode: 8 });
-    expect(editor.textContent).toContain("[贵州茅台....600519]");
+    expect(editor.textContent).toBe(prompt + "[贵州茅台....600519] ");
     expect(editor.textContent).not.toContain("000001");
     expect(card.textContent).toContain("[平安银行....000001]");
     fireEvent.click(await screen.findByRole("button", { name: /Edit .*600519/ }));

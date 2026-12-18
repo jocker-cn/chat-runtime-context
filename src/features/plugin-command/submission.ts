@@ -49,7 +49,7 @@ function checkResult(result: Prepared) {
 }
 
 function draftView(draft: CommandDraft): DraftView {
-  return Object.freeze(draft.map((part) => Object.freeze(part.kind === "text" ? part : {
+  return Object.freeze(draft.map((part) => Object.freeze(part.kind === "text" ? { kind: "text" as const, text: part.text } : {
     kind: "ref" as const, refId: part.refId, label: part.label,
   })));
 }

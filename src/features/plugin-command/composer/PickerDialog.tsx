@@ -2,7 +2,7 @@ import { Component, useEffectEvent, useId, useLayoutEffect, useRef, type MouseEv
 import { createPortal } from "react-dom";
 import type { RegisteredCommand } from "../catalog";
 import type { LiveSelection } from "./livePicker";
-import type { CommandReference, LiveChoice, PickerResult } from "../contract";
+import type { CommandReference, LivePickerProps, PickerResult } from "../contract";
 import { openPicker } from "./pickerPosition";
 import styles from "./Composer.module.css";
 
@@ -19,7 +19,7 @@ interface PickerProps {
   session: PickerSession;
   error?: string;
   confirm(result: PickerResult): void;
-  syncChoices(choices: readonly LiveChoice[]): void;
+  syncChoices: LivePickerProps["syncChoices"];
   cancel(restoreFocus?: boolean): void;
 }
 

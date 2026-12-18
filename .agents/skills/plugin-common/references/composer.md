@@ -99,7 +99,8 @@ import type { LivePickerProps } from "./features/plugin-command";
 function LiveCustomerPicker({ choices, syncChoices, close }: LivePickerProps) {
   function toggle(item: typeof customers[number]) {
     const rest = choices.filter(({ key }) => key !== item.value);
-    syncChoices(rest.length < choices.length ? rest : [...choices, { ...item, key: item.value }]);
+    const next = rest.length < choices.length ? rest : [...choices, { ...item, key: item.value }];
+    syncChoices(next, { suffix: " " });
   }
 
   return <div>
@@ -114,6 +115,7 @@ function LiveCustomerPicker({ choices, syncChoices, close }: LivePickerProps) {
 ```
 
 - `choices` 是同组当前选择。点击标签重开时用它回显，避免每次挂载都把选中列表初始化为空。`syncChoices` 接收完整列表，`key` 在组内唯一且稳定，筛选时保留其他页的已选项。
+- `syncChoices(next, { suffix: " " })` 在每个新增标签后插入一个可单独删除的普通空格，空格在标签的自定义样式外。也可以传 `", "` 或 `"\n"`。省略第二个参数时不追加内容，已有标签不会重复追加。取消勾选会清理该项自动追加且未修改的后缀，保留用户输入。保存完整草稿时保留 `suffixOf`，恢复后仍能按项清理。
 - 每次从菜单打开建立独立分组，清空只影响本组。若多个选项应合并为一个标签，把所有 ID 放进同一项的 `value`，保留固定 `key`，同时调整 `validate` 和提交处理器。
 - 保存按钮调用 `close()` 即可，Esc 和点击外部也会保留修改。需要显式取消时可在打开时记录 `const [original] = useState(choices)`，取消时先 `syncChoices(original)` 再关闭。不要在选择器中调用编辑器插入方法。保留草稿快照里的 `live` 信息，用于恢复分组。
 

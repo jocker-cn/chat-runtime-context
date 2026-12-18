@@ -312,10 +312,12 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 清单保留 `select: "picker"` 和 `editable: true`，在本地绑定设置 `pickerInteraction: "live"`、`Picker` 和 `validate`。组件接收 `LivePickerProps`。`submit` 仍可选 `"text"` 或 `"prepare"`。
 
 - 用 `choices` 渲染选中状态。每次勾选、取消勾选或清空时，把当前完整选择传给 `syncChoices`。跨页和搜索时也保留暂不可见的选项。每项提供 `{ key, label, value }`，`key` 必须非空、唯一且稳定。
+- 需要在每个新标签后插入普通空格时调用 `syncChoices(next, { suffix: " " })`。也可以传 `", "` 或 `"\n"`。省略 `suffix` 沿用原行为。后缀在标签样式之外，光标落在后缀之后。重复同步同一个键不会补写后缀。
+- 引用和后缀可以一起撤销。取消勾选时同时移除该项自动添加且仍未修改的后缀。已有空格可以直接复用，用户自己输入的文字和空格会保留。草稿中的 `suffixOf` 用于记录归属，不会传给 `prepareSubmit` 或模型。
 - [LiveSelection](composer/livePicker.ts) 在一次事务内处理本次变更，保留已有引用的位置和身份，新选项追加在本组末尾。`syncChoices([])` 仅清空本组。校验失败保留原选择，弹窗内显示错误。每次变更都能独立撤销。
 - 从菜单新开一组。点击已插入的标签恢复同一组仍存在的引用，早期没有分组信息的草稿只恢复点击的那一项。复制粘贴后副本独立成组。保留 `getDraft()` 的完整快照才能在恢复草稿后继续按组编辑。
 - `close()`、Esc 和点击浮层外部都会保留已同步内容。保存按钮直接调用 `close()`，避免重复写入。显式取消需要回退时，可像基金选择器一样缓存打开时的选择并同步回去。插件关闭后 `signal` 终止，过期回调不再写入。
-- [Stock list](../stocks/commands/StockList.tsx) 每只股票一个键、一个标签。[基金筛选](../../chat/demo/extension-poc/plugins/research.tsx) 使用一个固定键，`value.ids` 存放所有勾选项，发送时只生成一份 `fundIds`。两者都不需要直接操作 `ComposerApi`。
+- [Stock list](../stocks/commands/StockList.tsx) 每只股票一个键、一个标签，标签后追加一个空格。连选两只后发送的正文如 `[stock:000001] [stock:600519]`。[基金筛选](../../chat/demo/extension-poc/plugins/research.tsx) 使用一个固定键，`value.ids` 存放所有勾选项，发送时只生成一份 `fundIds`。两者都不需要直接操作 `ComposerApi`。
 
 <a id="example"></a>
 

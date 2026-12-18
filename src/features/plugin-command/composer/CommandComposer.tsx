@@ -7,6 +7,7 @@ import StarterKit from "@tiptap/starter-kit";
 import type { CommandCatalog } from "../catalog";
 import type { CommandDraft, CommandSubmission, ComposerApi } from "../contract";
 import { referenceNode } from "./document";
+import { liveSuffix } from "./liveSuffix";
 import { ReferenceContext } from "./ReferenceView";
 import { ComposerSession } from "./ComposerSession";
 import { CommandMenu, type MenuApi } from "./CommandMenu";
@@ -42,7 +43,7 @@ export function CommandComposer({
 
   const editor = useEditor({
     immediatelyRender: false,
-    extensions: [StarterKit.configure({ link: false, trailingNode: false }), referenceNode(catalog)],
+    extensions: [StarterKit.configure({ link: false, trailingNode: false }), liveSuffix, referenceNode(catalog)],
     editorProps: {
       attributes: {
         class: styles.input, role: "textbox", "aria-multiline": "true", "aria-autocomplete": "list",
@@ -121,7 +122,7 @@ export function CommandComposer({
       )}
       {picker && root.current && (
         <PickerDialog anchor={root.current} session={picker} error={pickerError}
-          syncChoices={(choices) => session.syncChoices(picker, choices)}
+          syncChoices={(choices, options) => session.syncChoices(picker, choices, options)}
           confirm={(choice) => session.confirm(picker, choice)} cancel={(focus) => session.cancelPicker(picker, focus)}/>
       )}
       {children}

@@ -4,6 +4,7 @@ import { Fragment, type Node as PMNode, type ResolvedPos } from "@tiptap/pm/mode
 import { NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { closeHistory } from "@tiptap/pm/history";
 import { EditorReference } from "./ReferenceView";
+import { appendTextNodes, removeSuffixes, suffixOwner } from "./liveSuffix";
 import type { CommandCatalog } from "../catalog";
 import {
   commandKey, createId, type CommandDraft, type CommandReference, type DraftPart, type Trigger,
@@ -84,10 +85,10 @@ export function referenceNode(catalog: CommandCatalog) {
   });
 }
 
-function appendDraftText(draft: DraftPart[], text: string) {
+function appendDraftText(draft: DraftPart[], text: string, suffixOf?: string) {
   const last = draft.at(-1);
-  if (last?.kind === "text") { last.text += text; }
-  else { draft.push({ kind: "text", text }); }
+  if (last?.kind === "text" && last.suffixOf === suffixOf) { last.text += text; }
+  else { draft.push(suffixOf ? { kind: "text", text, suffixOf } : { kind: "text", text }); }
 }
 
 function referenceAttrs(ref: CommandReference, copies?: Map<string, string>): CommandReference {
@@ -107,8 +108,8 @@ export function readDraft(doc: PMNode): DraftPart[] {
     if (node.isTextblock) {
       if (!first) { appendDraftText(draft, "\n"); }
       first = false;
-    } else if (node.isText) { appendDraftText(draft, node.text!); }
-    else if (node.type.name === "hardBreak") { appendDraftText(draft, "\n"); }
+    } else if (node.isText) { appendDraftText(draft, node.text!, suffixOwner(node)); }
+    else if (node.type.name === "hardBreak") { appendDraftText(draft, "\n", suffixOwner(node)); }
     else if (node.type.name === "commandReference") { draft.push({ kind: "ref", ...referenceAttrs(node.attrs as CommandReference) }); }
   });
   return draft;
@@ -117,14 +118,14 @@ export function readDraft(doc: PMNode): DraftPart[] {
 export function draftContent(draft: CommandDraft, copy = false): JSONContent[] {
   const content: JSONContent[] = [];
   const copies = copy ? new Map<string, string>() : undefined;
+  const ids = new Map<string, string>();
   for (const part of draft) {
     if (part.kind === "text") {
-      part.text.split("\n").forEach((text, index) => {
-        if (index) { content.push({ type: "hardBreak" }); }
-        if (text) { content.push({ type: "text", text }); }
-      });
+      appendTextNodes(content, part.text, part.suffixOf && ids.get(part.suffixOf));
     } else {
-      content.push({ type: "commandReference", attrs: referenceAttrs(part, copies) });
+      const attrs = referenceAttrs(part, copies);
+      ids.set(part.refId, attrs.refId);
+      content.push({ type: "commandReference", attrs });
     }
   }
   return content;
@@ -155,11 +156,13 @@ export function appendText(editor: Editor, text: string) {
 export function replaceRange(editor: Editor, range: CommandRange, draft: CommandDraft = [], removeId?: string) {
   const tr = editor.state.tr;
   const old = removeId && findReference(editor, removeId);
-  if (old) { tr.delete(old.range.from, old.range.to); }
+  if (old) { tr.delete(old.range.from, old.range.to); removeSuffixes(tr, new Set([old.ref.refId])); }
   const from = tr.mapping.map(range.from);
   const to = tr.mapping.map(range.to);
   const content = Fragment.fromArray(draftContent(draft).map((node) => editor.schema.nodeFromJSON(node)));
+  const removed = !content.size && to === from + 1 ? tr.doc.nodeAt(from) : null;
   tr.replaceWith(from, to, content);
+  if (removed?.attrs.live) { removeSuffixes(tr, new Set([removed.attrs.refId])); }
   dispatchEdit(editor, tr, from + content.size);
   editor.view.focus();
 }

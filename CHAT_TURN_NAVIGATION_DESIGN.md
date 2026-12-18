@@ -1569,7 +1569,7 @@ completed（整个循环结束后一次）
 | `@风险检查` | 插入引用，不弹窗、不自动预览 | `[风险检查]` | 带上版本化引用，不执行额外前端逻辑 |
 | `@基金筛选` | 打开选择器，实时同步勾选 | 合并为 `[基金 A、基金 B]`，点击标签恢复勾选，点取消恢复打开前的选项 | 读取最终选中的 ID，生成后端参数 |
 | `/Stock Screener` | 打开条件选股，预览问句可手动修改 | 确认后把问句追加到已有正文末尾 | 作为普通文本发送 |
-| `/Stock list` | 按市场、代码或名称选股 | 勾选立即插入、取消勾选立即删除，每只股票生成独立引用，如 `[平安银行....000001]` | 在原位置写入 `[stock:000001]`，前导零保留 |
+| `/Stock list` | 按市场、代码或名称选股 | 勾选立即插入、取消勾选立即删除，每只股票生成独立引用，如 `[平安银行....000001]`，后跟普通空格 | 在原位置写入 `[stock:000001]`，前导零保留 |
 | `/紧凑模式` | 切换显示密度并反馈当前状态，关闭提示不会改变显示密度 | 保留原正文，不插入引用 | 不参与发送 |
 
 这些命令使用同一个注册表。**入口决定能找到什么，注册声明决定选中后做什么，发送只处理草稿里仍然存在的引用。**
@@ -1681,7 +1681,7 @@ type PickerProps<T> = {
 type LivePickerProps<T> = {
   choices: readonly (Choice<T> & { key: string })[]
   signal: AbortSignal
-  syncChoices(choices: readonly (Choice<T> & { key: string })[]): void
+  syncChoices(choices: readonly (Choice<T> & { key: string })[], options?: { suffix?: string }): void
   close(): void
 }
 
@@ -1841,8 +1841,9 @@ const unregister = catalog.register(research, {
 
 - Stock Screener 参考[同花顺问财的条件选股](https://www.iwencai.com/screener)，把 66 个指标分成技术面、行情面、基本面、财务面、阶段表现、特色数据。选择下拉项会拼接问句，再选同一项可移除，数值区间同组替换。确认时返回 `{ kind: "text", text }`，只在草稿末尾追加文本。筛选条件由[本地规则](src/features/stocks/commands/conditions.ts)生成，确认不会自动发消息或请求行情。
 - [实时选择](src/features/plugin-command/composer/livePicker.ts)由绑定声明 `pickerInteraction: "live"`，打开新命令时新建一组，点击已有标签时只读取同一命令、版本和组的存活引用。插件传入包含稳定 `key` 的完整选择，核心先整体校验，再按键更新、移除或追加，单次同步可一次撤销。空数组清空本组。更新期间保留弹窗和焦点，关闭、Esc 或点外部保留当前选择，过期回调失效。
+- 插件可调用 `syncChoices(next, { suffix: " " })`，在每个新增引用的样式之外插入普通文本。省略选项时不追加。已有键不会重复追加。引用及其后缀在同一次编辑中写入和撤销。[后缀标记](src/features/plugin-command/composer/liveSuffix.ts)在草稿中通过 `suffixOf` 记录归属。取消勾选时只移除对应的自动后缀，保留原有空格和用户输入。插件的 `prepareSubmit` 和模型请求只接收文本内容。
 - [Stock list](src/features/stocks/commands/StockList.tsx) 使用六位代码作为 `key` 和 `value`，`validate(value, label)` 核对名称和代码。每只股票保留独立的 `refId`，点击任一标签恢复同组选择，确认只关闭弹窗。`formatText` 保证纯文本复制和消息正文中的代码一致。与 Skill 等混用时，代码仍在有序 `parts` 的文本段中。历史中的 `commandDraft` 用于显示与重新编辑，模型只读取消息文本。
-- 已用浏览器验证单项编辑、批量撤销、搜索、多选、复制和刷新后重新编辑。A/B 请求和 Redis 模型历史均验证了 `[stock:000001][stock:600519]`。静态名单仅用于交互，不提供证券行情。
+- 已用浏览器验证单项编辑、批量撤销、搜索、多选、复制和刷新后重新编辑。Stock list 开启空格后缀，连选两只股票时，A/B 请求正文均为 `[stock:000001] [stock:600519]`，消息首尾空白按原规则去除。静态名单仅用于交互，不提供证券行情。
 
 #### 输入框的模型与工具预览
 

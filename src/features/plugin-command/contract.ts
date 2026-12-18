@@ -58,11 +58,16 @@ export interface LiveChoice<T = Json> extends Choice<T> {
   key: string;
 }
 
+export interface LiveSyncOptions {
+  /** Plain text after each newly inserted reference. Kept outside the reference's styling. */
+  suffix?: string;
+}
+
 export interface LivePickerProps<T = Json> {
   readonly choices: readonly LiveChoice<T>[];
   signal: AbortSignal;
   /** Submit the whole selection. An empty list clears just this picker group. */
-  syncChoices(choices: readonly LiveChoice<T>[]): void;
+  syncChoices(choices: readonly LiveChoice<T>[], options?: LiveSyncOptions): void;
   close(): void;
 }
 
@@ -72,7 +77,8 @@ export type CommandReference = CommandKey & Choice & {
   live?: { groupId: string; key: string };
 };
 export type TextPart = { kind: "text"; text: string };
-export type DraftPart = TextPart | ({ kind: "ref" } & CommandReference);
+/** suffixOf links generated text to its reference only in an editable draft. */
+export type DraftPart = (TextPart & { suffixOf?: string }) | ({ kind: "ref" } & CommandReference);
 export type CommandDraft = readonly DraftPart[];
 export type DraftView = readonly (TextPart | { kind: "ref"; refId: string; label: string })[];
 export type Prepared =

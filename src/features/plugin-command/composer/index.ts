@@ -2,7 +2,7 @@
 export { CommandComposer, type CommandComposerProps } from "./CommandComposer";
 export type {
   Choice, Command, CommandBinding, CommandDraft, CommandKey, CommandReference, CommandSubmission, ComposerApi,
-  DraftPart, DraftView, Json, LiveChoice, LivePickerProps, PickerPresentation, PickerProps, PickerResult,
+  DraftPart, DraftView, Json, LiveChoice, LivePickerProps, LiveSyncOptions, PickerPresentation, PickerProps, PickerResult,
   PickerSide, PickerSpace, PluginBindings, PluginManifest, Prepared, PrepareInput, ReferenceContentProps,
   Resource, SubmissionPart, Trigger,
 } from "../contract";

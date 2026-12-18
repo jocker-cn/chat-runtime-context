@@ -366,6 +366,17 @@ describe("standalone CommandComposer", () => {
 });
 
 describe("live picker", () => {
+  async function liveSetup() {
+    const calls: LivePickerProps[] = [];
+    const result = await setup({
+      ...fundBinding, pickerInteraction: "live",
+      Picker: (props) => { calls.push(props); return <span>Live</span>; },
+    });
+    const a = { key: "a", value: { ids: ["F01"] }, label: "A" };
+    const b = { key: "b", value: { ids: ["F02"] }, label: "B" };
+    return { ...result, calls, a, b };
+  }
+
   async function stockSetup() {
     const result = await setup();
     act(() => { result.catalog.register(stockCommands.manifest, stockCommands.bindings); });
@@ -410,11 +421,11 @@ describe("live picker", () => {
   });
 
   it("recovers the clicked group only, even for adjacent groups sharing the same code", async () => {
-    const { api, editor } = await stockSetup();
+    const { api, editor, instance } = await stockSetup();
     choose(/^Stock list/);
     check(/600519/);
     fireEvent.pointerDown(document.body);
-    const first = api.getDraft()[0];
+    const first = api.getDraft();
     choose(/^Stock list/);
     expect(screen.getByRole("checkbox", { name: /600519/, checked: false })).toBeTruthy();
     check(/600519/);
@@ -425,18 +436,20 @@ describe("live picker", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Edit .*000001/ }));
     expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
     check(/000001/);
-    expect(api.getDraft()).toEqual([first, saved[1]]);
+    expect(api.getDraft()).toEqual(saved.slice(0, -2));
     expect(screen.getByRole("dialog")).toBeTruthy();
     check(/300750/);
     const beforeClear = api.getDraft();
     click("清空");
-    expect(api.getDraft()).toEqual([first]);
+    expect(api.getDraft()).toEqual(first);
+    expect(document.activeElement).toBe(button("确认"));
     expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(0);
     click("Close picker");
     fireEvent.keyDown(editor, { key: "z", code: "KeyZ", ctrlKey: true });
     expect(api.getDraft()).toEqual(beforeClear);
+    act(() => { instance.commands.setTextSelection(instance.state.selection.from - 1); });
     fireEvent.keyDown(editor, { key: "Backspace", code: "Backspace", keyCode: 8 });
-    expect(api.getDraft()).toEqual([first, saved[1]]);
+    expect(api.getDraft()).toEqual(saved.slice(0, -2));
     await waitFor(() => expect(screen.getAllByRole("button", { name: /Edit .*600519/ })).toHaveLength(2));
     fireEvent.click(screen.getAllByRole("button", { name: /Edit .*600519/ })[1]!);
     expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(1);
@@ -458,9 +471,69 @@ describe("live picker", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Edit .*000001/ }));
     check(/000001/);
     check(/300750/);
-    expect(api.getDraft()).toMatchObject([{ text: " vs " }, other!, { value: "600519" }, { value: "300750" }]);
+    expect(api.getDraft()).toMatchObject([
+      { text: " vs " }, other!, { value: "600519" }, { text: " " }, { value: "300750" }, { text: " " },
+    ]);
     click("清空");
     expect(api.getDraft()).toEqual([{ kind: "text", text: " vs " }, other]);
+  });
+
+  it("keeps a live suffix outside the label and preserves a manually retyped space", async () => {
+    const { api, instance, editor } = await stockSetup();
+    choose(/^Stock list/);
+    check(/000001/);
+    const label = "[平安银行....000001]";
+    await waitFor(() => expect(editor.textContent).toBe(label + " "));
+    expect(editor.querySelector("[data-command-ref]")?.textContent).toBe(label);
+    expect(instance.state.selection.from).toBe(3);
+    click("确认");
+    act(() => {
+      instance.commands.deleteRange({ from: 2, to: 3 });
+      api.insertText(" note");
+    });
+    expect(api.getDraft()[1]).toEqual({ kind: "text", text: " note" });
+    click(/Edit .*000001/);
+    check(/000001/);
+    expect(api.getDraft()).toEqual([{ kind: "text", text: " note" }]);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("reuses an existing space consistently when adding a batch before prose", async () => {
+    const { api, editor, calls, a, b } = await liveSetup();
+    const { editor: instance } = editor as HTMLElement & { editor: Editor };
+    act(() => {
+      api.insertText("Before  after");
+      instance.commands.setTextSelection(8);
+    });
+    choose(/^基金筛选/);
+    const { syncChoices } = calls.at(-1)!;
+    act(() => syncChoices([a, b], { suffix: " " }));
+    await waitFor(() => expect(editor.textContent).toBe("Before A B after"));
+    act(() => syncChoices([a], { suffix: " " }));
+    expect(api.getDraft()).toMatchObject([{ text: "Before " }, { label: "A" }, { text: " after" }]);
+    act(() => syncChoices([]));
+    expect(api.getDraft()).toEqual([{ kind: "text", text: "Before  after" }]);
+  });
+
+  it("adds a custom suffix only to new keys, including multiple choices in one undo step", async () => {
+    const { api, editor, calls, a, b } = await liveSetup();
+    choose(/^基金筛选/);
+    const { syncChoices, close } = calls.at(-1)!;
+    act(() => syncChoices([a, b], { suffix: ", " }));
+    const initial = api.getDraft();
+    expect(initial).toMatchObject([{ label: "A" }, { text: ", " }, { label: "B" }, { text: ", " }]);
+    act(() => syncChoices([a, b], { suffix: "\n" }));
+    expect(api.getDraft()).toEqual(initial);
+    act(() => syncChoices([a], { suffix: "\n" }));
+    expect(api.getDraft()).toEqual(initial.slice(0, 2));
+    act(() => syncChoices([a, b], { suffix: "\r\n" }));
+    expect(api.getDraft()).toMatchObject([{ label: "A" }, { text: ", " }, { label: "B" }, { text: "\n" }]);
+    act(() => syncChoices([]));
+    expect(api.getDraft()).toEqual([]);
+    act(() => { syncChoices([a, b], { suffix: " " }); close(); });
+    expect(api.getDraft()).toHaveLength(4);
+    fireEvent.keyDown(editor, { key: "z", code: "KeyZ", ctrlKey: true });
+    expect(api.getDraft()).toEqual([]);
   });
 
   it("saves fund selections once and reopens the whole selection after closing or cancelling edits", async () => {
@@ -520,11 +593,11 @@ describe("live picker", () => {
     };
     act(() => { instance.commands.selectAll(); });
     fireEvent.copy(editor, { clipboardData });
-    expect(data.get("text/plain")).toBe("[stock:000001][stock:600519]");
-    expect([...data.values()].join(" ")).not.toContain("groupId");
-    act(() => { instance.commands.setTextSelection(3); });
+    expect(data.get("text/plain")).toBe("[stock:000001] [stock:600519] ");
+    expect([...data.values()].join(" ")).not.toMatch(/groupId|suffixOf/);
+    act(() => { instance.commands.setTextSelection(instance.state.doc.content.size - 1); });
     fireEvent.paste(editor, { clipboardData });
-    expect(api.getDraft()).toHaveLength(4);
+    expect(api.getDraft()).toHaveLength(2 * original.length);
     await waitFor(() => expect(screen.getAllByRole("button", { name: /Edit .*000001/ })).toHaveLength(2));
     fireEvent.click(screen.getAllByRole("button", { name: /Edit .*000001/ })[1]!);
     expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
@@ -533,13 +606,7 @@ describe("live picker", () => {
   });
 
   it("validates the full selection, keeps IDs on updates, and ignores stale callbacks", async () => {
-    const calls: LivePickerProps[] = [];
-    const { api, send, unregister } = await setup({
-      ...fundBinding, pickerInteraction: "live", validate: fundBinding.validate!,
-      Picker: (props) => { calls.push(props); return <span>Live</span>; },
-    });
-    const a = { key: "a", value: { ids: ["F01"] }, label: "A" };
-    const b = { key: "b", value: { ids: ["F02"] }, label: "B" };
+    const { api, send, unregister, calls, a, b } = await liveSetup();
     act(() => api.insertText("Compare "));
     choose(/^基金筛选/);
     const first = calls.at(-1)!;

@@ -1,8 +1,10 @@
 import type { Editor } from "@tiptap/core";
+import { Fragment } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { createReference, type RegisteredCommand } from "../catalog";
-import { createId, type CommandReference, type LiveChoice } from "../contract";
-import { dispatchEdit } from "./document";
+import { createId, type CommandReference, type DraftPart, type LiveChoice } from "../contract";
+import { dispatchEdit, draftContent } from "./document";
+import { afterSuffix, removeSuffixes, suffixOwner } from "./liveSuffix";
 
 interface Member {
   key: string;
@@ -16,15 +18,45 @@ function choiceKey(ref: CommandReference) {
 }
 
 function patchMembers(tr: Transaction, members: Member[], next: Map<string, CommandReference>) {
+  const removed = new Set<string>();
   // Work backwards so removing an atom cannot shift any remaining positions.
   for (let i = members.length - 1; i >= 0; i--) {
-    const { key, pos } = members[i]!;
+    const { key, pos, ref: old } = members[i]!;
     const ref = next.get(key);
-    if (!ref) { tr.delete(pos, pos + 1); continue; }
+    if (!ref) { removed.add(old.refId); tr.delete(pos, pos + 1); continue; }
     const node = tr.doc.nodeAt(pos)!;
     if (!node.hasMarkup(node.type, ref, node.marks)) { tr.setNodeMarkup(pos, undefined, ref); }
     next.delete(key);
   }
+  removeSuffixes(tr, removed);
+}
+
+function insertReferences(tr: Transaction, at: number, refs: CommandReference[], suffix: string) {
+  if (!refs.length) { return at; }
+  const draft: DraftPart[] = [];
+  for (const ref of refs) {
+    draft.push({ kind: "ref", ...ref });
+    if (suffix) { draft.push({ kind: "text", text: suffix, suffixOf: ref.refId }); }
+  }
+  const schema = tr.doc.type.schema;
+  const content = Fragment.fromArray(draftContent(draft).map((node) => schema.nodeFromJSON(node)));
+  tr.insert(at, content);
+  return at + content.size;
+}
+
+function appendReferences(tr: Transaction, at: number, refs: CommandReference[], suffix: string) {
+  const first = refs[0];
+  if (!first) { return at; }
+  const { nodeBefore, nodeAfter } = tr.doc.resolve(at);
+  if (!suffix || suffix.trim() || !nodeAfter?.text?.startsWith(suffix) || suffixOwner(nodeAfter)) {
+    return insertReferences(tr, at, refs, suffix);
+  }
+  // Reuse a user-owned gap exactly once, just as if the choices arrived one at a time.
+  if (nodeBefore?.attrs.live?.groupId === first.live?.groupId) {
+    return insertReferences(tr, at + suffix.length, refs, suffix);
+  }
+  const end = insertReferences(tr, at, [first], "");
+  return insertReferences(tr, end + suffix.length, refs.slice(1), suffix);
 }
 
 /** One opening owns one group. Only its references participate, even when text separates them. */
@@ -55,7 +87,7 @@ export class LiveSelection {
     this.members = members;
     for (const { key, ref } of members) { this.ids.set(key, ref.refId); }
     const last = members.at(-1);
-    return last ? last.pos + 1 : undefined;
+    return last ? afterSuffix(editor.state.doc, last.pos + 1, last.ref.refId) : undefined;
   }
 
   get choices(): LiveChoice[] {
@@ -75,13 +107,12 @@ export class LiveSelection {
     return next;
   }
 
-  sync(editor: Editor, anchor: number, choices: readonly LiveChoice[]) {
+  sync(editor: Editor, anchor: number, choices: readonly LiveChoice[], suffix = "") {
+    if (typeof suffix !== "string") { throw new Error("Invalid live picker suffix."); }
     const next = this.validate(choices);
     const tr = editor.state.tr;
     patchMembers(tr, this.members, next);
-    const at = tr.mapping.map(anchor);
-    const additions = Array.from(next.values(), (ref) => editor.schema.node("commandReference", ref));
-    if (additions.length) { tr.insert(at, additions); }
-    if (tr.docChanged) { dispatchEdit(editor, tr, at + additions.length); }
+    const caret = appendReferences(tr, tr.mapping.map(anchor), [...next.values()], suffix.replace(/\r\n?/g, "\n"));
+    if (tr.docChanged) { dispatchEdit(editor, tr, caret); }
   }
 }
