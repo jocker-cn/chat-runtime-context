@@ -121,6 +121,7 @@ export function CommandComposer({
       )}
       {picker && root.current && (
         <PickerDialog anchor={root.current} session={picker} error={pickerError}
+          syncChoices={(choices) => session.syncChoices(picker, choices)}
           confirm={(choice) => session.confirm(picker, choice)} cancel={(focus) => session.cancelPicker(picker, focus)}/>
       )}
       {children}

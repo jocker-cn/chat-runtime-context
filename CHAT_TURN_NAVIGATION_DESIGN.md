@@ -28,8 +28,8 @@
 
 | 操作 | 已实现 | 范围 |
 | --- | --- | --- |
-| 打开菜单 | `/` 仅内部功能，`@` 搜索已启用的内部与外部命令。可用键盘确认或取消 | 确认后可追加正文或插入一到多个引用，取消不写入 |
-| 内置股票工具 | Stock Screener 按条件生成可编辑的问句。Stock list 支持搜索和多选 A 股 | 股票名单使用 60 只样本。问句和股票代码以正文发送，无实时行情请求 |
+| 打开菜单 | `/` 仅内部功能，`@` 搜索已启用的内部与外部命令。可用键盘确认或取消 | 选择器支持确认后写入和实时同步，均不会自动发送 |
+| 内置股票工具 | Stock Screener 按条件生成可编辑的问句。Stock list 支持搜索、实时勾选和按组重选 A 股 | 股票名单使用 60 只样本。问句和股票代码以正文发送，无实时行情请求 |
 | 插件管理 | 已发布的插件、Skill 和 MCP 服务在[管理工作台](#2410-插件管理与聊天示例)中打开详情。新增、编辑和临时草稿使用弹窗 | 后端保存发布版本。插件按 Skill、MCP、Agent、其他分组添加资源 |
 | 模型与工具 | 输入框右下角显示 DeepSeek，可用滑条切换 Fast 和 DeepThink，上方是联网搜索、数据分析和文件检索开关 | 仅在当前输入框预览，不影响模型请求、命令目录和 MCP 权限 |
 | 发送 | 带版本的插件和命令 ID 随结构化消息提交。后端处理 Skill、基金、内置投研角色和显式 MCP 工具 | 基金目录使用示例数据。用户自定义 Agent 编排仍待实现 |
@@ -1567,9 +1567,9 @@ completed（整个循环结束后一次）
 | 用户操作 | 选中时 | 草稿中留下什么 | 点击发送时 |
 | --- | --- | --- | --- |
 | `@风险检查` | 插入引用，不弹窗、不自动预览 | `[风险检查]` | 带上版本化引用，不执行额外前端逻辑 |
-| `@基金筛选` | 打开选择器，确认前不插入任何工具节点 | 确认后才有 `[基金 A、基金 B]`，取消则没有 | 读取最终选中的 ID，生成后端参数 |
+| `@基金筛选` | 打开选择器，实时同步勾选 | 合并为 `[基金 A、基金 B]`，点击标签恢复勾选，点取消恢复打开前的选项 | 读取最终选中的 ID，生成后端参数 |
 | `/Stock Screener` | 打开条件选股，预览问句可手动修改 | 确认后把问句追加到已有正文末尾 | 作为普通文本发送 |
-| `/Stock list` | 按市场、代码或名称选股 | 每只股票生成独立引用，如 `[平安银行....000001]` | 在原位置写入 `[stock:000001]`，前导零保留 |
+| `/Stock list` | 按市场、代码或名称选股 | 勾选立即插入、取消勾选立即删除，每只股票生成独立引用，如 `[平安银行....000001]` | 在原位置写入 `[stock:000001]`，前导零保留 |
 | `/紧凑模式` | 切换显示密度并反馈当前状态，关闭提示不会改变显示密度 | 保留原正文，不插入引用 | 不参与发送 |
 
 这些命令使用同一个注册表。**入口决定能找到什么，注册声明决定选中后做什么，发送只处理草稿里仍然存在的引用。**
@@ -1626,7 +1626,7 @@ completed（整个循环结束后一次）
 }
 ```
 
-发布时固定配置版本，实时资源按业务含义处理。上例固定第 3 版风险检查规则。基金选择器记录确认时的基金 ID，不冻结行情，也不在发送时重新跑一遍筛选扩大选中范围。
+发布时固定配置版本，实时资源按业务含义处理。上例固定第 3 版风险检查规则。基金选择器实时记录勾选的基金 ID，不冻结行情，也不在发送时重新跑一遍筛选扩大选中范围。
 
 这里 `quotes` 只作为插件内部依赖。若要让用户直接选行情查询，另加一条绑定它的命令。内置功能也用同一格式，例如内置插件的 `{ "id": "compact", "name": "Compact mode", "aliases": ["紧凑模式", "聊天"], "select": "action" }`，由宿主绑定执行函数。
 
@@ -1661,10 +1661,10 @@ type CommandBehavior =
 | `select` | 注册方提供什么 | 宿主负责什么 |
 | --- | --- | --- |
 | `reference` | 资源绑定与名称 | 在触发位置插入一个引用。无额外请求、弹窗、预览或自动发送。 |
-| `picker` | 选择组件。生成引用时需提供值校验器，可选再次编辑 | 关闭候选菜单，移除本次触发串并记住位置。确认后追加普通文本或一次写入全部通过校验的结果引用。取消、Esc、遮罩关闭均不写入。 |
+| `picker` | 选择组件。生成引用时需提供值校验器，可选再次编辑 | 移除本次触发串并记住位置。`pickerInteraction` 默认为 `"confirm"`，确认后追加文本或写入引用。`"live"` 按勾选变化实时同步引用。 |
 | `action` | `run`，例如切换紧凑模式或打开设置 | 调用一次并显示反馈。保留其余草稿，不产生引用，不允许配置发送钩子。需要确认的外部操作在实际执行前另行确认。 |
 
-选择器只接收本次交互所需参数。宿主提供对话框、关闭、焦点恢复与取消信号。业务组件自行管理检索、分页、选中项和错误，不接触 Tiptap。首次打开没有 `initial`，再次编辑传入原值副本。确认、取消只能有一个生效。校验失败时保留弹窗内的选择并显示原因。列表翻页或搜索后，已勾选项按 ID 保留。
+选择器只接收本次交互所需参数。宿主提供对话框、关闭、焦点恢复与取消信号。业务组件自行管理检索、分页和错误，不接触 Tiptap。默认确认模式首次打开没有 `initial`，再次编辑传入原值副本。确认、取消只能有一个生效。校验失败时保留弹窗内的选择并显示原因。列表翻页或搜索后，已勾选项按 ID 保留。
 
 ```ts
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
@@ -1676,6 +1676,13 @@ type PickerProps<T> = {
   signal: AbortSignal
   confirm(result: { kind: "text"; text: string } | Choice<T> | Choice<T>[]): void
   cancel(): void
+}
+
+type LivePickerProps<T> = {
+  choices: readonly (Choice<T> & { key: string })[]
+  signal: AbortSignal
+  syncChoices(choices: readonly (Choice<T> & { key: string })[]): void
+  close(): void
 }
 
 type DraftView = readonly (
@@ -1696,12 +1703,13 @@ type Prepared =
   | { kind: "error"; message: string }
 ```
 
-以下是「基金筛选」的注册示意。`research` 是上一节的清单。`FundPicker` 确认时传出 `{ label: "基金 A、基金 B", value: { ids: ["F01", "F02"] } }`。即使用户在弹窗里选中了两条记录，只要未点确认，输入框仍没有基金引用。
+以下是「基金筛选」的注册示意。`research` 是上一节的清单。[FundPicker](src/chat/demo/extension-poc/plugins/research.tsx) 每次变更调用 `syncChoices`，两只基金对应一项 `{ key: "funds", label: "基金 A、基金 B", value: { ids: ["F01", "F02"] } }`。从 `choices` 读取当前值。加入输入框或更新选择只关闭弹窗，取消时先同步打开前的快照。
 
 ```ts
 const unregister = catalog.register(research, {
   screen: {
     Picker: FundPicker,
+    pickerInteraction: "live",
     validate: isFundSelection,
     async prepareSubmit({ value, signal }) {
       const ids = [...new Set(value.ids)]
@@ -1760,8 +1768,8 @@ const unregister = catalog.register(research, {
 ```text
 键入 / 或 @ → 目录查询 → 选择一条命令
                          ├─ reference → 原位插入引用
-                         ├─ picker    → 弹窗 → 确认后插入或替换引用
-                         │                   └ 取消则保留原稿中的其他内容
+                         ├─ picker    → confirm → 确认后写入，取消不写入
+                         │              live    → 勾选时同步，关闭后保留
                          └─ action    → 立即执行并返回编辑器
 
 点击发送 → 导出有序草稿 → 校验 → 按引用准备提交内容 → 一次提交
@@ -1784,10 +1792,10 @@ const unregister = catalog.register(research, {
 
 #### 引用、弹窗和编辑
 
-- 使用行内原子节点 `commandReference`。属性为 `{ refId, pluginId, revision, commandId, label, value }`。`value` 只保留可校验的最小选择数据，静态引用用 `null`。大结果用有权限和有效期约束的结果 ID，不塞整个列表。禁止把函数、凭据、完整配置或组件放进节点。
+- 使用行内原子节点 `commandReference`。基本属性为 `{ refId, pluginId, revision, commandId, label, value }`。实时选择额外保留 `live: { groupId, key }`，仅用于编辑和回显，不进入模型请求。`value` 只保留可校验的最小选择数据，静态引用用 `null`。大结果用有权限和有效期约束的结果 ID，不塞整个列表。禁止把函数、凭据、完整配置或组件放进节点。
 - 普通引用原位插入。支持一条消息混用多个插件和多次同名选择。编辑某个基金引用只更新它自己的 `refId`，取消编辑保留原值。未声明 `editable` 的引用仅可选中和删除，不弹窗、不重放命令。
-- 首次弹窗只清除本次查询，并在编辑器内部保留临时书签。用 [ProseMirror 位置映射](https://github.com/ProseMirror/prosemirror-transform/blob/master/src/map.ts)随事务更新书签。确认时核对当前草稿、调用实例和锚点，成功后一次事务写回并恢复焦点。锚点被删、旧弹窗被替换、会话切换或卸载时取消本次调用，晚到回调不得写到新位置。
-- Backspace 整体删掉引用，撤销或重做同时恢复标签和绑定。外部粘贴按普通文字处理，不能从 HTML 属性或同名文本推断执行身份。可信的内部复制生成新的 `refId`。恢复历史或切回草稿时只重建节点和可用状态，不触发选择、预处理或执行。
+- 首次弹窗只清除本次查询，并在编辑器内部保留临时书签。用 [ProseMirror 位置映射](https://github.com/ProseMirror/prosemirror-transform/blob/master/src/map.ts)随事务更新书签。默认模式在确认时核对当前草稿、调用实例和锚点，成功后一次事务写回并恢复焦点。锚点被删、旧弹窗被替换、会话切换或卸载时取消本次调用，晚到回调不得写到新位置。
+- Backspace 整体删掉引用，撤销或重做同时恢复标签和绑定。外部粘贴按普通文字处理，不能从 HTML 属性或同名文本推断执行身份。可信的内部粘贴生成新的 `refId` 和分组 ID。恢复历史或切回草稿时只重建节点和可用状态，不触发选择、预处理或执行。
 - 发送按文档树依次读取文字、换行与节点，不能只取纯文本或最后一个引用。普通消息照常发送。只有工具引用时提示补充问题。声明了 `formatText` 的股票引用会产生正文，可单独发送。
 
 ### 23.5 评审与验收
@@ -1832,7 +1840,8 @@ const unregister = catalog.register(research, {
 [股票插件](src/features/stocks/commands/index.ts)在 `manifest.commands` 定义稳定 ID、名称、别名、操作方式和资源，`bindings` 按 ID 绑定组件。`stockCommands` 从股票模块导出，[紧凑模式](src/chat/demo/extension-poc/plugins/compact.ts)由聊天页提供。宿主 [ExtensionPocPage](src/chat/demo/extension-poc/ExtensionPocPage.tsx) 在 `usePluginCatalog` 的 `internal` 列表注册。通过 `/` 或 `@` 均可搜索。后台发布的插件不能覆盖该命名空间。
 
 - Stock Screener 参考[同花顺问财的条件选股](https://www.iwencai.com/screener)，把 66 个指标分成技术面、行情面、基本面、财务面、阶段表现、特色数据。选择下拉项会拼接问句，再选同一项可移除，数值区间同组替换。确认时返回 `{ kind: "text", text }`，只在草稿末尾追加文本。筛选条件由[本地规则](src/features/stocks/commands/conditions.ts)生成，确认不会自动发消息或请求行情。
-- Stock list 返回按勾选顺序排列的 `Choice[]`。每个 `value` 为六位代码字符串，`validate(value, label)` 核对名称和代码。校验完成后用同一事务插入，每只保留独立的 `refId`。`formatText` 保证纯文本复制和消息正文中的代码一致。与 Skill 等混用时，代码仍在有序 `parts` 的文本段中。历史中的 `commandDraft` 用于显示与重新编辑，模型只读取消息文本。
+- [实时选择](src/features/plugin-command/composer/livePicker.ts)由绑定声明 `pickerInteraction: "live"`，打开新命令时新建一组，点击已有标签时只读取同一命令、版本和组的存活引用。插件传入包含稳定 `key` 的完整选择，核心先整体校验，再按键更新、移除或追加，单次同步可一次撤销。空数组清空本组。更新期间保留弹窗和焦点，关闭、Esc 或点外部保留当前选择，过期回调失效。
+- [Stock list](src/features/stocks/commands/StockList.tsx) 使用六位代码作为 `key` 和 `value`，`validate(value, label)` 核对名称和代码。每只股票保留独立的 `refId`，点击任一标签恢复同组选择，确认只关闭弹窗。`formatText` 保证纯文本复制和消息正文中的代码一致。与 Skill 等混用时，代码仍在有序 `parts` 的文本段中。历史中的 `commandDraft` 用于显示与重新编辑，模型只读取消息文本。
 - 已用浏览器验证单项编辑、批量撤销、搜索、多选、复制和刷新后重新编辑。A/B 请求和 Redis 模型历史均验证了 `[stock:000001][stock:600519]`。静态名单仅用于交互，不提供证券行情。
 
 #### 输入框的模型与工具预览

@@ -53,7 +53,24 @@ export interface PickerProps<T = Json> {
   cancel(): void;
 }
 
-export type CommandReference = CommandKey & Choice & { refId: string };
+/** A stable, plugin-owned key identifies an option within a single live selection. */
+export interface LiveChoice<T = Json> extends Choice<T> {
+  key: string;
+}
+
+export interface LivePickerProps<T = Json> {
+  readonly choices: readonly LiveChoice<T>[];
+  signal: AbortSignal;
+  /** Submit the whole selection. An empty list clears just this picker group. */
+  syncChoices(choices: readonly LiveChoice<T>[]): void;
+  close(): void;
+}
+
+export type CommandReference = CommandKey & Choice & {
+  refId: string;
+  /** Editor metadata only. Never part of the model request. */
+  live?: { groupId: string; key: string };
+};
 export type TextPart = { kind: "text"; text: string };
 export type DraftPart = TextPart | ({ kind: "ref" } & CommandReference);
 export type CommandDraft = readonly DraftPart[];
@@ -95,12 +112,11 @@ export interface ReferenceContentProps {
   invalid: boolean;
 }
 
-export interface CommandBinding {
+interface BindingOptions {
   /** Host-owned presentation, never serialized into a manifest, draft or model request. */
   pickerPresentation?: PickerPresentation;
   referenceClassName?: string;
   ReferenceContent?: ComponentType<ReferenceContentProps>;
-  Picker?: ComponentType<PickerProps>;
   /** Legacy full width preset. Explicit pickerPresentation.width takes precedence. */
   pickerSize?: "wide";
   /** Required for pickers that insert references. Text-only pickers need no stored value. */
@@ -110,6 +126,12 @@ export interface CommandBinding {
   prepareSubmit?(input: PrepareInput): Prepared | Promise<Prepared>;
   run?(input: { signal: AbortSignal }): string | void | Promise<string | void>;
 }
+
+export type CommandBinding = BindingOptions & (
+  | { pickerInteraction?: "confirm"; Picker?: ComponentType<PickerProps> }
+  | { pickerInteraction: "live"; Picker: ComponentType<LivePickerProps>; validate(value: Json, label: string): boolean }
+);
+
 export type PluginBindings = Record<string, CommandBinding>;
 export type SubmissionPart =
   | TextPart

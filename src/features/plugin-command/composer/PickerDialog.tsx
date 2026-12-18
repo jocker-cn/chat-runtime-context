@@ -1,7 +1,8 @@
 import { Component, useEffectEvent, useId, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { RegisteredCommand } from "../catalog";
-import type { CommandReference, PickerResult } from "../contract";
+import type { LiveSelection } from "./livePicker";
+import type { CommandReference, LiveChoice, PickerResult } from "../contract";
 import { openPicker } from "./pickerPosition";
 import styles from "./Composer.module.css";
 
@@ -10,6 +11,7 @@ export interface PickerSession {
   controller: AbortController;
   anchor: number;
   previous?: CommandReference;
+  live?: LiveSelection;
 }
 
 interface PickerProps {
@@ -17,6 +19,7 @@ interface PickerProps {
   session: PickerSession;
   error?: string;
   confirm(result: PickerResult): void;
+  syncChoices(choices: readonly LiveChoice[]): void;
   cancel(restoreFocus?: boolean): void;
 }
 
@@ -27,12 +30,11 @@ function clickedBackdrop(event: MouseEvent<HTMLDialogElement>) {
   return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
 }
 
-export function PickerDialog({ anchor, session, error, confirm, cancel }: PickerProps) {
+export function PickerDialog({ anchor, session, error, confirm, syncChoices, cancel }: PickerProps) {
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const { entry, previous, controller } = session;
-  const Picker = entry.binding.Picker!;
-  const { pickerPresentation, pickerSize } = entry.binding;
+  const { pickerPresentation, pickerSize, pickerInteraction, Picker } = entry.binding;
   const width = pickerPresentation?.width ?? (pickerSize === "wide" ? "var(--picker-anchor-width, 100%)" : undefined);
 
   const dismiss = useEffectEvent(() => cancel(false));
@@ -61,7 +63,11 @@ export function PickerDialog({ anchor, session, error, confirm, cancel }: Picker
           <button type="button" aria-label="Close picker" onClick={() => cancel()}>×</button>
         </header>
         <PickerBoundary>
-          <Picker initial={previous?.value} signal={controller.signal} confirm={confirm} cancel={() => cancel()}/>
+          {pickerInteraction === "live" ? (
+            <Picker choices={session.live!.choices} signal={controller.signal} syncChoices={syncChoices} close={() => cancel()}/>
+          ) : Picker && (
+            <Picker initial={previous?.value} signal={controller.signal} confirm={confirm} cancel={() => cancel()}/>
+          )}
         </PickerBoundary>
         {error && <p role="alert" className={styles.error}>{error}</p>}
       </div>

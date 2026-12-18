@@ -45,6 +45,18 @@ describe("Plugin registration", () => {
         ...fundBinding, pickerPresentation: { mode: "dialog", width },
       } })).toThrow(/Invalid picker width/);
     }
+    expect(() => catalog.register(research, { screen: {
+      ...fundBinding, pickerInteraction: "unknown" as "live",
+    } })).toThrow(/Invalid picker interaction/);
+    expect(() => catalog.register(research, { screen: fundBinding, check: {
+      pickerInteraction: "confirm",
+    } })).toThrow(/Only picker commands/);
+    const liveText = { ...research, commands: [
+      { id: "screen", name: "Select", resource: "funds", select: "picker", submit: "text" } as const,
+    ] };
+    expect(() => catalog.register(liveText, { screen: {
+      pickerInteraction: "live", Picker: () => null, validate: undefined!,
+    } })).toThrow(/validator is missing/);
     expect(() => catalog.register(compact, { compact: {
       run() {}, ReferenceContent: () => null,
     } })).toThrow(/Actions do not insert/);

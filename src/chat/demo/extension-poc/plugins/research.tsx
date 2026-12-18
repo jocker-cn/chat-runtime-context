@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { CommandBinding, Json, PickerProps, PluginManifest } from "../../../../features/plugin-command";
+import type { CommandBinding, Json, LivePickerProps, PluginManifest } from "../../../../features/plugin-command";
 import styles from "../../../../features/plugin-management/plugins/Pickers.module.css";
 
 export const research: PluginManifest = {
@@ -32,11 +32,24 @@ function isSelection(value: Readonly<Json> | undefined): value is { ids: string[
     && value.ids.every((id) => funds.some((fund) => fund.id === id));
 }
 
-function FundPicker({ initial, confirm, cancel }: PickerProps) {
-  const [ids, setIds] = useState(() => isSelection(initial) ? [...initial.ids] : []);
+function FundPicker({ choices, syncChoices, close }: LivePickerProps) {
+  const [original] = useState(choices);
   const [filter, setFilter] = useState("");
+  const value = choices[0]?.value;
+  const ids = isSelection(value) ? value.ids : [];
   const visible = funds.filter(({ name, category, id }) =>
     `${name} ${category} ${id}`.toLowerCase().includes(filter.trim().toLowerCase()));
+
+  function select(next: string[]) {
+    const label = next.map((id) => funds.find((fund) => fund.id === id)!.name).join("、");
+    syncChoices(next.length ? [{ key: original[0]?.key ?? "funds", label, value: { ids: next } }] : []);
+  }
+
+  function cancel() {
+    syncChoices(original);
+    close();
+  }
+
   return (
     <div className={styles.picker}>
       <input type="search" aria-label="搜索基金" placeholder="搜索示例基金、类型或代码"
@@ -45,7 +58,7 @@ function FundPicker({ initial, confirm, cancel }: PickerProps) {
         {visible.map(({ id, name, category }) => (
           <label key={id}>
             <input type="checkbox" checked={ids.includes(id)}
-              onChange={(e) => setIds(e.target.checked ? [...ids, id] : ids.filter((item) => item !== id))}/>
+              onChange={(e) => select(e.target.checked ? [...ids, id] : ids.filter((item) => item !== id))}/>
             <span>{name}</span><small>{category} · {id}</small>
           </label>
         ))}
@@ -54,16 +67,14 @@ function FundPicker({ initial, confirm, cancel }: PickerProps) {
       <footer>
         <small>已选 {ids.length} 只</small>
         <button type="button" onClick={cancel}>取消</button>
-        <button type="button" disabled={!ids.length} onClick={() => confirm({
-          label: ids.map((id) => funds.find((fund) => fund.id === id)!.name).join("、"),
-          value: { ids },
-        })}>{initial ? "更新选择" : "加入输入框"}</button>
+        <button type="button" disabled={!ids.length && !original.length} onClick={close}>{original.length ? "更新选择" : "加入输入框"}</button>
       </footer>
     </div>
   );
 }
 
-export const fundBinding: CommandBinding = {
+export const fundBinding = {
+  pickerInteraction: "live",
   Picker: FundPicker,
   pickerPresentation: { mode: "popover", placement: "auto", width: 440 },
   validate: isSelection,
@@ -71,4 +82,4 @@ export const fundBinding: CommandBinding = {
     if (!isSelection(value)) { return { kind: "error", message: "Some funds are unavailable. Select again." }; }
     return { kind: "intent", args: { fundIds: [...value.ids] } };
   },
-};
+} satisfies CommandBinding;

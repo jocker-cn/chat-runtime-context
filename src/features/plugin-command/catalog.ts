@@ -76,13 +76,16 @@ function validatePresentation(presentation: CommandBinding["pickerPresentation"]
 }
 
 function validatePicker(item: Command, binding: CommandBinding | undefined, fail: Fail) {
-  const presentation = binding?.pickerPresentation;
-  validatePresentation(presentation, fail);
+  const { pickerPresentation, pickerInteraction } = binding ?? {};
+  validatePresentation(pickerPresentation, fail);
+  if (pickerInteraction !== undefined && pickerInteraction !== "live" && pickerInteraction !== "confirm") {
+    fail("Invalid picker interaction.");
+  }
   if (item.select === "picker") {
-    if (!binding?.Picker || ((item.submit !== "text" || item.editable || binding.formatText)
-      && typeof binding.validate !== "function")) { fail("A picker or validator is missing."); }
+    const needsValue = item.submit !== "text" || item.editable || binding?.formatText || pickerInteraction === "live";
+    if (!binding?.Picker || (needsValue && typeof binding.validate !== "function")) { fail("A picker or validator is missing."); }
     if (binding?.formatText && item.submit !== "text") { fail("Only text submissions support custom formatting."); }
-  } else if (binding?.Picker || binding?.validate || binding?.pickerSize || presentation || binding?.formatText) {
+  } else if (binding?.Picker || binding?.validate || binding?.pickerSize || pickerPresentation || pickerInteraction || binding?.formatText) {
     fail("Only picker commands can provide a picker and validator.");
   }
 }

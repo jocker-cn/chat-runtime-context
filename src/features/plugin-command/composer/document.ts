@@ -63,7 +63,7 @@ const referenceView = ReactNodeViewRenderer(EditorReference, {
 });
 
 function referenceAttributes() {
-  return Object.fromEntries(["refId", "pluginId", "revision", "commandId", "label", "value"]
+  return Object.fromEntries(["refId", "pluginId", "revision", "commandId", "label", "value", "live"]
     .map((name) => [name, { default: null, rendered: false }]));
 }
 
@@ -90,8 +90,14 @@ function appendDraftText(draft: DraftPart[], text: string) {
   else { draft.push({ kind: "text", text }); }
 }
 
-function readReference(ref: CommandReference): DraftPart {
-  return { kind: "ref", ...commandKey(ref), refId: ref.refId, label: ref.label, value: structuredClone(ref.value) };
+function referenceAttrs(ref: CommandReference, copies?: Map<string, string>): CommandReference {
+  const refId = copies ? createId() : ref.refId;
+  const attrs = { ...commandKey(ref), refId, label: ref.label, value: structuredClone(ref.value) };
+  if (!ref.live) { return attrs; }
+  const { groupId, key } = ref.live;
+  // Pasted groups stay editable together without sharing ownership with the original.
+  if (copies && !copies.has(groupId)) { copies.set(groupId, createId()); }
+  return { ...attrs, live: { groupId: copies?.get(groupId) ?? groupId, key } };
 }
 
 export function readDraft(doc: PMNode): DraftPart[] {
@@ -103,13 +109,14 @@ export function readDraft(doc: PMNode): DraftPart[] {
       first = false;
     } else if (node.isText) { appendDraftText(draft, node.text!); }
     else if (node.type.name === "hardBreak") { appendDraftText(draft, "\n"); }
-    else if (node.type.name === "commandReference") { draft.push(readReference(node.attrs as CommandReference)); }
+    else if (node.type.name === "commandReference") { draft.push({ kind: "ref", ...referenceAttrs(node.attrs as CommandReference) }); }
   });
   return draft;
 }
 
 export function draftContent(draft: CommandDraft, copy = false): JSONContent[] {
   const content: JSONContent[] = [];
+  const copies = copy ? new Map<string, string>() : undefined;
   for (const part of draft) {
     if (part.kind === "text") {
       part.text.split("\n").forEach((text, index) => {
@@ -117,8 +124,7 @@ export function draftContent(draft: CommandDraft, copy = false): JSONContent[] {
         if (text) { content.push({ type: "text", text }); }
       });
     } else {
-      const attrs = { ...commandKey(part), refId: copy ? createId() : part.refId, label: part.label, value: structuredClone(part.value) };
-      content.push({ type: "commandReference", attrs });
+      content.push({ type: "commandReference", attrs: referenceAttrs(part, copies) });
     }
   }
   return content;
@@ -147,16 +153,21 @@ export function appendText(editor: Editor, text: string) {
 }
 
 export function replaceRange(editor: Editor, range: CommandRange, draft: CommandDraft = [], removeId?: string) {
-  const tr = closeHistory(editor.state.tr);
+  const tr = editor.state.tr;
   const old = removeId && findReference(editor, removeId);
   if (old) { tr.delete(old.range.from, old.range.to); }
   const from = tr.mapping.map(range.from);
   const to = tr.mapping.map(range.to);
   const content = Fragment.fromArray(draftContent(draft).map((node) => editor.schema.nodeFromJSON(node)));
   tr.replaceWith(from, to, content);
-  tr.setSelection(TextSelection.near(tr.doc.resolve(from + content.size)));
-  editor.view.dispatch(tr.scrollIntoView());
+  dispatchEdit(editor, tr, from + content.size);
+  editor.view.focus();
+}
+
+/** Live pickers update the document and caret without moving focus out of the picker. */
+export function dispatchEdit(editor: Editor, tr: Transaction, caret: number) {
+  tr.setSelection(TextSelection.near(tr.doc.resolve(caret)));
+  editor.view.dispatch(closeHistory(tr).scrollIntoView());
   // Backspace immediately after insertion must be a separate undo step.
   editor.view.dispatch(closeHistory(editor.state.tr));
-  editor.view.focus();
 }

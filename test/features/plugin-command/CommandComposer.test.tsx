@@ -6,7 +6,7 @@ import { createRef, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CommandCatalog, CommandComposer, CommandMessageContent,
-  type CommandBinding, type CommandDraft, type CommandSubmission, type ComposerApi, type PickerProps,
+  type CommandBinding, type CommandDraft, type CommandSubmission, type ComposerApi, type LivePickerProps, type PickerProps,
   type PickerSide, type PickerSpace, type Prepared,
 } from "../../../src/features/plugin-command/composer";
 import { stockCommands } from "../../../src/features/stocks/commands";
@@ -188,7 +188,7 @@ describe("standalone CommandComposer", () => {
     act(() => api.insertText(" 对比 "));
     choose(/^基金筛选/);
     check(/基金 A/);
-    expect(api.getDraft()).toHaveLength(2);
+    expect(api.getDraft()[2]).toMatchObject({ value: { ids: ["F01"] } });
     click("取消");
     expect(api.getDraft()).toHaveLength(2);
     choose(/^基金筛选/);
@@ -283,11 +283,31 @@ describe("standalone CommandComposer", () => {
     expect(prompt).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the original initial, cancel and confirm flow for a default picker", async () => {
+    const calls: PickerProps[] = [];
+    const { api } = await setup({
+      validate: fundBinding.validate, prepareSubmit: fundBinding.prepareSubmit,
+      Picker: (props: PickerProps) => { calls.push(props); return <span>Confirm</span>; },
+    });
+    choose(/^基金筛选/);
+    expect(api.getDraft()).toEqual([]);
+    act(() => calls.at(-1)!.confirm({ label: "A", value: { ids: ["F01"] } }));
+    const saved = api.getDraft();
+    const chip = await screen.findByRole("button", { name: "Edit A" });
+    fireEvent.click(chip);
+    expect(calls.at(-1)!.initial).toEqual({ ids: ["F01"] });
+    act(() => calls.at(-1)!.cancel());
+    expect(api.getDraft()).toEqual(saved);
+    fireEvent.click(chip);
+    act(() => calls.at(-1)!.confirm({ label: "B", value: { ids: ["F02"] } }));
+    expect(api.getDraft()).toMatchObject([{ ...saved[0], label: "B", value: { ids: ["F02"] } }]);
+  });
+
   it("keeps the exact document after a failed preparation and ignores stale/duplicate confirms", async () => {
     const calls: PickerProps[] = [];
     const prepare = vi.fn().mockResolvedValueOnce({ kind: "text", text: "ok" }).mockResolvedValueOnce({ kind: "error", message: "需要重选" });
     const { api, send, unmount } = await setup({ ...fundBinding, prepareSubmit: prepare,
-      Picker: (props) => { calls.push(props); return <p>测试</p>; },
+      pickerInteraction: "confirm", Picker: (props) => { calls.push(props); return <p>测试</p>; },
     });
     act(() => api.insertText("问"));
     const choice = { label: "A", value: { ids: ["F01"] } };
@@ -342,6 +362,218 @@ describe("standalone CommandComposer", () => {
     click("Send");
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(send.mock.calls[0]![0].text).toBe("提问补充");
+  });
+});
+
+describe("live picker", () => {
+  async function stockSetup() {
+    const result = await setup();
+    act(() => { result.catalog.register(stockCommands.manifest, stockCommands.bindings); });
+    const { editor: instance } = result.editor as HTMLElement & { editor: Editor };
+    return { ...result, instance };
+  }
+
+  it("updates the trigger position immediately, preserves focus and keeps changes on Escape", async () => {
+    const { api, instance, editor, send } = await stockSetup();
+    act(() => {
+      instance.commands.insertContent("Before  after");
+      instance.commands.setTextSelection(8);
+      instance.commands.insertContent("@Stock list");
+    });
+    fireEvent.click(screen.getByRole("option", { name: /^Stock list/ }));
+    const input = screen.getByRole("searchbox");
+    const dialog = screen.getByRole("dialog");
+    check(/000001/);
+    expect(api.getDraft()).toMatchObject([{ text: "Before " }, { value: "000001" }, { text: " after" }]);
+    const first = api.getDraft()[1];
+    fireEvent.change(input, { target: { value: "600519" } });
+    check(/600519/);
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(api.getDraft()[1]).toEqual(first);
+    check(/600519/);
+    expect(api.getDraft()).toEqual([{ kind: "text", text: "Before " }, first, { kind: "text", text: " after" }]);
+    click("取消选择平安银行");
+    expect(api.getDraft()).toEqual([{ kind: "text", text: "Before  after" }]);
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    check(/600519/);
+    expect((button("Send") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(document.activeElement).toBe(editor);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    click("Send");
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0]![0]).toMatchObject({
+      text: "Before [stock:600519] after", parts: [{ kind: "text", text: "Before [stock:600519] after" }],
+    });
+    expect(JSON.stringify(send.mock.calls[0]![0])).not.toContain("groupId");
+  });
+
+  it("recovers the clicked group only, even for adjacent groups sharing the same code", async () => {
+    const { api, editor } = await stockSetup();
+    choose(/^Stock list/);
+    check(/600519/);
+    fireEvent.pointerDown(document.body);
+    const first = api.getDraft()[0];
+    choose(/^Stock list/);
+    expect(screen.getByRole("checkbox", { name: /600519/, checked: false })).toBeTruthy();
+    check(/600519/);
+    check(/000001/);
+    click("确认");
+    const saved = api.getDraft();
+    act(() => api.restoreDraft(saved));
+    fireEvent.click(await screen.findByRole("button", { name: /Edit .*000001/ }));
+    expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
+    check(/000001/);
+    expect(api.getDraft()).toEqual([first, saved[1]]);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    check(/300750/);
+    const beforeClear = api.getDraft();
+    click("清空");
+    expect(api.getDraft()).toEqual([first]);
+    expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(0);
+    click("Close picker");
+    fireEvent.keyDown(editor, { key: "z", code: "KeyZ", ctrlKey: true });
+    expect(api.getDraft()).toEqual(beforeClear);
+    fireEvent.keyDown(editor, { key: "Backspace", code: "Backspace", keyCode: 8 });
+    expect(api.getDraft()).toEqual([first, saved[1]]);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /Edit .*600519/ })).toHaveLength(2));
+    fireEvent.click(screen.getAllByRole("button", { name: /Edit .*600519/ })[1]!);
+    expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(1);
+    expect(screen.getByRole("checkbox", { name: /300750/, checked: false })).toBeTruthy();
+  });
+
+  it("preserves intervening prose and other commands when editing or clearing a live group", async () => {
+    const { api, instance } = await stockSetup();
+    choose(/^Stock list/);
+    check(/000001/);
+    check(/600519/);
+    click("确认");
+    act(() => {
+      instance.commands.setTextSelection(2);
+      api.insertText(" vs ");
+    });
+    choose(/^风险检查/);
+    const other = api.getDraft()[2];
+    fireEvent.click(await screen.findByRole("button", { name: /Edit .*000001/ }));
+    check(/000001/);
+    check(/300750/);
+    expect(api.getDraft()).toMatchObject([{ text: " vs " }, other!, { value: "600519" }, { value: "300750" }]);
+    click("清空");
+    expect(api.getDraft()).toEqual([{ kind: "text", text: " vs " }, other]);
+  });
+
+  it("saves fund selections once and reopens the whole selection after closing or cancelling edits", async () => {
+    const { api } = await setup();
+    choose(/^基金筛选/);
+    check(/基金 A/);
+    check(/基金 B/);
+    const saved = api.getDraft();
+    expect(saved).toMatchObject([{ label: "基金 A、基金 B", value: { ids: ["F01", "F02"] } }]);
+    click("加入输入框");
+    expect(api.getDraft()).toEqual(saved);
+    fireEvent.click(await screen.findByRole("button", { name: /Edit 基金 A、基金 B/ }));
+    expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
+    check(/基金 A/);
+    check(/基金 B/);
+    expect(api.getDraft()).toEqual([]);
+    check(/基金 C/);
+    click("取消");
+    expect(api.getDraft()).toEqual(saved);
+    fireEvent.click(await screen.findByRole("button", { name: /Edit 基金 A、基金 B/ }));
+    check(/基金 B/);
+    check(/基金 C/);
+    click("更新选择");
+    fireEvent.click(await screen.findByRole("button", { name: /Edit 基金 A、基金 C/ }));
+    expect(screen.getByRole("checkbox", { name: /基金 A/, checked: true })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: /基金 B/, checked: false })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: /基金 C/, checked: true })).toBeTruthy();
+    expect(api.getDraft()).toMatchObject([{ label: "基金 A、基金 C", value: { ids: ["F01", "F03"] } }]);
+  });
+
+  it("restores pre-live fund drafts without combining separate references to the same command", async () => {
+    const { api } = await setup();
+    const key = { kind: "ref" as const, pluginId: "research", commandId: "screen", revision: 7 };
+    const other = { ...key, refId: "old1", label: "基金 B", value: { ids: ["F02"] } };
+    act(() => api.restoreDraft([
+      other, { ...key, refId: "old2", label: "基金 A、基金 C", value: { ids: ["F01", "F03"] } },
+    ]));
+    fireEvent.click(await screen.findByRole("button", { name: /Edit 基金 A、基金 C/ }));
+    expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
+    expect(screen.getByRole("checkbox", { name: /基金 B/, checked: false })).toBeTruthy();
+    check(/基金 C/);
+    click("更新选择");
+    expect(api.getDraft()).toMatchObject([other, { refId: "old2", label: "基金 A", value: { ids: ["F01"] } }]);
+  });
+
+  it("pastes a distinct group without leaking live keys to the system clipboard", async () => {
+    const { api, editor, instance } = await stockSetup();
+    choose(/^Stock list/);
+    check(/000001/);
+    check(/600519/);
+    click("确认");
+    const original = api.getDraft();
+    const data = new Map<string, string>();
+    const clipboardData = {
+      setData: (type: string, value: string) => data.set(type, value),
+      getData: (type: string) => data.get(type) ?? "",
+    };
+    act(() => { instance.commands.selectAll(); });
+    fireEvent.copy(editor, { clipboardData });
+    expect(data.get("text/plain")).toBe("[stock:000001][stock:600519]");
+    expect([...data.values()].join(" ")).not.toContain("groupId");
+    act(() => { instance.commands.setTextSelection(3); });
+    fireEvent.paste(editor, { clipboardData });
+    expect(api.getDraft()).toHaveLength(4);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /Edit .*000001/ })).toHaveLength(2));
+    fireEvent.click(screen.getAllByRole("button", { name: /Edit .*000001/ })[1]!);
+    expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
+    click("清空");
+    expect(api.getDraft()).toEqual(original);
+  });
+
+  it("validates the full selection, keeps IDs on updates, and ignores stale callbacks", async () => {
+    const calls: LivePickerProps[] = [];
+    const { api, send, unregister } = await setup({
+      ...fundBinding, pickerInteraction: "live", validate: fundBinding.validate!,
+      Picker: (props) => { calls.push(props); return <span>Live</span>; },
+    });
+    const a = { key: "a", value: { ids: ["F01"] }, label: "A" };
+    const b = { key: "b", value: { ids: ["F02"] }, label: "B" };
+    act(() => api.insertText("Compare "));
+    choose(/^基金筛选/);
+    const first = calls.at(-1)!;
+    act(() => first.syncChoices([a]));
+    const saved = api.getDraft();
+    const ref = saved[1]!;
+    expect(ref.kind).toBe("ref");
+    act(() => first.syncChoices([b, { ...a, value: {} }]));
+    expect(screen.getByRole("alert").textContent).toMatch(/Invalid selection/);
+    expect(api.getDraft()).toEqual(saved);
+    act(() => first.syncChoices([a, a]));
+    expect(screen.getByRole("alert").textContent).toMatch(/unique/);
+    expect(api.getDraft()).toEqual(saved);
+    act(() => first.syncChoices([{ ...b, key: "a" }]));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(api.getDraft()[1]).toMatchObject({ refId: ref.kind === "ref" && ref.refId, label: "B", value: b.value });
+    act(() => first.close());
+    expect(first.signal.aborted).toBe(true);
+    choose(/^基金筛选/);
+    const second = calls.at(-1)!;
+    const before = api.getDraft();
+    act(() => { first.syncChoices([]); first.close(); });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    act(() => second.close());
+    click("Send");
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0]![0].parts[1]).toMatchObject({ kind: "intent", args: { fundIds: ["F02"] } });
+    act(() => api.restoreDraft(before));
+    choose(/^基金筛选/);
+    const stale = calls.at(-1)!;
+    act(() => unregister());
+    expect(stale.signal.aborted).toBe(true);
+    act(() => stale.syncChoices([a]));
+    expect(api.getDraft()).toEqual(before);
   });
 });
 
@@ -452,7 +684,7 @@ describe("picker placement", () => {
   });
 
   it("keeps clicks in the picker, including a React portal, away from the host focus handler", async () => {
-    const { editor, api } = await setup({ ...fundBinding, Picker: ({ confirm }) => (
+    const { editor, api } = await setup({ ...fundBinding, pickerInteraction: "confirm", Picker: ({ confirm }) => (
       <div>
         <input aria-label="Filter"/>
         {createPortal(<button type="button" onClick={() => confirm({ label: "基金 A", value: { ids: ["F01"] } })}>
@@ -492,7 +724,7 @@ describe("picker placement", () => {
   it("cancels on outside pointer or focus, aborts the picker and ignores late results", async () => {
     const calls: PickerProps[] = [];
     const { api, editor } = await setup({ ...fundBinding,
-      Picker: (props) => { calls.push(props); return <input aria-label="筛选"/>; },
+      pickerInteraction: "confirm", Picker: (props) => { calls.push(props); return <input aria-label="筛选"/>; },
     });
     act(() => api.insertText("保留"));
     const outside = document.createElement("button");

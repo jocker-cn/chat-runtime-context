@@ -329,7 +329,7 @@ describe("ExtensionPocPage", () => {
             args: { fundIds: ["F01", "F02"] } },
         ],
       });
-      expect(JSON.stringify(input)).not.toMatch(/"value"|"commandDraft"|risk-check|fund-catalog|prepareSubmit/);
+      expect(JSON.stringify(input)).not.toMatch(/"value"|"commandDraft"|risk-check|fund-catalog|prepareSubmit|groupId/);
     }
     expect(FakeSse.requests[0]!.input).toMatchObject({
       submissionId: FakeSse.requests[1]!.input.submissionId, parts: FakeSse.requests[1]!.input.parts,
@@ -445,12 +445,13 @@ describe("ExtensionPocPage", () => {
     click(/All tools/);
     fireEvent.click(screen.getByRole("option", { name: /^Stock list/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: /平安银行/ }));
+    await waitFor(() => expect(editor.textContent).toBe(prompt + "[平安银行....000001]"));
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "600519" } });
     fireEvent.click(screen.getByRole("checkbox", { name: /贵州茅台/ }));
-    expect(editor.textContent).toBe(prompt);
+    await waitFor(() => expect(editor.textContent).toBe(prompt + "[平安银行....000001][贵州茅台....600519]"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
     click("确认");
-    await waitFor(() => expect(editor.textContent).toContain("[平安银行....000001]"));
-    expect(editor.textContent).toContain("[贵州茅台....600519]");
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(editor.querySelectorAll("[data-command-ref] svg")).toHaveLength(2);
     expect(FakeSse.requests).toHaveLength(0);
     click("Send");
@@ -474,6 +475,9 @@ describe("ExtensionPocPage", () => {
     expect(editor.textContent).toContain("[贵州茅台....600519]");
     expect(editor.textContent).not.toContain("000001");
     expect(card.textContent).toContain("[平安银行....000001]");
+    fireEvent.click(await screen.findByRole("button", { name: /Edit .*600519/ }));
+    expect(screen.getByRole("checkbox", { name: /600519/, checked: true })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: /000001/, checked: false })).toBeTruthy();
   });
 
   it("replays saved reference labels and line breaks without resolving plugins or parsing plain text", async () => {

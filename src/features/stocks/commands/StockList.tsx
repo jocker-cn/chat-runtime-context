@@ -1,21 +1,21 @@
-import { useState } from "react";
-import type { CommandBinding, PickerProps, ReferenceContentProps } from "../../plugin-command";
-import { stocks, StockSelector, stockChoices, stockLabel } from "..";
+import type { CommandBinding, LivePickerProps, ReferenceContentProps } from "../../plugin-command";
+import { stocks, StockSelector, stockLabel } from "..";
 import styles from "./Stocks.module.css";
 
-function StockList({ initial, confirm, cancel }: PickerProps) {
-  const [selected, setSelected] = useState<string[]>(() =>
-    typeof initial === "string" && stocks.has(initial) ? [initial] : []);
+function StockList({ choices, syncChoices, close }: LivePickerProps) {
+  const selected = choices.map(({ key }) => key);
+
+  function select(codes: string[]) {
+    syncChoices(codes.map((code) => ({ key: code, value: code, label: stockLabel(code) })));
+  }
 
   return (
     <div className={`${styles.picker} ${styles.list}`}>
-      <StockSelector selected={selected} onChange={setSelected}/>
+      <StockSelector selected={selected} onChange={select}/>
       <footer>
         <small role="status">已选 {selected.length} 只 / 共 {stocks.size} 只</small>
-        <button type="button" disabled={!selected.length} onClick={() => setSelected([])}>清空</button>
-        <button type="button" onClick={cancel}>取消</button>
-        <button type="button" className={styles.confirm} disabled={!selected.length}
-          onClick={() => confirm(stockChoices(selected))}>确认</button>
+        <button type="button" disabled={!selected.length} onClick={() => syncChoices([])}>清空</button>
+        <button type="button" className={styles.confirm} onClick={close}>确认</button>
       </footer>
     </div>
   );
@@ -37,6 +37,7 @@ export const stockList: CommandBinding = {
   referenceClassName: styles.stockReference,
   ReferenceContent: StockReference,
   Picker: StockList,
+  pickerInteraction: "live",
   pickerPresentation: {
     mode: "popover", width: "var(--picker-anchor-width)",
     placement: ({ above, below }) => above < 360 && below > above ? "below" : "above",

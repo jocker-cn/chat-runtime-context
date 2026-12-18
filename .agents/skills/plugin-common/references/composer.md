@@ -88,6 +88,34 @@ export function CustomerChat({ sessionId, accept }: { sessionId: string; accept:
 - 业务负责内部布局、可滚动区域和 `signal` 取消。嵌套下拉优先放在选择器内或使用同一 React 树下的 Portal，避免宿主捕获阶段强制聚焦编辑器。
 - `ReferenceContent` 可读取 `label`、`value`、`surface`、`selected`、`invalid`。只渲染行内内容。点击重选、退格整块删除和撤销由核心管理。实际复制和发送文本由 `formatText` 决定。希望逐字编辑时用普通正文。
 
+## 勾选时实时同步
+
+需要立即增删引用并保持弹窗打开时，先核对已复制的核心是否导出 `LivePickerProps`。沿用上例的清单、`editable: true`、`validate` 和发送配置。在绑定中加入 `pickerInteraction: "live"`，将 `Picker` 换成下方组件。`pickerPresentation` 仍可独立配置。
+
+```tsx
+import type { LivePickerProps } from "./features/plugin-command";
+
+function LiveCustomerPicker({ choices, syncChoices, close }: LivePickerProps) {
+  function toggle(item: typeof customers[number]) {
+    const rest = choices.filter(({ key }) => key !== item.value);
+    syncChoices(rest.length < choices.length ? rest : [...choices, { ...item, key: item.value }]);
+  }
+
+  return <div>
+    {customers.map((item) => <label key={item.value}>
+      <input type="checkbox" checked={choices.some(({ key }) => key === item.value)}
+        onChange={() => toggle(item)}/>{item.label}
+    </label>)}
+    <button type="button" onClick={() => syncChoices([])}>Clear</button>
+    <button type="button" onClick={close}>Save</button>
+  </div>;
+}
+```
+
+- `choices` 是同组当前选择。点击标签重开时用它回显，避免每次挂载都把选中列表初始化为空。`syncChoices` 接收完整列表，`key` 在组内唯一且稳定，筛选时保留其他页的已选项。
+- 每次从菜单打开建立独立分组，清空只影响本组。若多个选项应合并为一个标签，把所有 ID 放进同一项的 `value`，保留固定 `key`，同时调整 `validate` 和提交处理器。
+- 保存按钮调用 `close()` 即可，Esc 和点击外部也会保留修改。需要显式取消时可在打开时记录 `const [original] = useState(choices)`，取消时先 `syncChoices(original)` 再关闭。不要在选择器中调用编辑器插入方法。保留草稿快照里的 `live` 信息，用于恢复分组。
+
 ## 发送与草稿
 
 - `onSend` 收到的 `submission.text` 是正文。纯文本命令的 `toCommandRequest` 结果为 `undefined`。包含 `reference` 或 `intent` 时结果带 `submissionId` 和有序 `parts`，不要只取正文。只有 `formatText` 引用可以在没有非空正文时单发。

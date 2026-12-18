@@ -22,7 +22,7 @@
 CommandComposer → CommandMenu → catalog.search（/ 仅内部，@ 外部 + 内部）
   └─ ComposerSession.choose
        ├─ reference → 原位插入引用
-       ├─ picker    → 打开选择器 → 确认后写入引用或追加文本
+       ├─ picker    → 打开选择器 → 确认后写入，或实时同步引用
        └─ action    → 立即 run，结束
 
 点击发送 → Tiptap 文本和行内引用 → readDraft → prepareSubmission
@@ -254,6 +254,7 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 | 点工具栏 `+` | `toggle → CommandMenu` | 打开全部工具，默认隐藏独立搜索框。上下键移动，Enter 选中，Esc 关闭。菜单文字可拖选复制，无匹配时收起 |
 | 选择命令 | `choose → select` | 重新核对注册项身份，按 `select` 分发。仅选择命令不会向聊天接口提交 |
 | 确认选择 | `confirm → applyChoice` | 选择器可追加文本、插入一条或多条引用，编辑时替换原引用。取消时不写入新选择 |
+| 实时选择 | `syncChoices → LiveSelection.sync` | 每次同步本组的勾选结果，保留弹窗和焦点。关闭时不重复写入 |
 | 点击发送 | `send → submit → prepareSubmission` | 从当前文档读取快照，全部校验后再准备各段。最终只调用一次宿主 `onSend` |
 
 <a id="presentation"></a>
@@ -294,7 +295,9 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 | `picker` | `text` | `Picker` 返回纯文本，或返回经 `validate` 校验的引用。引用发送时取 `formatText(value)` 或标签 | [Stock Screener](../stocks/commands/StockScreener.tsx)、[Stock list](../stocks/commands/StockList.tsx) |
 | `picker` | `prepare` | `Picker + validate + prepareSubmit`，发送时生成参数或文本 | [基金](../../chat/demo/extension-poc/plugins/research.tsx)、[MCP](../plugin-management/plugins/mcp.tsx) |
 
-[PickerDialog](composer/PickerDialog.tsx) 把 `initial`、`signal`、`confirm`、`cancel` 传给业务选择器。插件不需要持有 Tiptap 实例。
+### 确认后写入
+
+默认 `pickerInteraction: "confirm"`。[PickerDialog](composer/PickerDialog.tsx) 把 `initial`、`signal`、`confirm`、`cancel` 传给业务选择器。插件不需要持有 Tiptap 实例。
 
 - `confirm({ kind: "text", text })` 只适用于新增的 `picker + text`。去掉首尾空白后追加到**文末**，不创建引用，适合生成选股问句。
 - `confirm({ label, value })` 在原触发位置插入一个引用。`confirm(choices)` 会先验证全部选项，再一次性写入，撤销时整批撤销。要保留一个组合选择就把多个 ID 放进一个 `value`，想逐项删除就返回 `Choice[]`。
@@ -302,13 +305,23 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 - `exclusiveGroup` 跨命令限制同组只能留一个引用，例如 `agent`。插入时提示替换，发送时再次检查。插入位置由 [document.ts](composer/document.ts) 的 `mapAnchor` 跟随事务变化。原位置或原引用被删除时会取消选择。
 - [行内节点](composer/document.ts) 使用 `commandReference` 原子节点，值留在属性中。复制时[剪贴板](composer/clipboard.ts)写入普通文本和随机标记。同一存活编辑器匹配最近一次复制时可恢复带新 `refId` 的引用，跨输入框或外部粘贴按纯文本处理。
 
+### 实时同步引用
+
+清单保留 `select: "picker"` 和 `editable: true`，在本地绑定设置 `pickerInteraction: "live"`、`Picker` 和 `validate`。组件接收 `LivePickerProps`。`submit` 仍可选 `"text"` 或 `"prepare"`。
+
+- 用 `choices` 渲染选中状态。每次勾选、取消勾选或清空时，把当前完整选择传给 `syncChoices`。跨页和搜索时也保留暂不可见的选项。每项提供 `{ key, label, value }`，`key` 必须非空、唯一且稳定。
+- [LiveSelection](composer/livePicker.ts) 在一次事务内处理本次变更，保留已有引用的位置和身份，新选项追加在本组末尾。`syncChoices([])` 仅清空本组。校验失败保留原选择，弹窗内显示错误。每次变更都能独立撤销。
+- 从菜单新开一组。点击已插入的标签恢复同一组仍存在的引用，早期没有分组信息的草稿只恢复点击的那一项。复制粘贴后副本独立成组。保留 `getDraft()` 的完整快照才能在恢复草稿后继续按组编辑。
+- `close()`、Esc 和点击浮层外部都会保留已同步内容。保存按钮直接调用 `close()`，避免重复写入。显式取消需要回退时，可像基金选择器一样缓存打开时的选择并同步回去。插件关闭后 `signal` 终止，过期回调不再写入。
+- [Stock list](../stocks/commands/StockList.tsx) 每只股票一个键、一个标签。[基金筛选](../../chat/demo/extension-poc/plugins/research.tsx) 使用一个固定键，`value.ids` 存放所有勾选项，发送时只生成一份 `fundIds`。两者都不需要直接操作 `ComposerApi`。
+
 <a id="example"></a>
 
 ## 6. 跟一条真实消息走完全部阶段
 
 在 `/extension-poc` 连上示例目录后依次选择「风险检查」、输入带前后空格的「 对比 」、选择「基金筛选」并勾选基金 A 和 B。以下数据与[队列和回显集成测试](../../../test/chat/demo/ExtensionPocPage.test.tsx)一致，随机 ID 已缩短。
 
-**第一步，确认选择后只有草稿。** 两只基金合为一个可编辑引用。此时还没有调用聊天接口。
+**第一步，勾选时更新草稿。** 两只基金合为一个可编辑引用。此时还没有调用聊天接口。
 
 ```json
 [
@@ -316,7 +329,8 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
     "refId": "r1", "label": "风险检查", "value": null },
   { "kind": "text", "text": " 对比 " },
   { "kind": "ref", "pluginId": "research", "revision": 7, "commandId": "screen",
-    "refId": "r2", "label": "基金 A、基金 B", "value": { "ids": ["F01", "F02"] } }
+    "refId": "r2", "label": "基金 A、基金 B", "value": { "ids": ["F01", "F02"] },
+    "live": { "groupId": "g1", "key": "funds" } }
 ]
 ```
 
@@ -442,7 +456,7 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 | 3 | 接目录，发布 Skill，停用再启用 | `@` 随目录变化，`/` 保持内部命令。找不到时查 `workspace.getSnapshot()` 的 `error / unavailable`，再查 `catalog.search({ trigger: "@" })` |
 | 4 | 混合发送 Skill、基金和文本 | 对照第 6 节，网络请求含有序 `parts`，没有 `commandDraft`。如果只收到方括号文字，检查 `toCommandRequest` 和序列化层 |
 | 5 | 模拟准备失败、交接失败、准备中修改输入、切换会话 | 草稿不丢，旧结果不覆盖新输入，不重复执行业务。确认 `accept` 返回了真实 Promise |
-| 6 | 刷新历史，重新编辑，批量回填后撤销 | 引用标签与发送时一致，旧版不能静默变成新版。多选股票一次撤销 |
+| 6 | 刷新历史，重新编辑，批量回填后撤销 | 引用标签与发送时一致，旧版不能静默变成新版。工作台批量回填一次撤销，实时选择按每次变更撤销 |
 | 7 | 连接 MCP，指定一个非默认工具 | 检查 `args.toolName`、服务端实际提供的工具和模型工具调用事件。分别核对 A/B 分支 |
 
 在本仓库根目录运行下面的检查。测试使用模拟接口，不代表公司环境已经联通。

@@ -22,15 +22,16 @@ description: 给 React 项目接入 plugin-common 或 plugin-command 核心输�
 | 直接插入固定引用 | `select: "reference"` | `submit: "reference"` 保留命令身份，`"text"` 只发名称。固定引用没有重选弹窗 |
 | 弹窗生成可逐字编辑的文字 | `picker + text` | `Picker` 调用 `confirm({ kind: "text", text })`，追加在文末 |
 | 弹窗插入整体引用，发送纯文本 | `picker + text` | `confirm({ label, value })` 在触发位置插入，`validate` 校验，`formatText` 控制复制和发送 |
+| 勾选立即插入、取消勾选立即删除 | `picker + text` 或 `picker + prepare` | 绑定设置 `pickerInteraction: "live"`，用 `LivePickerProps.choices` 回显，`syncChoices` 同步，`close()` 收起 |
 | 发送时再生成参数 | `picker + prepare` | 提供 `Picker`、`validate`、`prepareSubmit`。返回 `intent`、`text` 或 `error` |
 
 ## 容易接错的地方
 
 - `menuPlacement` 控制命令菜单。`binding.pickerPresentation` 设置选中后的弹窗模式、宽度和选边策略。`showToolSearch` 只影响 `+` 打开的独立搜索框。
-- 点击引用重选用 `select: "picker"` 和 `editable: true`。`initial` 是旧的 `value`。`ReferenceContent` 负责行内展示，核心负责点击重选、整块删除和撤销。多选传 `Choice[]`。
+- 点击引用重选用 `select: "picker"` 和 `editable: true`。默认确认模式从 `initial` 读取旧值，多选传 `Choice[]`。实时模式从 `choices` 读取同组选择，保存按钮只调用 `close()`。`ReferenceContent` 只负责行内展示。
 - `onSend(submission, draft)` 收到已准备的内容。不要再次执行 `prepareSubmission`。正文取 `submission.text`，通过 `toCommandRequest(catalog, submission)` 保留必要的结构化参数。`draft` 是可恢复的编辑快照，单独传递。返回真实交接 Promise，失败时拒绝以保留草稿。
 - 外部操作通过 `ref` 获取 `ComposerApi`，不要改 Tiptap DOM。仅对当前任务所需的方法开放调用。
 
 ## 验证
 
-按改动验证注册范围、取消不写入、重选原位替换、复制与发送格式、提交失败保留草稿。至少对比一次界面标签、`getDraft()` 和 `onSend` 的实际结果。使用目标项目已有的类型检查和测试，说明哪些行为已实测。
+按改动验证注册范围、确认模式取消不写入、实时模式关闭后回显、重选原位替换、复制与发送格式、提交失败保留草稿。至少对比一次界面标签、`getDraft()` 和 `onSend` 的实际结果。使用目标项目已有的类型检查和测试，说明哪些行为已实测。

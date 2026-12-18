@@ -4,7 +4,7 @@ import { isHistoryTransaction } from "@tiptap/pm/history";
 import { CommandCatalog, createReference, type RegisteredCommand } from "../catalog";
 import {
   createId, type Choice, type CommandDraft, type CommandReference, type CommandSubmission,
-  type ComposerApi, type PickerResult, type Trigger,
+  type ComposerApi, type LiveChoice, type PickerResult, type Trigger,
 } from "../contract";
 import { prepareSubmission, SubmissionError, validateDraft } from "../submission";
 import {
@@ -13,6 +13,7 @@ import {
 } from "./document";
 import { CommandClipboard } from "./clipboard";
 import type { PickerSession } from "./PickerDialog";
+import { LiveSelection } from "./livePicker";
 
 interface ComposerState {
   query?: Query;
@@ -47,7 +48,7 @@ function references(entry: RegisteredCommand, choice?: Choice | Choice[], previo
   return { refs, group };
 }
 
-function exclusiveReference(editor: Editor, catalog: CommandCatalog, group: string, refId: string) {
+function exclusiveReference(editor: Editor, catalog: CommandCatalog, group: string, refId?: string) {
   for (const part of readDraft(editor.state.doc)) {
     if (part.kind !== "ref" || part.refId === refId) { continue; }
     const command = catalog.find(part)?.command;
@@ -119,7 +120,7 @@ export class ComposerSession {
     if (mapped === undefined || (session.previous && !findReference(editor, session.previous.refId))) {
       this.cancelPicker(session, false);
     } else {
-      session.anchor = mapped;
+      session.anchor = session.live?.read(editor) ?? mapped;
     }
   }
 
@@ -286,7 +287,7 @@ export class ComposerSession {
       return;
     }
     if (!previous && range.to !== range.from) { this.change(() => replaceRange(editor, range)); }
-    if (entry.command.select === "picker") { this.startPicker(entry, range.from, previous); }
+    if (entry.command.select === "picker") { this.startPicker(editor, entry, range.from, previous); }
     else { void this.runAction(editor, entry); }
   }
 
@@ -304,8 +305,12 @@ export class ComposerSession {
     }
   }
 
-  private startPicker(entry: RegisteredCommand, anchor: number, previous?: CommandReference) {
-    const picker = { entry, controller: new AbortController(), anchor, previous: previous && structuredClone(previous) };
+  private startPicker(editor: Editor, entry: RegisteredCommand, anchor: number, previous?: CommandReference) {
+    const picker: PickerSession = { entry, controller: new AbortController(), anchor };
+    if (entry.binding.pickerInteraction === "live") {
+      picker.live = new LiveSelection(entry, previous);
+      picker.anchor = picker.live.read(editor) ?? anchor;
+    } else if (previous) { picker.previous = structuredClone(previous); }
     this.activePicker = picker;
     this.set({ pickerError: "", picker });
   }
@@ -349,8 +354,28 @@ export class ComposerSession {
     this.set({ picker: undefined });
   }
 
+  private checkLiveGroup(editor: Editor, session: PickerSession, count: number) {
+    const { command } = session.entry;
+    if (!count || command.select !== "picker" || !command.exclusiveGroup) { return; }
+    if (count > 1 || exclusiveReference(editor, this.catalog, command.exclusiveGroup, session.live?.firstRefId)) {
+      throw new Error("Only one reference is allowed in this group. Remove the other reference first.");
+    }
+  }
+
+  syncChoices(session: PickerSession, choices: readonly LiveChoice[]) {
+    const { editor } = this;
+    const { live, controller, entry } = session;
+    if (!live || session !== this.activePicker || controller.signal.aborted || this.disabled || !editor || editor.isDestroyed) { return; }
+    if (this.catalog.find(entry) !== entry) { return this.refreshPicker(); }
+    try {
+      this.checkLiveGroup(editor, session, choices.length);
+      this.change(() => live.sync(editor, session.anchor, choices));
+      if (this.state.pickerError) { this.set({ pickerError: "" }); }
+    } catch (reason) { this.set({ pickerError: message(reason) }); }
+  }
+
   confirm(session: PickerSession, result: PickerResult) {
-    if (!this.editor || this.activePicker !== session || session.controller.signal.aborted) { return; }
+    if (!this.editor || session.live || this.activePicker !== session || session.controller.signal.aborted) { return; }
     try {
       this.applyChoice(this.editor, session, result);
     } catch (reason) {
