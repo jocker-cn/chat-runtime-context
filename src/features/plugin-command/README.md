@@ -100,7 +100,11 @@ export const customerPlugin = {
   bindings: {
     pick: {
       Picker: CustomerPicker,
-      pickerPresentation: { mode: "popover", placement: "above" },
+      pickerPresentation: {
+        mode: "popover",
+        width: "min(90vw, 75rem)",
+        placement: ({ above, below }) => above < 360 && below > above ? "below" : "above",
+      },
       referenceClassName: "customer-reference",
       ReferenceContent: ({ label }) => <strong>{label}</strong>,
       validate: (value, label) => value === "C01" && label === "示例客户",
@@ -265,11 +269,15 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 | `pickerPresentation` | 选中命令后的展示 |
 | --- | --- |
 | 省略或 `{ mode: "dialog" }` | 居中弹窗，参见 Stock Screener |
-| `{ mode: "popover", placement: "above" }` | 优先在输入框上方，参见 [Stock list](../stocks/commands/StockList.tsx) |
+| `{ mode: "popover", placement: "above" }` | 优先在输入框上方 |
 | `{ mode: "popover", placement: "below" }` | 优先在输入框下方 |
 | `{ mode: "popover", placement: "auto" }` | 选空间更大的一侧，参见[基金筛选](../../chat/demo/extension-poc/plugins/research.tsx) |
 
-浮层在小屏上仍保持非模态。核心负责上下翻转、限制宽高和滚动，插件负责内容的响应式布局。调整尺寸时保留选择。Esc 取消并回到输入框，点到浮层外部会取消。位置只影响展示，确认仍写回原选择位置。
+**宽度**　两种模式都可设置 `width`，数字按像素计算，字符串使用 CSS 宽度。省略时由内容决定，可直接在 Picker 根元素写宽度和 `max-width: 100%`。要精确控制包含标题、边框、内边距的外框，用 `width: 1200`。浮层跟随输入框宽度可用 `width: "var(--picker-anchor-width)"`。旧的 `pickerSize: "wide"` 在浮层下跟随输入框，在居中弹窗下占满可用宽度，显式 `width` 优先。外框在视口两侧各留 12px。
+
+**选边**　字符串 `"above"` 和 `"below"` 保持原有偏好，首选侧不足 180px 时使用空间更大的一侧。插件也可提供同步函数 `placement({ above, below })`，收到扣除视口边距和输入框间隙后的可用高度（px）。返回 `"above"` 或 `"below"` 即可决定位置，核心不会再次翻转。固定上方可写 `placement: () => "above"`。[Stock list](../stocks/commands/StockList.tsx) 在上方不足 360px 且下方更宽裕时才向下展开。回调应保持纯函数，抛错或返回无效值时按 `"auto"` 处理。
+
+浮层在小屏上仍保持非模态，插件负责内部响应式布局。滚动和尺寸变化会重新定位，保留已有选择。Esc 取消并回到输入框，点到浮层外部会取消。位置只影响展示，确认仍写回原选择位置。
 
 固定引用和 `Choice` 都支持 `referenceClassName` 外框类名及 `ReferenceContent` 行内组件。组件接收 `label`、已校验的 `value`、`surface`（`editor` 或 `message`）、`selected` 和 `invalid`。只渲染行内图标和文本，避免嵌套按钮。核心负责点击重选、整块选中、Backspace 和 Delete 删除以及撤销。普通文本可以逐字改，`ReferenceContent` 不作用于纯文本。
 
@@ -290,7 +298,7 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 
 - `confirm({ kind: "text", text })` 只适用于新增的 `picker + text`。去掉首尾空白后追加到**文末**，不创建引用，适合生成选股问句。
 - `confirm({ label, value })` 在原触发位置插入一个引用。`confirm(choices)` 会先验证全部选项，再一次性写入，撤销时整批撤销。要保留一个组合选择就把多个 ID 放进一个 `value`，想逐项删除就返回 `Choice[]`。
-- 凡是返回引用的 Picker 都要提供 `validate(value, label)`。`select: "picker"` 配合 `editable: true` 时，核心给整个引用绑定点击重选，`initial` 为旧的 `value`。确认后原位替换，取消保留原引用。`ReferenceContent` 无需写点击事件。`select: "reference"` 直接插入的固定引用没有重选弹窗。`pickerSize: "wide"` 放在绑定上。关闭、禁用或卸载时要响应 `signal`，避免异步结果误写。
+- 凡是返回引用的 Picker 都要提供 `validate(value, label)`。`select: "picker"` 配合 `editable: true` 时，核心给整个引用绑定点击重选，`initial` 为旧的 `value`。确认后原位替换，取消保留原引用。`ReferenceContent` 无需写点击事件。`select: "reference"` 直接插入的固定引用没有重选弹窗。关闭、禁用或卸载时要响应 `signal`，避免异步结果误写。
 - `exclusiveGroup` 跨命令限制同组只能留一个引用，例如 `agent`。插入时提示替换，发送时再次检查。插入位置由 [document.ts](composer/document.ts) 的 `mapAnchor` 跟随事务变化。原位置或原引用被删除时会取消选择。
 - [行内节点](composer/document.ts) 使用 `commandReference` 原子节点，值留在属性中。复制时[剪贴板](composer/clipboard.ts)写入普通文本和随机标记。同一存活编辑器匹配最近一次复制时可恢复带新 `refId` 的引用，跨输入框或外部粘贴按纯文本处理。
 

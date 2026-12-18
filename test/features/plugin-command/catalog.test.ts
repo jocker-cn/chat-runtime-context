@@ -40,6 +40,11 @@ describe("Plugin registration", () => {
     expect(() => catalog.register(research, { screen: {
       ...fundBinding, pickerPresentation: { mode: "popover", placement: "left" as "above" },
     } })).toThrow(/Invalid picker presentation/);
+    for (const width of [-1, Infinity, "  "]) {
+      expect(() => catalog.register(research, { screen: {
+        ...fundBinding, pickerPresentation: { mode: "dialog", width },
+      } })).toThrow(/Invalid picker width/);
+    }
     expect(() => catalog.register(compact, { compact: {
       run() {}, ReferenceContent: () => null,
     } })).toThrow(/Actions do not insert/);

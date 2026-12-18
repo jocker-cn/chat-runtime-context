@@ -2,9 +2,8 @@
 export { CommandComposer, type CommandComposerProps } from "./CommandComposer";
 export type {
   Choice, Command, CommandBinding, CommandDraft, CommandKey, CommandReference, CommandSubmission, ComposerApi,
-  DraftPart, DraftView, Json, PickerPresentation, PickerProps, PickerResult, PluginBindings, PluginManifest,
-  Prepared, PrepareInput, ReferenceContentProps, Resource,
-  SubmissionPart, Trigger,
+  DraftPart, DraftView, Json, PickerPresentation, PickerProps, PickerResult, PickerSide, PickerSpace,
+  PluginBindings, PluginManifest, Prepared, PrepareInput, ReferenceContentProps, Resource, SubmissionPart, Trigger,
 } from "../contract";
 export { CommandCatalog, validatePlugin, type CatalogOptions, type RegisteredCommand } from "../catalog";
 export { prepareSubmission, SubmissionError, toCommandRequest } from "../submission";

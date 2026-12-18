@@ -37,8 +37,10 @@ export const stockList: CommandBinding = {
   referenceClassName: styles.stockReference,
   ReferenceContent: StockReference,
   Picker: StockList,
-  pickerSize: "wide",
-  pickerPresentation: { mode: "popover", placement: "above" },
+  pickerPresentation: {
+    mode: "popover", width: "var(--picker-anchor-width)",
+    placement: ({ above, below }) => above < 360 && below > above ? "below" : "above",
+  },
   validate: (code, text) => typeof code === "string" && stocks.has(code) && stockLabel(code) === text,
   formatText: (code) => `[stock:${code}]`,
 };

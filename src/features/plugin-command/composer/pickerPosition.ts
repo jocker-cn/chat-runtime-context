@@ -1,4 +1,4 @@
-import type { PickerPresentation } from "../contract";
+import type { PickerPresentation, PickerSide, PickerSpace } from "../contract";
 
 type Placement = Extract<PickerPresentation, { mode: "popover" }>["placement"];
 const gap = 8;
@@ -12,20 +12,26 @@ function viewport() {
   };
 }
 
-function place(anchor: DOMRect, preferred: Placement, wide: boolean) {
-  const view = viewport();
+function chooseSide(placement: Placement, space: PickerSpace): PickerSide {
+  const larger = space.above >= space.below ? "above" : "below";
+  if (typeof placement !== "function") {
+    return placement !== "auto" && space[placement] >= 180 ? placement : larger;
+  }
+  try {
+    const side = placement(space);
+    return side === "above" || side === "below" ? side : larger;
+  } catch { return larger; }
+}
+
+function place(anchor: DOMRect, placement: Placement, view: ReturnType<typeof viewport>) {
   const topEdge = view.top + edge;
   const bottomEdge = view.top + view.height - edge;
-  const above = Math.min(anchor.top - gap, bottomEdge) - topEdge;
-  const below = bottomEdge - Math.max(anchor.bottom + gap, topEdge);
-  const space = { above, below };
-  const larger = above >= below ? "above" : "below";
-  const side = preferred !== "auto" && space[preferred] >= 180 ? preferred : larger;
-  const width = Math.min(wide ? 954 : 440, Math.max(320, anchor.width), Math.max(1, view.width - 2 * edge));
-  const left = Math.max(view.left + edge, Math.min(anchor.left, view.left + view.width - edge - width));
+  const above = Math.max(0, Math.min(anchor.top - gap, bottomEdge) - topEdge);
+  const below = Math.max(0, bottomEdge - Math.max(anchor.bottom + gap, topEdge));
+  const side = chooseSide(placement, { above, below });
   // If the keyboard covers the anchor, overlap it just enough to keep the popover scrollable.
-  const height = Math.max(1, Math.min(bottomEdge - topEdge, Math.max(120, space[side])));
-  return { side, width, left, top: side === "above" ? topEdge + height : bottomEdge - height, height };
+  const height = Math.max(1, Math.min(bottomEdge - topEdge, Math.max(120, side === "above" ? above : below)));
+  return { side, top: side === "above" ? topEdge + height : bottomEdge - height, height };
 }
 
 function showPicker(dialog: HTMLDialogElement, modal: boolean) {
@@ -35,20 +41,27 @@ function showPicker(dialog: HTMLDialogElement, modal: boolean) {
   else { dialog.setAttribute("open", ""); }
 }
 
-function position(dialog: HTMLDialogElement, anchor: HTMLElement, preferred: Placement) {
-  const box = place(anchor.getBoundingClientRect(), preferred, dialog.dataset.size === "wide");
+function position(dialog: HTMLDialogElement, anchor: HTMLElement, placement: Placement) {
+  const view = viewport();
+  const rect = anchor.getBoundingClientRect();
+  const box = place(rect, placement, view);
   dialog.dataset.placement = box.side;
-  dialog.style.width = `${box.width}px`;
-  dialog.style.left = `${box.left}px`;
+  dialog.style.setProperty("--picker-anchor-width", `${rect.width}px`);
+  dialog.style.maxWidth = `${Math.max(1, view.width - 2 * edge)}px`;
   dialog.style.top = `${box.top}px`;
   dialog.style.maxHeight = `${box.height}px`;
+  const rightLimit = view.left + view.width - edge - dialog.getBoundingClientRect().width;
+  dialog.style.left = `${Math.max(view.left + edge, Math.min(rect.left, rightLimit))}px`;
 }
 
-function followAnchor(anchor: HTMLElement, update: () => void, signal: AbortSignal) {
+function followAnchor(anchor: HTMLElement, dialog: HTMLDialogElement, update: () => void, signal: AbortSignal) {
   const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : undefined;
   observer?.observe(anchor);
+  observer?.observe(dialog);
   window.addEventListener("resize", update, { signal });
-  window.addEventListener("scroll", update, { capture: true, signal });
+  window.addEventListener("scroll", (event) => {
+    if (!event.composedPath().includes(dialog)) { update(); }
+  }, { capture: true, signal });
   window.visualViewport?.addEventListener("resize", update, { signal });
   window.visualViewport?.addEventListener("scroll", update, { signal });
   signal.addEventListener("abort", () => observer?.disconnect(), { once: true });
@@ -68,9 +81,10 @@ export function openPicker(dialog: HTMLDialogElement, anchor: HTMLElement,
   const controller = new AbortController();
   if (presentation?.mode === "popover") {
     const update = () => position(dialog, anchor, presentation.placement);
-    update();
+    dialog.dataset.placement = "below";
     showPicker(dialog, false);
-    followAnchor(anchor, update, controller.signal);
+    update();
+    followAnchor(anchor, dialog, update, controller.signal);
     dismissOutside(dialog, dismiss, controller.signal);
     dialog.querySelector<HTMLElement>("input:not(:disabled), textarea:not(:disabled)")?.focus({ preventScroll: true });
   } else { showPicker(dialog, true); }

@@ -242,20 +242,19 @@
 .notice button:hover { background: var(--ui-selected); }
 .error { color: var(--ui-danger); background: var(--ui-danger-bg); }
 .dialog {
-  width: min(440px, calc(100% - var(--ui-space-8)));
-  max-height: 85dvh;
+  width: max-content;
+  max-width: calc(100dvw - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
   padding: 0;
   box-shadow: var(--ui-shadow-dialog);
 }
-.dialog[data-size="wide"] { width: min(954px, calc(100% - var(--ui-space-6))); }
 .dialog::backdrop { background: var(--ui-backdrop); }
 .dialog:is([data-placement="above"], [data-placement="below"]) {
   position: fixed;
   inset: auto;
   z-index: 1000;
   margin: 0;
-  max-width: none;
-  overflow: auto;
   overscroll-behavior: contain;
   box-shadow: var(--ui-shadow-overlay);
 }

@@ -64,12 +64,20 @@ function validateCommands(plugin: PluginManifest, bindings: PluginBindings) {
 
 type Fail = (reason: string) => never;
 
+function validatePresentation(presentation: CommandBinding["pickerPresentation"], fail: Fail) {
+  if (!presentation) { return; }
+  const { width } = presentation;
+  const validWidth = typeof width === "number" ? Number.isFinite(width) && width > 0
+    : typeof width === "string" && width.trim().length > 0;
+  if (width !== undefined && !validWidth) { fail("Invalid picker width."); }
+  if (presentation.mode === "dialog") { return; }
+  if (presentation.mode !== "popover" || (typeof presentation.placement !== "function" &&
+    !["above", "below", "auto"].includes(presentation.placement))) { fail("Invalid picker presentation."); }
+}
+
 function validatePicker(item: Command, binding: CommandBinding | undefined, fail: Fail) {
   const presentation = binding?.pickerPresentation;
-  if (presentation && presentation.mode !== "dialog" &&
-    (presentation.mode !== "popover" || !["above", "below", "auto"].includes(presentation.placement))) {
-    fail("Invalid picker presentation.");
-  }
+  validatePresentation(presentation, fail);
   if (item.select === "picker") {
     if (!binding?.Picker || ((item.submit !== "text" || item.editable || binding.formatText)
       && typeof binding.validate !== "function")) { fail("A picker or validator is missing."); }

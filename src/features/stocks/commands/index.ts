@@ -22,7 +22,7 @@ export const stockCommands = {
     ],
   },
   bindings: {
-    screener: { Picker: StockScreener, pickerSize: "wide" },
+    screener: { Picker: StockScreener, pickerPresentation: { mode: "dialog", width: "min(90vw, 72rem)" } },
     list: stockList,
   },
 } satisfies { manifest: PluginManifest; bindings: PluginBindings };

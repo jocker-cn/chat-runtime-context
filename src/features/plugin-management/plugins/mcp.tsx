@@ -96,6 +96,7 @@ function ToolPicker({ resource, prepare, initial, signal, confirm, cancel }: Pic
 export function toolBinding(resource: Resource, prepare: boolean): CommandBinding {
   return {
     Picker: (props) => <ToolPicker {...props} resource={resource} prepare={prepare}/>,
+    pickerPresentation: { mode: "dialog", width: 440 },
     validate: validTool,
     ...(prepare ? {
       prepareSubmit: ({ value }) => validTool(value) ? { kind: "intent", args: { toolName: value.toolName } }

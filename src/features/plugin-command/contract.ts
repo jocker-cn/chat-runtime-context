@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { ComponentType, CSSProperties } from "react";
 import { z } from "zod";
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -71,9 +71,21 @@ export interface PrepareInput<T = Json> {
   signal: AbortSignal;
 }
 
-export type PickerPresentation =
+export type PickerSide = "above" | "below";
+
+/** Usable CSS pixels on each side of the composer, excluding the gap and viewport margin. */
+export interface PickerSpace {
+  readonly above: number;
+  readonly below: number;
+}
+
+export type PickerPresentation = {
+  /** Outer width in CSS units or pixels. Omit to size the picker from its content. */
+  width?: CSSProperties["width"];
+} & (
   | { mode: "dialog" }
-  | { mode: "popover"; placement: "above" | "below" | "auto" };
+  | { mode: "popover"; placement: PickerSide | "auto" | ((space: PickerSpace) => PickerSide) }
+);
 
 export interface ReferenceContentProps {
   label: string;
@@ -89,6 +101,7 @@ export interface CommandBinding {
   referenceClassName?: string;
   ReferenceContent?: ComponentType<ReferenceContentProps>;
   Picker?: ComponentType<PickerProps>;
+  /** Legacy full width preset. Explicit pickerPresentation.width takes precedence. */
   pickerSize?: "wide";
   /** Required for pickers that insert references. Text-only pickers need no stored value. */
   validate?(value: Json, label: string): boolean;

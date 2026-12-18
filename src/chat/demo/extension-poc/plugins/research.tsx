@@ -65,7 +65,7 @@ function FundPicker({ initial, confirm, cancel }: PickerProps) {
 
 export const fundBinding: CommandBinding = {
   Picker: FundPicker,
-  pickerPresentation: { mode: "popover", placement: "auto" },
+  pickerPresentation: { mode: "popover", placement: "auto", width: 440 },
   validate: isSelection,
   prepareSubmit({ value }) {
     if (!isSelection(value)) { return { kind: "error", message: "Some funds are unavailable. Select again." }; }

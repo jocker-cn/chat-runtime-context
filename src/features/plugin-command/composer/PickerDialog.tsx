@@ -32,12 +32,15 @@ export function PickerDialog({ anchor, session, error, confirm, cancel }: Picker
   const dialog = useRef<HTMLDialogElement>(null);
   const { entry, previous, controller } = session;
   const Picker = entry.binding.Picker!;
+  const { pickerPresentation, pickerSize } = entry.binding;
+  const width = pickerPresentation?.width ?? (pickerSize === "wide" ? "var(--picker-anchor-width, 100%)" : undefined);
 
   const dismiss = useEffectEvent(() => cancel(false));
-  useLayoutEffect(() => openPicker(dialog.current!, anchor, entry.binding.pickerPresentation, dismiss), [anchor, entry]);
+  useLayoutEffect(() => openPicker(dialog.current!, anchor, pickerPresentation, dismiss), [anchor, pickerPresentation]);
 
   return createPortal(
-    <dialog className={styles.dialog} data-size={entry.binding.pickerSize} aria-labelledby={title} ref={dialog}
+    <dialog className={styles.dialog} data-size={pickerSize} aria-labelledby={title} ref={dialog}
+      style={{ width }}
       onCancel={(event) => { event.preventDefault(); event.stopPropagation(); cancel(); }}
       onPointerDown={(event) => event.stopPropagation()}
       onMouseDown={(event) => event.stopPropagation()}

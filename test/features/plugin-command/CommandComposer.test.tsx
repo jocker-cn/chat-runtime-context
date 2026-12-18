@@ -6,7 +6,8 @@ import { createRef, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CommandCatalog, CommandComposer, CommandMessageContent,
-  type CommandBinding, type CommandDraft, type CommandSubmission, type ComposerApi, type PickerProps, type Prepared,
+  type CommandBinding, type CommandDraft, type CommandSubmission, type ComposerApi, type PickerProps,
+  type PickerSide, type PickerSpace, type Prepared,
 } from "../../../src/features/plugin-command/composer";
 import { stockCommands } from "../../../src/features/stocks/commands";
 import { stockChoices } from "../../../src/features/stocks";
@@ -368,14 +369,66 @@ describe("picker placement", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("lets the plugin choose a side and a width wider than the input, without reopening on scroll", async () => {
+    vi.stubGlobal("innerWidth", 1600);
+    vi.stubGlobal("innerHeight", 900);
+    const placement = vi.fn(({ above }: PickerSpace): PickerSide => above < 360 ? "below" : "above");
+    const { editor } = await setup({ ...fundBinding, pickerPresentation: { mode: "popover", placement, width: 1200 } });
+    const bounds = vi.spyOn(editor.closest("[data-menu]")!, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(620, 310, 420, 100));
+    choose(/^基金筛选/);
+    const dialog = screen.getByRole("dialog");
+    expect(placement).toHaveBeenCalledWith({ above: 290, below: 470 });
+    expect(dialog.dataset.placement).toBe("below");
+    expect(dialog.style.width).toBe("1200px");
+    expect(dialog.style.getPropertyValue("--picker-anchor-width")).toBe("420px");
+    check(/基金 A/);
+    placement.mockClear();
+    fireEvent.scroll(screen.getByRole("searchbox"));
+    expect(placement).not.toHaveBeenCalled();
+    vi.spyOn(dialog, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1200, 250));
+    bounds.mockReturnValue(new DOMRect(620, 420, 420, 100));
+    fireEvent.scroll(window);
+    expect(dialog.style.left).toBe("388px");
+    expect(dialog.dataset.placement).toBe("above");
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(screen.getByRole("checkbox", { name: /基金 A/, checked: true })).toBeTruthy();
+  });
+
+  it("honors a pinned side even when the built-in preference would flip", async () => {
+    const { editor } = await setup({ ...fundBinding, pickerPresentation: { mode: "popover", placement: () => "above" } });
+    vi.spyOn(editor.closest("[data-menu]")!, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 160, 420, 80));
+    choose(/^基金筛选/);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.dataset.placement).toBe("above");
+    expect(dialog.style.maxHeight).toBe("140px");
+    expect(dialog.style.width).toBe("");
+  });
+
+  it("keeps the picker usable if a placement callback fails", async () => {
+    const placement = () => { throw new Error("Unavailable layout"); };
+    const { editor } = await setup({ ...fundBinding, pickerPresentation: { mode: "popover", placement } });
+    vi.spyOn(editor.closest("[data-menu]")!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 300, 90));
+    choose(/^基金筛选/);
+    expect(screen.getByRole("dialog").dataset.placement).toBe("below");
+  });
+
+  it("passes CSS widths through to dialogs, including plugins using the legacy wide preset", async () => {
+    await setup({ ...fundBinding, pickerSize: "wide", pickerPresentation: { mode: "dialog", width: "80vw" } });
+    choose(/^基金筛选/);
+    expect(screen.getByRole("dialog").style.width).toBe("80vw");
+  });
+
   it("follows the input, clamps to the viewport, and keeps the popover and its choices on narrow screens", async () => {
-    const { editor, api } = await setup();
+    const { editor, api } = await setup({ ...fundBinding, pickerPresentation: { mode: "popover", placement: "auto", width: 440 } });
     const bounds = vi.spyOn(editor.closest("[data-menu]")!, "getBoundingClientRect")
       .mockReturnValue(new DOMRect(960, 520, 700, 120));
     choose(/^基金筛选/);
     check(/基金 A/);
     const dialog = screen.getByRole("dialog");
-    expect(parseFloat(dialog.style.left) + parseFloat(dialog.style.width)).toBe(window.innerWidth - 12);
+    vi.spyOn(dialog, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 440, 240));
+    fireEvent.resize(window);
+    expect(parseFloat(dialog.style.left) + 440).toBe(window.innerWidth - 12);
     bounds.mockReturnValue(new DOMRect(5, 70, 520, 120));
     fireEvent.scroll(window);
     expect(dialog.dataset.placement).toBe("below");
@@ -383,7 +436,8 @@ describe("picker placement", () => {
     vi.stubGlobal("innerWidth", 360);
     fireEvent.resize(window);
     expect(dialog.dataset.placement).toBe("below");
-    expect(dialog.style.width).toBe("336px");
+    expect(dialog.style.maxWidth).toBe("336px");
+    expect(dialog.style.width).toBe("440px");
     expect(dialog.style.top).toBe("198px");
     expect(screen.getByRole("dialog")).toBe(dialog);
     vi.stubGlobal("innerWidth", 840);
