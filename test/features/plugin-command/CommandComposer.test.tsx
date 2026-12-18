@@ -91,7 +91,8 @@ describe("standalone CommandComposer", () => {
     expect(selection.toString()).toBe("风险检查");
     expect(screen.getByRole("listbox")).toBeTruthy();
     expect(api.getDraft()).toEqual([{ kind: "text", text: "@" }]);
-    selection.removeAllRanges();
+    fireEvent.mouseDown(text);
+    expect(selection.isCollapsed).toBe(true);
     act(() => { instance.commands.insertContent("riskzz"); });
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(screen.queryByText("No matching tools.")).toBeNull();

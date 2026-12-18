@@ -71,7 +71,13 @@ export function CommandMenu({ id, input, catalog, query, matches, showToolSearch
   return (
     <div className={styles.menu} onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
-      onMouseDown={(event) => event.stopPropagation()}>
+      onMouseDown={(event) => {
+        event.stopPropagation();
+        const selection = event.currentTarget.ownerDocument.getSelection();
+        if (event.button === 0 && !event.shiftKey && selection?.anchorNode && event.currentTarget.contains(selection.anchorNode)) {
+          selection.removeAllRanges();
+        }
+      }}>
       {!manual && <header><strong>{title}{filter && ` · ${filter}`}</strong></header>}
       {manual && showToolSearch && (
         <header>
