@@ -312,13 +312,19 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 | 实时选择 | `syncChoices → LiveSelection.sync` | 每次同步本组的勾选结果，保留弹窗和焦点。关闭时不重复写入 |
 | 点击发送 | `send → submit → prepareSubmission` | 从当前文档读取快照，全部校验后再准备各段。最终只调用一次宿主 `onSend` |
 
+### 自定义命令菜单图标
+
+在对应命令的本地绑定中使用 `MenuIcon: MyIcon`。组件不接收参数，需要自定义尺寸或颜色时可写 `MenuIcon: () => <MyIcon size={18} color="#1677ff"/>`。所有命令类型都支持。组件仅显示在 `@`、`+` 和 `/` 的候选项左侧，行内引用仍由 `ReferenceContent` 控制。
+
+[CommandMenu](composer/CommandMenu.tsx) 在组件缺省、加载中或渲染失败时，按命令 `icon`、插件 `icon`、插件名首字符依次回退。清单中的图标仍为字符串，组件不会进入草稿或请求。已有自定义主题时，可单独合并 [Composer.module.css](composer/Composer.module.css) 中的 `MenuIcon` 样式块。
+
 <a id="presentation"></a>
 
 ### 控制选择器位置和行内引用
 
 键入 `@Stock list` 或 `/Stock Screener` 时，单个空格可以连接多个词。匹配命令名、插件名、描述和别名，选中后只替换完整的触发串。连续两个空格、首字符为空格或短语不再匹配会结束搜索并保留原文。按 Esc 后继续补全同一短语不会再次弹出。
 
-[PickerDialog](composer/PickerDialog.tsx) 优先挂在最近的原生或 ARIA 对话框中。浮层内的点击、焦点移动及同一 React 树下的 Portal 下拉选项都属于内部交互。宿主若设置了全局点击聚焦，避免在捕获阶段无条件调用输入框的 `focus()`。第三方组件若使用独立 React 根或原生浮层，优先把它的弹层容器设在 Picker 内。
+[PickerDialog](composer/PickerDialog.tsx) 优先挂在最近的原生或 ARIA 对话框中。浮层内的点击、焦点移动及同一 React 树下的 Portal 下拉选项都属于内部交互。宿主若设置了全局点击聚焦，避免在捕获阶段无条件调用输入框的 `focus()`。第三方组件优先使用下面的 `getPopupContainer`。
 
 在每个命令的 `CommandBinding` 上选配。上面的客户示例可以直接改用以下位置，`menuPlacement` 仍只控制 `@` 和 `/` 候选菜单。
 
@@ -331,11 +337,15 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 
 **标题和关闭按钮**　居中弹窗与浮层默认显示内置标题和 ×。在 `pickerPresentation` 里设置 `showCloseButton: false` 可单独隐藏 ×，`showHeader: false` 则隐藏整行，保留命令名作为弹窗的无障碍名称。插件可以自行渲染标题和操作区，确认模式用 `confirm(result)` 或 `cancel()`，实时模式用 `close()`。若内部控件需要先处理 Esc，可在其 `onKeyDown` 中调用 `event.preventDefault()`。点击外部的关闭规则保持不变。
 
-**宽度**　两种模式都可设置 `width`，数字按像素计算，字符串使用 CSS 宽度。省略时由内容决定，可直接在 Picker 根元素写宽度和 `max-width: 100%`。要精确控制包含标题、边框、内边距的外框，用 `width: 1200`。浮层跟随输入框宽度可用 `width: "var(--picker-anchor-width)"`。旧的 `pickerSize: "wide"` 在浮层下跟随输入框，在居中弹窗下占满可用宽度，显式 `width` 优先。外框在视口两侧各留 12px。
+**外框和滚动**　省略外观选项会保留现有样式。`pickerPresentation.className` 和 `style` 作用于外层 `dialog`。例如 `{ mode: "dialog", style: { border: 0, overflow: "visible" } }` 可让短内容向外展开。`unstyled: true` 去掉默认边框、背景、阴影和内边距，保留定位及可滚动区域。搭配 `showHeader: false` 可自行绘制整张面板。新增样式在独立的 [Picker.module.css](composer/Picker.module.css) 中。
+
+**嵌套下拉**　长内容建议保留默认滚动。确认和实时模式都提供 `getPopupContainer`。组件库可用 `getPopupContainer={getPopupContainer}`，自绘菜单可用 `createPortal(menu, getPopupContainer())`。插件负责按触发元素的视口坐标定位和处理滚动。菜单能越过弹窗的滚动边界，且在原生模态下仍可点击。参见 [Stock Screener](../stocks/commands/StockScreener.tsx)。
+
+**宽度**　两种模式都可设置 `width`，数字按像素计算，字符串使用 CSS 宽度。省略时由内容决定，可直接在 Picker 根元素写宽度和 `max-width: 100%`。要精确控制包含标题、边框、内边距的外框，用 `width: 1200`。浮层跟随输入框宽度可用 `width: "var(--picker-anchor-width)"`。旧的 `pickerSize: "wide"` 在浮层下跟随输入框，在居中弹窗下占满可用宽度，宽度按 `width`、`style.width`、`pickerSize` 依次取值。默认在视口两侧各留 12px。
 
 **选边**　字符串 `"above"` 和 `"below"` 保持原有偏好，首选侧不足 180px 时使用空间更大的一侧。插件也可提供同步函数 `placement({ above, below })`，收到扣除视口边距和输入框间隙后的可用高度（px）。返回 `"above"` 或 `"below"` 即可决定位置，核心不会再次翻转。固定上方可写 `placement: () => "above"`。[Stock list](../stocks/commands/StockList.tsx) 在上方不足 360px 且下方更宽裕时才向下展开。回调应保持纯函数，抛错或返回无效值时按 `"auto"` 处理。
 
-浮层在小屏上仍保持非模态，插件负责内部响应式布局。滚动和尺寸变化会重新定位，保留已有选择。未被插件处理的 Esc 会关闭浮层并回到输入框，点击外部也会关闭。实时模式保留已同步内容，确认模式保留原稿。
+浮层在小屏上仍保持非模态，插件负责内部响应式布局。滚动和尺寸变化会重新定位，保留已有选择。未被插件处理的 Esc 会关闭浮层并回到输入框，点击外部也会关闭。关闭时保留已同步的引用和已直接插入的文字，丢弃尚未确认的选择。
 
 固定引用和 `Choice` 都支持 `referenceClassName` 外框类名及 `ReferenceContent` 行内组件。组件接收 `label`、已校验的 `value`、`surface`（`editor` 或 `message`）、`selected` 和 `invalid`。只渲染行内图标和文本，避免嵌套按钮。核心负责点击重选、整块选中、Backspace 和 Delete 删除以及撤销。普通文本可以逐字改，`ReferenceContent` 不作用于纯文本。
 
@@ -352,6 +362,21 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 | `picker` | `text` | `Picker` 返回纯文本，或返回经 `validate` 校验的引用。引用发送时取 `formatText(value)` 或标签 | [Stock Screener](../stocks/commands/StockScreener.tsx)、[Stock list](../stocks/commands/StockList.tsx) |
 | `picker` | `prepare` | `Picker + validate + prepareSubmit`，发送时生成参数或文本 | [基金](../../chat/demo/extension-poc/plugins/research.tsx)、[MCP](../plugin-management/plugins/mcp.tsx) |
 
+### 统一插入
+
+Picker、Action 的 `run` 和宿主 `ComposerApi` 均提供 `insert({ format, value, at })`，返回是否写入。默认在最新光标处插入。`at` 可选 `cursor`、`selection`（替换选区）、`trigger`、`start`、`end`。例如 `insert({ format: "codeBlock", value: { language: "ts", code: "let x = 1" } })`。代码块内 Enter 换行，编辑后按最新内容发送 Markdown。
+
+- 在 `pickerPresentation` 上设置 `{ mode: "popover", placement: "above", allowEditorInteraction: true }` 可点回编辑区移动光标。`syncChoices(next, { at: "cursor", suffix: " " })` 让新增项跟随光标。省略 `at` 仍接在同组末尾。
+- 内置 `text`、`reference`、`inlineCode`、`codeBlock`。用 `defineFormat` 组合现有文本标记或代码块，传给 `catalog.register(manifest, bindings, [format])` 或内置插件的 `formats`。新增草稿类型 `formatted`，宿主保存完整草稿用于恢复和回显。发送仍是文本或原有引用参数。
+- 位置和格式转换在 [insertion](insertion/insert.ts)，新增样式在 [Content.module.css](insertion/Content.module.css)。参见[完整接入示例](../../../.agents/skills/plugin-common/references/insertion.md)。
+
+### 保持弹窗打开并写入正文
+
+对于 `select: "picker", submit: "text"`，确认模式和实时模式都可调用 Picker 参数中的 `insertText("Compare ")`。它从触发位置连续插入，保留空格与换行，焦点留在弹窗。正文逐字可编辑，点击不会重开。只写正文的插件用默认确认模式即可，无需 `editable`、`validate` 和 `formatText`。
+
+- 写入成功返回 `true`，关闭弹窗或取消勾选不回滚。弹窗已失效、`submit: "prepare"` 或确认模式正重选旧引用时返回 `false`。弹窗开启时宿主 `ComposerApi.insertText` 仍受编辑锁保护。
+- 想让取消勾选移除对应内容，使用 `syncChoices` 生成整体引用。`submit: "text"` 只决定发送格式。清单里省略 `editable` 或指定 `editable: false` 即可关闭点击重开。
+
 ### 确认后写入
 
 默认 `pickerInteraction: "confirm"`。[PickerDialog](composer/PickerDialog.tsx) 把 `initial`、`signal`、`confirm`、`cancel` 传给业务选择器。插件不需要持有 Tiptap 实例。
@@ -364,7 +389,7 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 
 ### 实时同步引用
 
-清单保留 `select: "picker"` 和 `editable: true`，在本地绑定设置 `pickerInteraction: "live"`、`Picker` 和 `validate`。组件接收 `LivePickerProps`。`submit` 仍可选 `"text"` 或 `"prepare"`。
+清单设置 `select: "picker"`，需要点击重开时加 `editable: true`。在本地绑定设置 `pickerInteraction: "live"`、`Picker` 和 `validate`。组件接收 `LivePickerProps`。`submit` 仍可选 `"text"` 或 `"prepare"`。
 
 - 用 `choices` 渲染选中状态。每次勾选、取消勾选或清空时，把当前完整选择传给 `syncChoices`。跨页和搜索时也保留暂不可见的选项。每项提供 `{ key, label, value }`，`key` 必须非空、唯一且稳定。
 - 需要在每个新标签后插入普通空格时调用 `syncChoices(next, { suffix: " " })`。也可以传 `", "` 或 `"\n"`。省略 `suffix` 沿用原行为。后缀在标签样式之外，光标落在后缀之后。重复同步同一个键不会补写后缀。

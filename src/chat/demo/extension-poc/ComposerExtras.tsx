@@ -12,9 +12,17 @@ const manifest: PluginManifest = {
 
 type PreviewItem = {id: string; file: File};
 
+function PaperclipIcon() {
+    return <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                strokeWidth="1.8" strokeLinecap="round">
+        <path d="M5.5 10v5.5a6.5 6.5 0 0 0 13 0V6a4.25 4.25 0 0 0-8.5 0v9.5a2 2 0 0 0 4 0V8"/>
+    </svg>;
+}
+
 function filePlugin(open: () => void) {
     const bindings: PluginBindings = {
         file: {
+            MenuIcon: PaperclipIcon,
             // The preview owns the UI. Dismissing the chooser should leave no action notice.
             status: {},
             run() {

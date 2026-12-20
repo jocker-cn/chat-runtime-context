@@ -1,15 +1,17 @@
-import { Component, useEffectEvent, useId, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from "react";
+import { Component, useCallback, useEffectEvent, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { RegisteredCommand } from "../catalog";
 import type { LiveSelection } from "./livePicker";
 import type { CommandReference, LivePickerProps, PickerResult } from "../contract";
 import { openPicker } from "./pickerPosition";
 import styles from "./Composer.module.css";
+import frame from "./Picker.module.css";
 
 export interface PickerSession {
   entry: RegisteredCommand;
   controller: AbortController;
   anchor: number;
+  trigger: number;
   previous?: CommandReference;
   live?: LiveSelection;
 }
@@ -18,6 +20,8 @@ interface PickerProps {
   anchor: HTMLElement;
   session: PickerSession;
   error?: string;
+  insert: LivePickerProps["insert"];
+  insertText(text: string): boolean;
   confirm(result: PickerResult): void;
   syncChoices: LivePickerProps["syncChoices"];
   cancel(restoreFocus?: boolean): void;
@@ -30,19 +34,29 @@ function clickedBackdrop(event: MouseEvent<HTMLDialogElement>) {
   return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
 }
 
-export function PickerDialog({ anchor, session, error, confirm, syncChoices, cancel }: PickerProps) {
+export function PickerDialog({ anchor, session, error, insert, insertText, confirm, syncChoices, cancel }: PickerProps) {
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const { entry, previous, controller } = session;
   const { pickerPresentation, pickerSize, pickerInteraction, Picker } = entry.binding;
-  const { showHeader = true, showCloseButton = true } = pickerPresentation ?? {};
-  const width = pickerPresentation?.width ?? (pickerSize === "wide" ? "var(--picker-anchor-width, 100%)" : undefined);
+  const { showHeader = true, showCloseButton = true, unstyled, className, style } = pickerPresentation ?? {};
+  const width = pickerPresentation?.width ?? style?.width ?? (pickerSize === "wide" ? "var(--picker-anchor-width, 100%)" : undefined);
+  const classes = [unstyled ? frame.plain : styles.dialog, className].filter(Boolean).join(" ");
+  const owner = anchor.closest('dialog[open], [role="dialog"], [role="alertdialog"]') ?? anchor.ownerDocument.body;
+  const nativeLayer = typeof anchor.showPopover === "function";
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  const getPopupContainer = useCallback(() => container!, [container]);
+  const controls = { signal: controller.signal, getPopupContainer, insert, insertText };
+  const layer = <div ref={setContainer} className={frame.overlay} data-picker-overlay=""
+    popover={nativeLayer ? "manual" : undefined}/>;
 
   const dismiss = useEffectEvent(() => cancel(false));
-  useLayoutEffect(() => openPicker(dialog.current!, anchor, pickerPresentation, dismiss), [anchor, pickerPresentation]);
+  useLayoutEffect(() => {
+    if (container) { return openPicker(dialog.current!, anchor, pickerPresentation, dismiss, container); }
+  }, [anchor, pickerPresentation, container]);
 
   return createPortal(
-    <dialog className={styles.dialog} data-size={pickerSize} ref={dialog} style={{ width }}
+    <dialog className={classes} data-size={pickerSize} ref={dialog} style={{ ...style, width }}
       aria-labelledby={showHeader ? title : undefined} aria-label={showHeader ? undefined : entry.command.name}
       onCancel={(event) => { event.preventDefault(); event.stopPropagation(); cancel(); }}
       onPointerDown={(event) => event.stopPropagation()}
@@ -65,16 +79,19 @@ export function PickerDialog({ anchor, session, error, confirm, syncChoices, can
             {showCloseButton && <button type="button" aria-label="Close picker" onClick={() => cancel()}>×</button>}
           </header>
         )}
-        <PickerBoundary>
-          {pickerInteraction === "live" ? (
-            <Picker choices={session.live!.choices} signal={controller.signal} syncChoices={syncChoices} close={() => cancel()}/>
-          ) : Picker && (
-            <Picker initial={previous?.value} signal={controller.signal} confirm={confirm} cancel={() => cancel()}/>
-          )}
-        </PickerBoundary>
+        {container && (
+          <PickerBoundary>
+            {pickerInteraction === "live" ? (
+              <Picker {...controls} choices={session.live!.choices} syncChoices={syncChoices} close={() => cancel()}/>
+            ) : Picker && (
+              <Picker {...controls} initial={previous?.value} confirm={confirm} cancel={() => cancel()}/>
+            )}
+          </PickerBoundary>
+        )}
         {error && <p role="alert" className={styles.error}>{error}</p>}
+        {!nativeLayer && pickerPresentation?.mode === "popover" ? createPortal(layer, owner) : layer}
       </div>
-    </dialog>, anchor.closest('dialog[open], [role="dialog"], [role="alertdialog"]') ?? document.body,
+    </dialog>, owner,
   );
 }
 

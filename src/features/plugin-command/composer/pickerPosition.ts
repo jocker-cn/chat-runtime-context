@@ -35,21 +35,21 @@ function place(anchor: DOMRect, placement: Placement, view: ReturnType<typeof vi
 }
 
 function showPicker(dialog: HTMLDialogElement, modal: boolean) {
-  if (modal) { dialog.dataset.placement = "dialog"; }
+  dialog.dataset.placement = modal ? "dialog" : "below";
   if (modal && dialog.showModal) { dialog.showModal(); }
   else if (dialog.show) { dialog.show(); }
   else { dialog.setAttribute("open", ""); }
 }
 
-function position(dialog: HTMLDialogElement, anchor: HTMLElement, placement: Placement) {
+function position(dialog: HTMLDialogElement, anchor: HTMLElement, presentation: Extract<PickerPresentation, { mode: "popover" }>) {
   const view = viewport();
   const rect = anchor.getBoundingClientRect();
-  const box = place(rect, placement, view);
+  const box = place(rect, presentation.placement, view);
   dialog.dataset.placement = box.side;
   dialog.style.setProperty("--picker-anchor-width", `${rect.width}px`);
-  dialog.style.maxWidth = `${Math.max(1, view.width - 2 * edge)}px`;
+  if (presentation.style?.maxWidth == null) { dialog.style.maxWidth = `${Math.max(1, view.width - 2 * edge)}px`; }
   dialog.style.top = `${box.top}px`;
-  dialog.style.maxHeight = `${box.height}px`;
+  if (presentation.style?.maxHeight == null) { dialog.style.maxHeight = `${box.height}px`; }
   const rightLimit = view.left + view.width - edge - dialog.getBoundingClientRect().width;
   dialog.style.left = `${Math.max(view.left + edge, Math.min(rect.left, rightLimit))}px`;
 }
@@ -67,9 +67,11 @@ function followAnchor(anchor: HTMLElement, dialog: HTMLDialogElement, update: ()
   signal.addEventListener("abort", () => observer?.disconnect(), { once: true });
 }
 
-function dismissOutside(dialog: HTMLDialogElement, dismiss: () => void, signal: AbortSignal) {
+function dismissOutside(dialog: HTMLDialogElement, layer: HTMLElement, dismiss: () => void, signal: AbortSignal, editor?: Element | null) {
   const outside = (event: Event) => {
-    if (dialog.open && !event.composedPath().includes(dialog)) { dismiss(); }
+    const path = event.composedPath();
+    if (editor && path.includes(editor)) { return; }
+    if (dialog.open && !path.includes(dialog) && !path.includes(layer)) { dismiss(); }
   };
   // React portals owned by the picker intercept these events before they reach the document.
   dialog.ownerDocument.addEventListener("pointerdown", outside, { signal });
@@ -77,16 +79,17 @@ function dismissOutside(dialog: HTMLDialogElement, dismiss: () => void, signal: 
 }
 
 export function openPicker(dialog: HTMLDialogElement, anchor: HTMLElement,
-  presentation: PickerPresentation | undefined, dismiss: () => void) {
+  presentation: PickerPresentation | undefined, dismiss: () => void, layer: HTMLElement) {
   const controller = new AbortController();
   if (presentation?.mode === "popover") {
-    const update = () => position(dialog, anchor, presentation.placement);
-    dialog.dataset.placement = "below";
+    const update = () => position(dialog, anchor, presentation);
     showPicker(dialog, false);
     update();
     followAnchor(anchor, dialog, update, controller.signal);
-    dismissOutside(dialog, dismiss, controller.signal);
+    const editor = presentation.allowEditorInteraction ? anchor.querySelector('[role="textbox"][contenteditable]') : null;
+    dismissOutside(dialog, layer, dismiss, controller.signal, editor);
     dialog.querySelector<HTMLElement>("input:not(:disabled), textarea:not(:disabled)")?.focus({ preventScroll: true });
   } else { showPicker(dialog, true); }
-  return () => { controller.abort(); dialog.close?.(); };
+  layer.showPopover?.();
+  return () => { controller.abort(); layer.hidePopover?.(); dialog.close?.(); };
 }

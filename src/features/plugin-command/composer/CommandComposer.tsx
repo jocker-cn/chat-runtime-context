@@ -6,6 +6,8 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import type { CommandCatalog } from "../catalog";
 import type { CommandDraft, CommandSubmission, ComposerApi } from "../contract";
+import rich from "../insertion/Content.module.css";
+import { commandFormat } from "../insertion/content";
 import { referenceNode } from "./document";
 import { liveSuffix } from "./liveSuffix";
 import { ReferenceContext } from "./ReferenceView";
@@ -60,10 +62,10 @@ export function CommandComposer({
 
   const editor = useEditor({
     immediatelyRender: false,
-    extensions: [StarterKit.configure({ link: false, trailingNode: false }), liveSuffix, referenceNode(catalog)],
+    extensions: [StarterKit.configure({ link: false, trailingNode: false }), commandFormat, liveSuffix, referenceNode(catalog)],
     editorProps: {
       attributes: {
-        class: styles.input, role: "textbox", "aria-multiline": "true", "aria-autocomplete": "list",
+        class: `${styles.input} ${rich.content}`, role: "textbox", "aria-multiline": "true", "aria-autocomplete": "list",
         "aria-label": "Message", "aria-controls": listId,
       },
     },
@@ -98,12 +100,24 @@ export function CommandComposer({
     if (!menu.current) { void session.send(onSend); }
   }
 
-  function handleKeyDown(event: KeyboardEvent) {
-    if (event.target instanceof HTMLButtonElement) { return; }
+  function keepEditorKey(event: KeyboardEvent) {
+    if (event.target instanceof HTMLButtonElement) { return true; }
     if (session.composing || event.nativeEvent.isComposing || event.keyCode === 229 || editor?.view.composing) {
       event.stopPropagation();
-      return;
+      return true;
     }
+    if (event.key === "Enter" && editor?.isActive("codeBlock")) { return true; }
+    if (event.key === "Escape" && picker) {
+      event.preventDefault();
+      event.stopPropagation();
+      session.cancelPicker(picker);
+      return true;
+    }
+    return false;
+  }
+
+  function handleKeyDown(event: KeyboardEvent) {
+    if (keepEditorKey(event)) { return; }
     const handled = menu.current?.handleKey(event.key);
     const unmatched = hasQuery && !menuOpen;
     if (!handled && !(unmatched && event.key === "Escape") && (event.key !== "Enter" || event.shiftKey)) { return; }
@@ -143,6 +157,8 @@ export function CommandComposer({
       )}
       {picker && root.current && (
         <PickerDialog anchor={root.current} session={picker} error={pickerError}
+          insert={request => session.insertContent(request, picker)}
+          insertText={(text) => session.insertPickerText(picker, text)}
           syncChoices={(choices, options) => session.syncChoices(picker, choices, options)}
           confirm={(choice) => session.confirm(picker, choice)} cancel={(focus) => session.cancelPicker(picker, focus)}/>
       )}

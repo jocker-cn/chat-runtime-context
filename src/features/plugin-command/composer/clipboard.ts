@@ -2,6 +2,7 @@ import type { Editor } from "@tiptap/core";
 import type { CommandCatalog } from "../catalog";
 import type { CommandDraft } from "../contract";
 import { createId } from "../contract";
+import { documentBlocks } from "../insertion/content";
 import { draftContent, readDraft, referenceText } from "./document";
 
 const format = "application/x-command-copy";
@@ -17,8 +18,11 @@ export class CommandClipboard {
     const { selection, doc } = editor.state;
     if (selection.empty) { return false; }
     const draft = readDraft(doc.cut(selection.from, selection.to));
-    if (!draft.some((part) => part.kind === "ref")) { return false; }
-    const text = draft.map((part) => part.kind === "text" ? part.text : referenceText(this.catalog, part)).join("");
+    if (!draft.some((part) => part.kind !== "text")) { return false; }
+    const text = draft.map(part => {
+      if (part.kind === "formatted") { return this.catalog.formats.text(part); }
+      return part.kind === "text" ? part.text : referenceText(this.catalog, part);
+    }).join("");
     this.last = { id: createId(), text, draft };
     data.setData("text/plain", text);
     data.setData(format, this.last.id);
@@ -27,8 +31,11 @@ export class CommandClipboard {
 
   paste(editor: Editor, data: DataTransfer) {
     const text = data.getData("text/plain").replace(/\r\n?/g, "\n");
-    if (this.last && text === this.last.text && data.getData(format) === this.last.id) {
-      editor.commands.insertContent(draftContent(this.last.draft, true));
+    if (text && editor.state.selection.$from.parent.type.spec.code) {
+      editor.view.dispatch(editor.state.tr.insertText(text));
+    } else if (this.last && text === this.last.text && data.getData(format) === this.last.id) {
+      const nodes = draftContent(this.last.draft, true, this.catalog.formats);
+      editor.commands.insertContent(nodes.some(node => node.type === "codeBlock") ? documentBlocks(nodes) : nodes);
     } else if (text) {
       editor.commands.insertContent(draftContent([{ kind: "text", text }]));
     }

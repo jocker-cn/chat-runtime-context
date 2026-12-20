@@ -1,3 +1,4 @@
+import { FormatRegistry, type FormatDefinition } from "./insertion/formats";
 import {
   commandKey, manifestSchema, type Choice, type Command, type CommandBinding,
   type CommandKey, type CommandReference, type Json, type PluginBindings, type PluginManifest,
@@ -21,7 +22,7 @@ interface Registration {
 
 export interface CatalogOptions {
   /** Only the host creates this initial namespace. register() always registers external commands. */
-  internal?: { manifest: PluginManifest; bindings?: PluginBindings }[];
+  internal?: { manifest: PluginManifest; bindings?: PluginBindings; formats?: readonly FormatDefinition[] }[];
   available?(entry: RegisteredCommand): boolean;
   allowDraft?(entry: RegisteredCommand): boolean;
 }
@@ -81,11 +82,16 @@ function validateStatus(status: CommandBinding["status"], fail: Fail) {
 
 function validatePresentation(presentation: CommandBinding["pickerPresentation"], fail: Fail) {
   if (!presentation) { return; }
-  const { width, showHeader, showCloseButton } = presentation;
-  if (showHeader !== undefined && typeof showHeader !== "boolean") { fail("Invalid picker showHeader flag."); }
-  if (showCloseButton !== undefined && typeof showCloseButton !== "boolean") { fail("Invalid picker showCloseButton flag."); }
+  const { width, style, className } = presentation;
+  for (const flag of ["showHeader", "showCloseButton", "unstyled"] as const) {
+    if (presentation[flag] !== undefined && typeof presentation[flag] !== "boolean") { fail(`Invalid picker ${flag} flag.`); }
+  }
+  if (className !== undefined && typeof className !== "string") { fail("Invalid picker className."); }
+  if (style !== undefined && (!style || typeof style !== "object" || Array.isArray(style))) { fail("Invalid picker style."); }
   if (width !== undefined && !validWidth(width)) { fail("Invalid picker width."); }
   if (presentation.mode === "dialog") { return; }
+  const interaction = presentation.allowEditorInteraction;
+  if (interaction !== undefined && typeof interaction !== "boolean") { fail("Invalid editor interaction option."); }
   if (presentation.mode !== "popover" || (typeof presentation.placement !== "function" &&
     !["above", "below", "auto"].includes(presentation.placement))) { fail("Invalid picker presentation."); }
 }
@@ -130,12 +136,13 @@ function commandEntries(plugin: PluginManifest, bindings: PluginBindings, intern
 
 /** One installed catalog per host scope. Lookup and search share the same access check. */
 export class CommandCatalog {
+  readonly formats = new FormatRegistry();
   private readonly plugins = new Map<string, Registration>();
   private readonly listeners = new Set<() => void>();
   private version = 0;
 
   constructor(private readonly options: CatalogOptions = {}) {
-    for (const item of options.internal ?? []) this.install(item.manifest, item.bindings ?? {}, true);
+    for (const item of options.internal ?? []) { this.install(item.manifest, item.bindings ?? {}, true, item.formats); }
   }
 
   subscribe = (listener: () => void) => {
@@ -150,24 +157,28 @@ export class CommandCatalog {
     this.listeners.forEach((notify) => notify());
   };
 
-  register(manifest: PluginManifest, bindings: PluginBindings = {}) {
-    return this.install(manifest, bindings, false);
+  register(manifest: PluginManifest, bindings: PluginBindings = {}, formats?: readonly FormatDefinition[]) {
+    return this.install(manifest, bindings, false, formats);
   }
 
-  private install(input: PluginManifest, bindings: PluginBindings, internal: boolean) {
+  private install(input: PluginManifest, bindings: PluginBindings, internal: boolean, formats: readonly FormatDefinition[] = []) {
     const plugin = validatePlugin(input, bindings);
     const old = this.plugins.get(plugin.id);
     if (old && (old.internal || old.revision >= plugin.revision)) {
       throw new Error(`Plugin ID "${plugin.id}" is reserved or this version is already registered.`);
     }
     const installed = { entries: commandEntries(plugin, bindings, internal), internal, revision: plugin.revision };
+    this.formats.replace(plugin.id, formats);
     this.plugins.set(plugin.id, installed);
     this.refresh();
-    return () => {
-      if (this.plugins.get(plugin.id) !== installed) { return; }
-      this.plugins.delete(plugin.id);
-      this.refresh();
-    };
+    return () => this.uninstall(plugin.id, installed);
+  }
+
+  private uninstall(id: string, installed: Registration) {
+    if (this.plugins.get(id) !== installed) { return; }
+    this.formats.remove(id);
+    this.plugins.delete(id);
+    this.refresh();
   }
 
   search({ trigger, query = "" }: { trigger: Trigger; query?: string }) {

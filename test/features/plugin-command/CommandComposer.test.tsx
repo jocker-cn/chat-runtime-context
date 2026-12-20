@@ -2,7 +2,7 @@
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/core";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { createRef, StrictMode } from "react";
+import { createRef, lazy, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CommandCatalog, CommandComposer, CommandMessageContent,
@@ -64,6 +64,56 @@ describe("standalone CommandComposer", () => {
     await screen.findByText("已切换");
     expect(compact).toHaveBeenCalledOnce();
     expect(api.getDraft()).toEqual([]);
+  });
+
+  it("renders a binding's MenuIcon without changing the selected reference", async () => {
+    const { editor, api } = await setup(fundBinding, {
+      MenuIcon: () => <img alt="Risk logo" src="/risk.svg"/>,
+    });
+    click("All tools");
+    const option = screen.getByRole("option", { name: "风险检查 投研助手" });
+    expect(option.querySelector('[aria-hidden="true"] img')?.getAttribute("src")).toBe("/risk.svg");
+    expect(option.textContent).not.toContain("✓");
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(api.getDraft()).toMatchObject([{ kind: "ref", label: "风险检查" }]);
+    expect(editor.querySelector('img[src="/risk.svg"]')).toBeNull();
+  });
+
+  it("keeps the menu usable while a lazy icon loads", async () => {
+    let finish!: () => void;
+    const ready = new Promise<void>(resolve => { finish = resolve; });
+    const MenuIcon = lazy(async () => {
+      await ready;
+      return { default: () => <svg viewBox="0 0 16 16"/> };
+    });
+    const { editor } = await setup(fundBinding, { MenuIcon });
+    click("All tools");
+    const risk = screen.getByRole("option", { name: /^风险检查/ });
+    expect(risk.textContent).toContain("✓");
+    fireEvent.keyDown(editor, { key: "ArrowDown" });
+    await act(async () => { finish(); });
+    expect(risk.querySelector("svg")).toBeTruthy();
+    expect(screen.getByRole("option", { name: /^基金筛选/ }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("falls back to command, plugin and initial text while isolating a failed menu icon", async () => {
+    const { catalog, api } = await setup(fundBinding, {
+      MenuIcon: () => { throw new Error("Icon unavailable"); },
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    act(() => {
+      catalog.register({
+        id: "more", name: "More", icon: "★", revision: 1, resources: {},
+        commands: [{ id: "extra", name: "Extra", select: "action" }],
+      }, { extra: { run() {} } });
+    });
+    click("All tools");
+    const icon = (name: RegExp) => screen.getByRole("option", { name }).querySelector('[aria-hidden="true"]');
+    expect(icon(/^风险检查/)?.textContent).toBe("✓");
+    expect(icon(/^Extra/)?.textContent).toBe("★");
+    expect(icon(/紧凑模式/)?.textContent).toBe("系");
+    fireEvent.click(screen.getByRole("option", { name: /^风险检查/ }));
+    expect(api.getDraft()).toMatchObject([{ kind: "ref", label: "风险检查" }]);
   });
 
   it("can opt back into the separate search field without editing the message", async () => {
@@ -437,6 +487,7 @@ describe("external commands", () => {
     });
     act(() => { expect(api.invokeCommand(funds)).toBe(true); });
     expect(screen.getByRole("dialog").dataset.placement).toBe("dialog");
+    expect(calls.at(-1)!.insertText("bypass prepare")).toBe(false);
     expect(api.getDraft()).toEqual([]);
     act(() => calls.at(-1)!.confirm({ label: "A", value: { ids: ["F01"] } }));
     const first = api.getDraft()[0]!;
@@ -493,6 +544,96 @@ describe("external commands", () => {
     expect(document.activeElement).toBe(editor);
     expect(api.getDraft()).toEqual([{ kind: "text", text: "Keep this" }]);
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("picker text and clickable references", () => {
+  const manifest = {
+    id: "phrases", name: "Phrases", revision: 1, resources: { source: { type: "local", target: "phrases" } },
+    commands: [{ id: "add", name: "Snippet", resource: "source", select: "picker", submit: "text" } as const],
+  };
+
+  it.each(["confirm", "live"] as const)("inserts literal text at the %s picker bookmark without losing focus", async mode => {
+    const { editor, api, catalog, send } = await setup();
+    const { editor: instance } = editor as HTMLElement & { editor: Editor };
+    let current!: PickerProps | LivePickerProps;
+    function Snippets(props: PickerProps | LivePickerProps) {
+      current = props;
+      return <button type="button" onClick={() => props.insertText("one ")}>Insert snippet</button>;
+    }
+    const binding: CommandBinding = mode === "live"
+      ? { pickerInteraction: "live", Picker: Snippets, validate: () => true }
+      : { Picker: Snippets };
+    act(() => {
+      catalog.register(manifest, { add: binding });
+      api.insertText("A B");
+      instance.commands.setTextSelection(3);
+    });
+    choose(/^Snippet/);
+    const action = button("Insert snippet");
+    act(() => { action.focus(); });
+    fireEvent.click(action);
+    act(() => { expect(current.insertText("<b>x</b>\r\n@check ")).toBe(true); });
+    expect(document.activeElement).toBe(action);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(api.getDraft()).toEqual([{ kind: "text", text: "A one <b>x</b>\n@check B" }]);
+    expect(editor.querySelector("b, [data-command-ref], [data-edit-ref]")).toBeNull();
+    const stale = current.insertText;
+    click("Close picker");
+    expect(stale("late")).toBe(false);
+    act(() => { instance.commands.undo(); });
+    expect(api.getDraft()).toEqual([{ kind: "text", text: "A one B" }]);
+    fireEvent.click(editor);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    click("Send");
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0]![0].parts).toEqual([{ kind: "text", text: "A one B" }]);
+  });
+
+  it("protects the original reference when reopening an editable text picker", async () => {
+    const { catalog, api } = await setup();
+    let picker!: PickerProps;
+    const commands = [{ ...manifest.commands[0]!, editable: true }];
+    act(() => {
+      catalog.register({ ...manifest, commands }, { add: {
+        validate: () => true,
+        Picker: (props: PickerProps) => { picker = props; return <span>Options</span>; },
+      } });
+    });
+    choose(/^Snippet/);
+    act(() => picker.confirm({ label: "Option", value: "a" }));
+    const before = api.getDraft();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Option" }));
+    expect(picker.initial).toBe("a");
+    expect(picker.insertText("untracked")).toBe(false);
+    act(() => picker.cancel());
+    expect(api.getDraft()).toEqual(before);
+  });
+
+  it.each([undefined, false])("keeps live choices atomic without click-to-edit for editable=%s", async editable => {
+    const { catalog, editor, api } = await setup();
+    let picker!: LivePickerProps;
+    const commands = [{ ...manifest.commands[0]!, editable }];
+    act(() => {
+      catalog.register({ ...manifest, commands }, { add: {
+        pickerInteraction: "live", validate: () => true,
+        Picker: props => { picker = props; return <span>Options</span>; },
+      } });
+    });
+    choose(/^Snippet/);
+    act(() => {
+      picker.syncChoices([{ key: "a", value: "a", label: "Option" }]);
+      picker.insertText(" x");
+      picker.insertText("y");
+      picker.close();
+    });
+    const label = await screen.findByText("Option");
+    expect(label.closest("[data-command-ref]")).toBeTruthy();
+    expect(editor.querySelector("[data-edit-ref]")).toBeNull();
+    fireEvent.click(label);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.getDraft()).toMatchObject([{ kind: "ref", label: "Option" }, { kind: "text", text: " xy" }]);
   });
 });
 
@@ -776,6 +917,58 @@ describe("live picker", () => {
 });
 
 describe("picker placement", () => {
+  it("keeps a default dialog and opts into a host class, styles and a headerless plain live picker", async () => {
+    const { catalog } = await setup({ ...fundBinding, pickerPresentation: { mode: "dialog" } });
+    choose(/^基金筛选/);
+    const original = screen.getByRole("dialog");
+    expect(button("Close picker")).toBeTruthy();
+    expect(original.style.overflow).toBe("");
+    click("Close picker");
+    act(() => {
+      catalog.register({ ...research, id: "custom", name: "Custom" }, {
+        screen: { ...fundBinding, pickerPresentation: {
+          mode: "popover", placement: "above", unstyled: true, showHeader: false,
+          className: "custom-picker shadow", style: { width: 400, maxHeight: 220, overflow: "visible" },
+        } },
+      });
+    });
+    choose(/^基金筛选 Custom/);
+    const dialog = screen.getByRole("dialog", { name: "基金筛选" });
+    expect(dialog.classList.contains("custom-picker")).toBe(true);
+    expect(dialog.classList.contains("shadow")).toBe(true);
+    expect(dialog.classList.contains(original.className)).toBe(false);
+    expect(dialog.style.width).toBe("400px");
+    expect(dialog.style.maxHeight).toBe("220px");
+    expect(dialog.style.overflow).toBe("visible");
+    expect(dialog.querySelector("header")).toBeNull();
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it.each(["dialog", "popover"] as const)("owns the nested popup for a %s from first render to dismissal", async mode => {
+    const presentation = mode === "dialog" ? { mode } : { mode, placement: "auto" as const };
+    const { editor } = await setup({
+      ...fundBinding,
+      pickerPresentation: { ...presentation, width: "32rem", style: { width: 100 } },
+      Picker: ({ getPopupContainer, close }: LivePickerProps) => createPortal(
+        <button type="button" onClick={close}>Nested option</button>, getPopupContainer(),
+      ),
+    });
+    choose(/^基金筛选/);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.style.width).toBe("32rem");
+    const nested = button("Nested option");
+    const root = nested.closest("[data-picker-overlay]")!;
+    expect(root).toBeTruthy();
+    if (mode === "dialog") { expect(dialog.contains(root)).toBe(true); }
+    fireEvent.pointerDown(nested);
+    act(() => { nested.focus(); });
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    fireEvent.click(nested);
+    expect(root.isConnected).toBe(false);
+    expect(document.activeElement).toBe(editor);
+  });
+
   it("lets a live popover hide just the close button and keep the plugin's save action", async () => {
     const { editor, api } = await setup({ ...fundBinding,
       pickerPresentation: { mode: "popover", placement: "auto", showCloseButton: false },

@@ -3,7 +3,7 @@ import { Fragment } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { createReference, type RegisteredCommand } from "../catalog";
 import { createId, type CommandReference, type DraftPart, type LiveChoice } from "../contract";
-import { dispatchEdit, draftContent } from "./document";
+import { dispatchEdit, draftContent, type CommandRange } from "./document";
 import { afterSuffix, removeSuffixes, suffixOwner } from "./liveSuffix";
 
 interface Member {
@@ -40,8 +40,11 @@ function insertReferences(tr: Transaction, at: number, refs: CommandReference[],
   }
   const schema = tr.doc.type.schema;
   const content = Fragment.fromArray(draftContent(draft).map((node) => schema.nodeFromJSON(node)));
-  tr.insert(at, content);
-  return at + content.size;
+  const parent = tr.doc.resolve(at).parent;
+  if (parent.type.spec.code) { throw new Error("Move the cursor outside the code block to insert a reference."); }
+  const wrap = parent === tr.doc;
+  tr.insert(at, wrap ? schema.nodes.paragraph.create(null, content) : content);
+  return at + content.size + (wrap ? 1 : 0);
 }
 
 function appendReferences(tr: Transaction, at: number, refs: CommandReference[], suffix: string) {
@@ -107,12 +110,18 @@ export class LiveSelection {
     return next;
   }
 
-  sync(editor: Editor, anchor: number, choices: readonly LiveChoice[], suffix = "") {
+  sync(editor: Editor, range: CommandRange, choices: readonly LiveChoice[], suffix = "") {
     if (typeof suffix !== "string") { throw new Error("Invalid live picker suffix."); }
     const next = this.validate(choices);
     const tr = editor.state.tr;
+    const overlaps = range.from < range.to && this.members.some(item =>
+      item.pos >= range.from && item.pos < range.to && next.has(item.key));
     patchMembers(tr, this.members, next);
-    const caret = appendReferences(tr, tr.mapping.map(anchor), [...next.values()], suffix.replace(/\r\n?/g, "\n"));
+    if (next.size && range.from < range.to) {
+      if (overlaps) { throw new Error("Select text outside the current group."); }
+      tr.delete(tr.mapping.map(range.from), tr.mapping.map(range.to));
+    }
+    const caret = appendReferences(tr, tr.mapping.map(range.from), [...next.values()], suffix.replace(/\r\n?/g, "\n"));
     if (tr.docChanged) { dispatchEdit(editor, tr, caret); }
   }
 }

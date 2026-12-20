@@ -1,6 +1,6 @@
 import type { PluginBindings, PluginManifest } from "../../plugin-command";
 import { stockList } from "./StockList";
-import { StockScreener } from "./StockScreener";
+import { StockScreener, StockScreenerIcon } from "./StockScreener";
 
 /** Installed by the host. Both commands resolve entirely to message text before transport. */
 export const stockCommands = {
@@ -22,7 +22,11 @@ export const stockCommands = {
     ],
   },
   bindings: {
-    screener: { Picker: StockScreener, pickerPresentation: { mode: "dialog", width: "min(90vw, 72rem)" } },
+    screener: {
+      MenuIcon: StockScreenerIcon,
+      Picker: StockScreener,
+      pickerPresentation: { mode: "dialog", width: "min(90vw, 72rem)" },
+    },
     list: stockList,
   },
 } satisfies { manifest: PluginManifest; bindings: PluginBindings };

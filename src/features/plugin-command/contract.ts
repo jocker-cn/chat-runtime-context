@@ -1,5 +1,6 @@
 import type { ComponentType, CSSProperties } from "react";
 import { z } from "zod";
+import type { FormattedPart, Insert, InsertPosition } from "./insertion/formats";
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Trigger = "/" | "@";
@@ -46,9 +47,19 @@ export interface Choice<T = Json> {
 /** Text is appended to the message. One or more choices become independent inline references. */
 export type PickerResult<T = Json> = TextPart | Choice<T> | Choice<T>[];
 
-export interface PickerProps<T = Json> {
-  initial?: Readonly<T>;
+interface PickerControls {
+  /** Insert without closing the picker. Defaults to the current editor caret. */
+  insert: Insert;
   signal: AbortSignal;
+  /** Mount nested dropdowns here so they stay interactive and outside the picker's scroll area. */
+  getPopupContainer(): HTMLElement;
+  /** Insert literal text at the bookmark and keep the picker open. Only for submit: "text".
+   * Returns false for a stale picker or when replacing a reference in confirm mode. */
+  insertText(text: string): boolean;
+}
+
+export interface PickerProps<T = Json> extends PickerControls {
+  initial?: Readonly<T>;
   confirm(result: PickerResult<T>): void;
   cancel(): void;
 }
@@ -59,13 +70,14 @@ export interface LiveChoice<T = Json> extends Choice<T> {
 }
 
 export interface LiveSyncOptions {
+  /** Omit to keep appending to the group. Only new items use the requested position. */
+  at?: InsertPosition;
   /** Plain text after each newly inserted reference. Kept outside the reference's styling. */
   suffix?: string;
 }
 
-export interface LivePickerProps<T = Json> {
+export interface LivePickerProps<T = Json> extends PickerControls {
   readonly choices: readonly LiveChoice<T>[];
-  signal: AbortSignal;
   /** Submit the whole selection. An empty list clears just this picker group. */
   syncChoices(choices: readonly LiveChoice<T>[], options?: LiveSyncOptions): void;
   close(): void;
@@ -78,7 +90,7 @@ export type CommandReference = CommandKey & Choice & {
 };
 export type TextPart = { kind: "text"; text: string };
 /** suffixOf links generated text to its reference only in an editable draft. */
-export type DraftPart = (TextPart & { suffixOf?: string }) | ({ kind: "ref" } & CommandReference);
+export type DraftPart = FormattedPart | (TextPart & { suffixOf?: string }) | ({ kind: "ref" } & CommandReference);
 export type CommandDraft = readonly DraftPart[];
 export type DraftView = readonly (TextPart | { kind: "ref"; refId: string; label: string })[];
 export type Prepared =
@@ -103,6 +115,11 @@ export interface PickerSpace {
 }
 
 export type PickerPresentation = {
+  /** Omit the default frame and control styling. Header visibility is configured separately. */
+  unstyled?: boolean;
+  /** Applied to the outer dialog in both presentation modes. */
+  className?: string;
+  style?: CSSProperties;
   /** Outer width in CSS units or pixels. Omit to size the picker from its content. */
   width?: CSSProperties["width"];
   /** Show the built-in header. Setting false also hides its close button. Defaults to true. */
@@ -111,7 +128,7 @@ export type PickerPresentation = {
   showCloseButton?: boolean;
 } & (
   | { mode: "dialog" }
-  | { mode: "popover"; placement: PickerSide | "auto" | ((space: PickerSpace) => PickerSide) }
+  | { mode: "popover"; allowEditorInteraction?: boolean; placement: PickerSide | "auto" | ((space: PickerSpace) => PickerSide) }
 );
 
 export interface ReferenceContentProps {
@@ -146,6 +163,8 @@ export interface StatusPresentation {
 export type ActionResult = string | void | PluginStatus | null;
 
 interface BindingOptions {
+  /** Decorative component in the tool menu only. The manifest keeps its text icon as a fallback. */
+  MenuIcon?: ComponentType;
   /** Opt in to persistent status instead of a one-off action notice. */
   status?: StatusPresentation;
   /** Host-owned presentation, never serialized into a manifest, draft or model request. */
@@ -159,7 +178,7 @@ interface BindingOptions {
   /** Stable plain text for copy and send, independent of the visible label. */
   formatText?(value: Json): string;
   prepareSubmit?(input: PrepareInput): Prepared | Promise<Prepared>;
-  run?(input: { signal: AbortSignal; status?: Readonly<PluginStatus> }): ActionResult | Promise<ActionResult>;
+  run?(input: { signal: AbortSignal; insert: Insert; status?: Readonly<PluginStatus> }): ActionResult | Promise<ActionResult>;
 }
 
 export type CommandBinding = BindingOptions & (
@@ -181,6 +200,7 @@ export interface CommandSubmission {
 
 /** The host may grant individual methods to trusted integrations. No editor or DOM access. */
 export interface ComposerApi {
+  insert: Insert;
   focus(): void;
   /** Start a registered command at the selection end. True means accepted, not completed. */
   invokeCommand(key: CommandKey): boolean;

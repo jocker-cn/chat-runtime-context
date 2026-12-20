@@ -201,6 +201,20 @@
   overflow: hidden;
 }
 .composer .options button[aria-selected=true] .icon { background: var(--ui-surface); }
+
+/* MenuIcon components share the existing icon slot without the text badge. */
+.composer .options button .icon[data-menu-icon] {
+  background: transparent;
+  font-size: var(--ui-text-title, 17px);
+  pointer-events: none;
+}
+.icon[data-menu-icon] > :is(svg, img) {
+  display: block;
+  max-width: 18px;
+  max-height: 18px;
+  object-fit: contain;
+}
+
 .summary {
   display: flex;
   align-items: baseline;

@@ -23,6 +23,15 @@ const customers = [
   { label: "客户乙", value: "C02" },
 ];
 
+function CustomerIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6">
+      <circle cx="10" cy="6" r="3"/>
+      <path d="M3 18a7 7 0 0 1 14 0"/>
+    </svg>
+  );
+}
+
 function CustomerPicker({ initial, confirm, cancel }: PickerProps) {
   const [id, setId] = useState(typeof initial === "string" ? initial : "");
   const choice = customers.find((item) => item.value === id);
@@ -50,6 +59,7 @@ const customerPlugin = {
   },
   bindings: {
     pick: {
+      MenuIcon: CustomerIcon,
       Picker: CustomerPicker,
       pickerPresentation: {
         mode: "popover",
@@ -77,6 +87,14 @@ export function CustomerChat({ sessionId, accept }: { sessionId: string; accept:
 
 验证时输入 `@Customer list`，选择客户甲并确认。点击引用后客户甲应保持选中。改选客户乙后只剩一条引用，原 `refId` 不变。单发时正文为 `[customer:C02]`，`toCommandRequest` 返回 `undefined`。请求不含 JSX、客户名称或整份草稿。
 
+<a id="menu-icon"></a>
+
+## 菜单图标
+
+- 在本地命令绑定中传入可无参渲染的 React 组件。可直接写 `MenuIcon: CustomerIcon`，也可以用 `MenuIcon: () => <MyIcon size={18}/>` 或 `MenuIcon: () => <img src={logo} alt=""/>` 包装已有资源。保持组件定义稳定。清单里的 `icon` 仍是字符串。
+- `@`、`+`、`/` 的候选项共用图标。未提供组件、组件加载中或渲染抛错时，依次使用命令 `icon`、插件 `icon`、插件名首字符。图标仅用于装饰，点击和键盘操作由菜单项处理。输入框与历史消息中的引用样式由 `ReferenceContent` 单独控制。
+- 已有自定义主题时，复制 `contract.ts` 和 `composer/CommandMenu.tsx` 的变更，按需合并 `composer/Composer.module.css` 中标记 `MenuIcon` 的样式块。验证搜索、键盘选择和图标回退，确认草稿与发送格式保持不变。
+
 ## 注册与输入框交互
 
 - 宿主内置命令放进 `new CommandCatalog({ internal: [...] })`，可从 `/` 和 `@` 找到。只在 `@` 和 `+` 下出现的外部插件可在 React effect 中 `return catalog.register(manifest, bindings)`，让卸载函数执行注销。两种入口不要用同一 ID 重复注册。替换外部版本时递增 `revision`，已装入的内置 ID 受保护。
@@ -86,8 +104,39 @@ export function CustomerChat({ sessionId, accept }: { sessionId: string; accept:
 - 插件自带关闭按钮时，在 `pickerPresentation` 里加 `showCloseButton: false`。自带整行标题与操作区时用 `showHeader: false`，同时隐藏内置 ×。省略两项时默认显示。确认模式调用 `cancel()` 或 `confirm(result)`，实时模式调用 `close()`。内部控件可用 `event.preventDefault()` 优先处理 Esc。
 - 两种模式都可省略 `width`，由内容撑开。指定外框宽度可传数字（px）或 CSS 字符串。浮层跟随输入框可传 `width: "var(--picker-anchor-width)"`。核心只保留视口边距，旧版 `pickerSize: "wide"` 的优先级低于显式宽度。
 - 浮层 `placement` 可传 `"above"`、`"below"`（首选侧不足 180px 时选空间更大的一侧）或 `"auto"`（始终选更大的一侧）。要自己决定时，传同步纯函数，参数 `above`、`below` 为扣除边距和间隙后的可用高度（px）。返回的方向不会再自动翻转。固定上方可写 `placement: () => "above"`。滚动和尺寸变化时会再次计算。
-- 业务负责内部布局、可滚动区域和 `signal` 取消。嵌套下拉优先放在选择器内或使用同一 React 树下的 Portal，避免宿主捕获阶段强制聚焦编辑器。
-- `ReferenceContent` 可读取 `label`、`value`、`surface`、`selected`、`invalid`。只渲染行内内容。点击重选、退格整块删除和撤销由核心管理。实际复制和发送文本由 `formatText` 决定。希望逐字编辑时用普通正文。
+- 业务负责内部布局、可滚动区域和 `signal` 取消。避免宿主在捕获阶段强制聚焦编辑器。
+
+<a id="picker-surface"></a>
+
+## 弹窗外观与下拉
+
+- 在本地绑定的 `pickerPresentation` 中配置。省略时保留原外框。`className` 和 `style` 作用于外层 `dialog`。例如 `{ mode: "dialog", style: { border: 0, overflow: "visible" } }` 适合内容短、内部自己处理滚动的弹窗。需要完全自绘时用 `{ mode: "dialog", unstyled: true, showHeader: false, className: styles.panel }`，自行提供背景、内边距和关闭操作。定位与 Esc 仍由核心管理。宽度优先级为 `width`、`style.width`、旧版 `pickerSize`。
+- 长表单保留默认滚动。两个模式的 Picker 都能拿到 `getPopupContainer`。支持该属性的下拉组件可传 `getPopupContainer={getPopupContainer}`。自绘下拉用 `createPortal(menu, getPopupContainer())`，从 `react-dom` 导入 `createPortal`。容器覆盖视口，按触发按钮的 `getBoundingClientRect()` 定位菜单，组件负责滚动、选边和关闭。原生模态下直接挂 `document.body` 可能无法点击。
+- 只升级旧版弹窗时，一起更新 `contract.ts`、`catalog.ts` 和 `composer/` 下的 `CommandComposer.tsx`、`ComposerSession.ts`、`document.ts`、`PickerDialog.tsx`、`pickerPosition.ts`、`Picker.module.css`。弹窗新增样式集中在最后一个文件。升级到统一插入时按[复制范围](insertion.md)同步完整核心，保留项目定制的 `Composer.module.css`。
+
+<a id="picker-text"></a>
+
+## 保持弹窗打开并插入普通文本
+
+需要跟随光标、替换选区或插入可编辑代码时，使用[统一插入](insertion.md)的 `insert`。下面的 `insertText` 保留原书签行为。
+
+纯文本命令用 `select: "picker", submit: "text"`，省略 `editable` 和 `pickerInteraction`，绑定只需提供 `Picker`。下面的按钮可以连续点击。
+
+```tsx
+import type { PickerProps } from "./features/plugin-command";
+
+export function PhrasePicker({ insertText, cancel }: PickerProps) {
+  return <div>
+    <button type="button" onClick={() => insertText("Compare ")}>Insert</button>
+    <button type="button" onClick={cancel}>Done</button>
+  </div>;
+}
+```
+
+- `PickerProps` 和 `LivePickerProps` 的 `insertText(text)` 从触发位置连续写入，保留空格与换行，焦点留在弹窗。成功返回 `true`。弹窗已失效、`submit: "prepare"` 或确认模式正重选已有引用时返回 `false`。弹窗打开期间请使用这个回调，宿主 `ref.current.insertText` 受编辑锁保护。
+- 写入立即生效。`cancel()`、`close()`、Esc 和取消勾选都不会回收普通文字。需要先预览再一次提交时，用确认模式的 `confirm({ kind: "text", text })` 去掉首尾空白，追加到文末并关闭。
+- `confirm({ label, value })` 和 `syncChoices(next)` 写入整体引用。`submit: "text"` 控制发送格式，引用仍整块删除。只有 `manifest.commands[].editable: true` 的选择器引用才由核心绑定点击重开，省略或设为 `false` 即关闭。普通文字不会重开。
+- `ReferenceContent` 只负责行内展示，接收 `label`、`value`、`surface`、`selected`、`invalid`。核心管理退格删除和撤销。复制与纯文本发送可通过 `formatText` 定制。
 
 ## 勾选时实时同步
 
@@ -115,13 +164,14 @@ function LiveCustomerPicker({ choices, syncChoices, close }: LivePickerProps) {
 ```
 
 - `choices` 是同组当前选择。点击标签重开时用它回显，避免每次挂载都把选中列表初始化为空。`syncChoices` 接收完整列表，`key` 在组内唯一且稳定，筛选时保留其他页的已选项。
+- 省略 `at` 时新增项接在同组最后一项后。浮层设置 `allowEditorInteraction: true` 后可点回正文，配合 `syncChoices(next, { at: "cursor", suffix: " " })` 在最新光标处添加，已选项保持原位。
 - `syncChoices(next, { suffix: " " })` 在每个新增标签后插入一个可单独删除的普通空格，空格在标签的自定义样式外。也可以传 `", "` 或 `"\n"`。省略第二个参数时不追加内容，已有标签不会重复追加。取消勾选会清理该项自动追加且未修改的后缀，保留用户输入。保存完整草稿时保留 `suffixOf`，恢复后仍能按项清理。
 - 每次从菜单打开建立独立分组，清空只影响本组。若多个选项应合并为一个标签，把所有 ID 放进同一项的 `value`，保留固定 `key`，同时调整 `validate` 和提交处理器。
-- 保存按钮调用 `close()` 即可，Esc 和点击外部也会保留修改。需要显式取消时可在打开时记录 `const [original] = useState(choices)`，取消时先 `syncChoices(original)` 再关闭。不要在选择器中调用编辑器插入方法。保留草稿快照里的 `live` 信息，用于恢复分组。
+- 保存按钮调用 `close()` 即可，Esc 和点击外部也会保留修改。需要显式取消时可在打开时记录 `const [original] = useState(choices)`，取消时先 `syncChoices(original)` 再关闭。要让取消勾选自动删除对应内容，用 `syncChoices` 管理引用。保留草稿快照里的 `live` 信息，用于恢复分组。
 
 ## 发送与草稿
 
-- `onSend` 收到的 `submission.text` 是正文。纯文本命令的 `toCommandRequest` 结果为 `undefined`。包含 `reference` 或 `intent` 时结果带 `submissionId` 和有序 `parts`，不要只取正文。只有 `formatText` 引用可以在没有非空正文时单发。
+- `onSend` 收到的 `submission.text` 是正文。纯文本命令的 `toCommandRequest` 结果为 `undefined`。包含 `reference` 或 `intent` 时结果带 `submissionId` 和有序 `parts`，不要只取正文。可编辑代码和自定义格式通过 `toText` 转成正文。仅有引用时，有 `formatText` 的引用可以单发。
 - `submit: "prepare"` 时去掉 `formatText`，保留选择器和校验。例如把上例 `pick` 的提交方式改为 `"prepare"`，在同一个绑定里使用下面的处理器。此时需同时输入问题。
 
 ```ts
@@ -143,7 +193,7 @@ export const prepareSubmit: NonNullable<CommandBinding["prepareSubmit"]> = ({ va
 | 目的 | 用法 |
 | --- | --- |
 | 更新插件状态 | `ref.current?.setStatus(key, { label: "Reading", value: 2 })`。绑定需要声明 `status`。传 `null` 仅清理展示 |
-| 插入和更新 | `const ref = useRef<ComposerApi>(null)`，将 `ref` 传给 `CommandComposer`。`insertText(text)` 在选区末尾插入。`insertReference(key, choice)` 可替换选区 |
+| 插入和更新 | `const ref = useRef<ComposerApi>(null)`，将 `ref` 传给 `CommandComposer`。`insertText(text)` 在选择器关闭时从选区末尾插入。`insertReference(key, choice)` 可替换选区 |
 | 外部按钮触发 | `<button type="button" onClick={() => ref.current?.invokeCommand({ pluginId: "customers", commandId: "pick", revision: 1 })}>选择客户</button>`。按 `select` 打开选择器、插入引用或直接执行动作。引用在选区末尾插入，原文保留 |
 | 重开已有选择 | `ref.current?.editReference(refId)`。用当前草稿中目标引用的 `refId`。需要 `editable: true`。确认模式回传 `initial`，实时模式恢复同组 `choices`。再次 `invokeCommand` 会开启一组新选择 |
 | 一次插入多项 | `ref.current?.insertReferences({ pluginId: "customers", commandId: "pick", revision: 1 }, choices)`，整批校验后写入选区末尾，保留原选中文字 |

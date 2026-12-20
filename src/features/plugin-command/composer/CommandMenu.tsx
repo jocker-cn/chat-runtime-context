@@ -1,4 +1,4 @@
-import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { PureComponent, Suspense, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { keyOf } from "../contract";
 import type { CommandCatalog, RegisteredCommand } from "../catalog";
 import type { Query } from "./document";
@@ -18,6 +18,23 @@ interface MenuProps {
   onChoose(entry: RegisteredCommand): void;
   onClose(): void;
   ref: Ref<MenuApi>;
+}
+
+// Isolate a failed or lazy plugin icon so the rest of the menu stays interactive.
+class CommandIcon extends PureComponent<{ entry: RegisteredCommand }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+
+  render() {
+    const { command, pluginName, pluginIcon, binding: { MenuIcon } } = this.props.entry;
+    const fallback = <span className={styles.icon} aria-hidden="true">{command.icon || pluginIcon || pluginName.slice(0, 1)}</span>;
+    if (!MenuIcon || this.state.failed) { return fallback; }
+    return (
+      <Suspense fallback={fallback}>
+        <span className={styles.icon} data-menu-icon="" aria-hidden="true"><MenuIcon/></span>
+      </Suspense>
+    );
+  }
 }
 
 export function CommandMenu({ id, input, catalog, query, matches, showToolSearch, onChoose, onClose, ref }: MenuProps) {
@@ -93,13 +110,13 @@ export function CommandMenu({ id, input, catalog, query, matches, showToolSearch
       )}
       <div role="listbox" aria-label={title} id={id} className={styles.options}>
         {entries.map((entry, i) => {
-          const { command, pluginName, pluginIcon } = entry;
+          const { command, pluginName } = entry;
           return <button key={keyOf(entry)} id={`${optionId}-${i}`} type="button" role="option" aria-selected={i === index}
             aria-label={`${command.name} ${pluginName}`} aria-description={command.description} ref={i === index ? selected : undefined}
             tabIndex={-1}
             onMouseMove={(event) => { if (!event.buttons) { setKey(keyOf(entry)); } }}
             onClick={(event) => chooseFromClick(event.currentTarget, entry)}>
-            <span className={styles.icon} aria-hidden="true">{command.icon || pluginIcon || pluginName.slice(0, 1)}</span>
+            <CommandIcon entry={entry}/>
             <span className={styles.summary}>
               <strong>{command.name}</strong>
               <small>{pluginName}{command.description && ` · ${command.description}`}</small>

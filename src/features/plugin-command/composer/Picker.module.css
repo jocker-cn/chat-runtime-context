@@ -1,0 +1,49 @@
+/* Only unstyled pickers opt out of Composer.module.css. Keep these defaults easy to override. */
+:where(.plain) {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100dvw - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+}
+:where(.plain)::backdrop { background: var(--ui-backdrop); }
+:where(.plain[data-placement="above"], .plain[data-placement="below"]) {
+  position: fixed;
+  inset: auto;
+  z-index: 1000;
+  margin: 0;
+  overscroll-behavior: contain;
+}
+:where(.plain[data-placement="above"]) { transform: translateY(-100%); }
+:where(.plain[open]:not([data-placement="dialog"]), .plain:not([data-placement="dialog"]) > div) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* A popover in the dialog's own tree can cross its scroll boundary without losing modal focus. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 1001;
+}
+.overlay:empty { display: none; }
+.overlay::backdrop { background: transparent; pointer-events: none; }
+.overlay > * { pointer-events: auto; }

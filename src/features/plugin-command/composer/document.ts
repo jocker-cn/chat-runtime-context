@@ -3,6 +3,8 @@ import { ReactNodeViewRenderer } from "@tiptap/react";
 import { Fragment, type Node as PMNode, type ResolvedPos } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { closeHistory } from "@tiptap/pm/history";
+import { formattedNode, readFormatted } from "../insertion/content";
+import { builtinFormats, type FormatRegistry, type FormattedPart } from "../insertion/formats";
 import { EditorReference } from "./ReferenceView";
 import { appendTextNodes, removeSuffixes, suffixOwner } from "./liveSuffix";
 import type { CommandCatalog } from "../catalog";
@@ -104,25 +106,31 @@ function referenceAttrs(ref: CommandReference, copies?: Map<string, string>): Co
 export function readDraft(doc: PMNode): DraftPart[] {
   const draft: DraftPart[] = [];
   let first = true;
-  doc.descendants((node) => {
-    if (node.isTextblock) {
-      if (!first) { appendDraftText(draft, "\n"); }
-      first = false;
-    } else if (node.isText) { appendDraftText(draft, node.text!, suffixOwner(node)); }
+  doc.descendants(node => {
+    if (node.isTextblock && !first) { appendDraftText(draft, "\n"); }
+    if (node.isTextblock) { first = false; }
+    const formatted = readFormatted(node);
+    if (formatted) { draft.push(formatted); return false; }
+    if (node.isText) { appendDraftText(draft, node.text!, suffixOwner(node)); }
     else if (node.type.name === "hardBreak") { appendDraftText(draft, "\n", suffixOwner(node)); }
     else if (node.type.name === "commandReference") { draft.push({ kind: "ref", ...referenceAttrs(node.attrs as CommandReference) }); }
   });
   return draft;
 }
 
-export function draftContent(draft: CommandDraft, copy = false): JSONContent[] {
+function restoreFormat(content: JSONContent[], part: FormattedPart, formats: FormatRegistry) {
+  if (formats.accepts(part)) { content.push(formattedNode(part)); }
+  else if (typeof part.content?.text === "string") { appendTextNodes(content, part.content.text); }
+}
+
+export function draftContent(draft: CommandDraft, copy = false, formats = builtinFormats): JSONContent[] {
   const content: JSONContent[] = [];
   const copies = copy ? new Map<string, string>() : undefined;
   const ids = new Map<string, string>();
   for (const part of draft) {
-    if (part.kind === "text") {
-      appendTextNodes(content, part.text, part.suffixOf && ids.get(part.suffixOf));
-    } else {
+    if (part.kind === "text") { appendTextNodes(content, part.text, part.suffixOf && ids.get(part.suffixOf)); }
+    else if (part.kind === "formatted") { restoreFormat(content, part, formats); }
+    else {
       const attrs = referenceAttrs(part, copies);
       ids.set(part.refId, attrs.refId);
       content.push({ type: "commandReference", attrs });
@@ -149,22 +157,36 @@ export function mapAnchor(at: number, tr: Transaction) {
 
 export function appendText(editor: Editor, text: string) {
   const end = TextSelection.atEnd(editor.state.doc).$to;
+  if (end.parent.type.spec.code) {
+    const pos = editor.state.doc.content.size;
+    return replaceRange(editor, { from: pos, to: pos }, [{ kind: "text", text }]);
+  }
   const separator = end.parentOffset && !/\s$/.test(end.nodeBefore?.text ?? "") ? " " : "";
   replaceRange(editor, { from: end.pos, to: end.pos }, [{ kind: "text", text: separator + text }]);
 }
 
-export function replaceRange(editor: Editor, range: CommandRange, draft: CommandDraft = [], removeId?: string) {
+function inlineContent(editor: Editor, parent: PMNode, nodes: JSONContent[]) {
+  const content = Fragment.fromArray(nodes.map(node => editor.schema.nodeFromJSON(node)));
+  if (content.size && parent.type.spec.code) { throw new Error("Only plain text can be inserted inside code."); }
+  if (content.size && parent.type.name === "doc") {
+    return { content: Fragment.from(editor.schema.nodes.paragraph.create(null, content)), offset: 1 };
+  }
+  return { content, offset: 0 };
+}
+
+export function replaceRange(editor: Editor, range: CommandRange, draft: CommandDraft = [],
+  { removeId, focus = true, formats = builtinFormats }: { removeId?: string; focus?: boolean; formats?: typeof builtinFormats } = {}) {
   const tr = editor.state.tr;
   const old = removeId && findReference(editor, removeId);
   if (old) { tr.delete(old.range.from, old.range.to); removeSuffixes(tr, new Set([old.ref.refId])); }
   const from = tr.mapping.map(range.from);
   const to = tr.mapping.map(range.to);
-  const content = Fragment.fromArray(draftContent(draft).map((node) => editor.schema.nodeFromJSON(node)));
+  const { content, offset } = inlineContent(editor, tr.doc.resolve(from).parent, draftContent(draft, false, formats));
   const removed = !content.size && to === from + 1 ? tr.doc.nodeAt(from) : null;
   tr.replaceWith(from, to, content);
   if (removed?.attrs.live) { removeSuffixes(tr, new Set([removed.attrs.refId])); }
-  dispatchEdit(editor, tr, from + content.size);
-  editor.view.focus();
+  dispatchEdit(editor, tr, from + content.size - offset);
+  if (focus) { editor.view.focus(); }
 }
 
 /** Live pickers update the document and caret without moving focus out of the picker. */

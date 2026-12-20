@@ -19,12 +19,12 @@
 }
 .picker small { color: var(--ui-text-muted); font-size: var(--ui-text-md); }
 .picker button { padding: var(--ui-space-1) var(--ui-space-3); }
-.picker button:not(:disabled):hover { background: var(--ui-hover); }
-.picker button[aria-pressed=true], .indicator > button[data-active=true] {
+:is(.picker, .options) button:not(:disabled):hover { background: var(--ui-hover); }
+:is(.picker, .options) button[aria-pressed=true], .indicator > button[data-active=true] {
   background: var(--ui-reference);
   color: var(--ui-reference-text);
 }
-.picker button[aria-pressed=true]:hover { background: var(--ui-reference-hover); }
+:is(.picker, .options) button[aria-pressed=true]:hover { background: var(--ui-reference-hover); }
 .picker footer, .preview > div {
   display: flex;
   align-items: center;
@@ -116,18 +116,16 @@
 .indicator > button[data-active=true] { border-color: var(--ui-reference-border); }
 .options {
   position: absolute;
-  z-index: 2;
-  top: calc(100% + var(--ui-space-1));
   width: max-content;
-  min-width: 100%;
   overflow: auto;
+  overscroll-behavior: contain;
+  font-size: var(--ui-text-md);
   padding: var(--ui-space-1);
   border-radius: var(--ui-radius-md);
   border: 1px solid var(--ui-border);
   box-shadow: var(--ui-shadow-overlay);
   background: var(--ui-surface);
 }
-.options[data-up=true] { top: auto; bottom: calc(100% + var(--ui-space-1)); }
 .options button { display: block; text-align: left; width: 100%; padding: var(--ui-space-2); }
 
 .list { height: 560px; min-height: 360px; }

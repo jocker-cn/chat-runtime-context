@@ -14,6 +14,16 @@ import {
 import { CommandClipboard } from "./clipboard";
 import type { PickerSession } from "./PickerDialog";
 import { LiveSelection } from "./livePicker";
+import type { InsertRequest } from "../insertion/formats";
+import { target, writeContent } from "../insertion/insert";
+import { documentBlocks } from "../insertion/content";
+
+interface PendingAction {
+  entry: RegisteredCommand;
+  controller: AbortController;
+  /** Cleared when the draft is replaced. An action may finish independently, but cannot edit the next draft. */
+  trigger?: number;
+}
 
 export interface ActiveStatus {
   entry: RegisteredCommand;
@@ -72,7 +82,7 @@ export class ComposerSession {
   private focusAfterPicker = false;
   private activePicker?: PickerSession;
   private dismissed?: Query;
-  private action?: { entry: RegisteredCommand; controller: AbortController };
+  private action?: PendingAction;
   private preparation?: AbortController;
   private retry?: CommandSubmission;
   composing = false;
@@ -123,7 +133,10 @@ export class ComposerSession {
   }
 
   private mapPicker(session: PickerSession, editor: Editor, transaction: Transaction) {
-    const mapped = mapAnchor(session.anchor, transaction);
+    // An intentional insertion can replace the bookmark itself, e.g. an empty paragraph.
+    const replacement = this.writing ? editor.state.selection.to : undefined;
+    const mapped = mapAnchor(session.anchor, transaction) ?? replacement;
+    session.trigger = mapAnchor(session.trigger, transaction) ?? editor.state.selection.to;
     if (mapped === undefined || (session.previous && !findReference(editor, session.previous.refId))) {
       this.cancelPicker(session, false);
     } else {
@@ -138,6 +151,7 @@ export class ComposerSession {
     this.preparation = undefined;
     const picker = this.activePicker;
     if (picker) { this.mapPicker(picker, editor, transaction); }
+    if (this.action?.trigger !== undefined) { this.action.trigger = transaction.mapping.map(this.action.trigger); }
     const suppress = this.writing || this.composing || editor.view.composing || picker ||
       transaction.getMeta("paste") || isHistoryTransaction(transaction);
     this.set({ busy: false, notice: "", error: undefined, empty: editor.isEmpty, query: suppress ? undefined : this.currentQuery(editor) });
@@ -202,14 +216,15 @@ export class ComposerSession {
     }
   }
 
-  private insert(entry: RegisteredCommand, range: CommandRange, choice?: Choice | Choice[], previous?: CommandReference) {
+  private insert(entry: RegisteredCommand, range: CommandRange, choice?: Choice | Choice[], previous?: CommandReference, suffix?: string) {
     const { editor, catalog } = this;
     if (!editor || editor.isDestroyed || this.disabled || catalog.find(entry) !== entry) { throw new Error("This command is no longer available."); }
     const { refs, group } = references(entry, choice, previous);
     const item = refs[0]!;
     const other = group ? exclusiveReference(editor, catalog, group, item.refId) : undefined;
     if (other && !window.confirm(`Replace “${other.label}” with “${item.label}”?`)) { return []; }
-    this.change(() => replaceRange(editor, range, refs, other?.refId));
+    const draft = suffix ? [...refs, { kind: "text" as const, text: suffix.replace(/\r\n?/g, "\n") }] : refs;
+    this.change(() => replaceRange(editor, range, draft, { removeId: other?.refId, focus: !this.activePicker }));
     return refs.map((ref) => ref.refId);
   }
 
@@ -243,11 +258,46 @@ export class ComposerSession {
     const { editor } = this;
     if (!editor || this.disabled) { return; }
     if (this.activePicker) { this.cancelPicker(this.activePicker, false); }
-    this.change(() => editor.commands.setContent({ type: "doc", content: [{ type: "paragraph", content: draftContent(draft) }] }));
+    const content = documentBlocks(draftContent(draft, false, this.catalog.formats));
+    if (this.action) { this.action.trigger = undefined; }
+    this.change(() => editor.commands.setContent({ type: "doc", content }));
     editor.commands.focus("end");
   }
 
+  insertContent(request: InsertRequest, source?: PickerSession | PendingAction): boolean {
+    const { editor, activePicker, composing, disabled } = this;
+    if (!editor || editor.isDestroyed || disabled || composing || editor.view.composing || this.state.busy || this.writing) { return false; }
+    if (activePicker && activePicker !== source) { return false; }
+    if (source && source !== activePicker && source !== this.action) { return false; }
+    if (source && (source.trigger === undefined || source.controller.signal.aborted || activePicker?.previous
+      || this.catalog.find(source.entry) !== source.entry)) { return false; }
+    try {
+      const range = target(editor, request.at, source?.trigger);
+      return this.writeInsertion(editor, request, range, source?.entry);
+    } catch (error) {
+      this.set(activePicker ? { pickerError: message(error) } : { error: { message: message(error) } });
+      return false;
+    }
+  }
+
+  private writeInsertion(editor: Editor, request: InsertRequest, range: CommandRange, entry?: RegisteredCommand) {
+    if (request.format === "reference") {
+      const owner = entry ?? (request.key && this.catalog.require(request.key));
+      if (!owner || (entry && request.key)) { return false; }
+      if (!request.value || typeof request.value !== "object" || Array.isArray(request.value)) { return false; }
+      const inserted = this.insert(owner, range, request.value as Choice, undefined, request.suffix);
+      if (inserted.length && this.state.pickerError) { this.set({ pickerError: "" }); }
+      return !!inserted.length;
+    }
+    if (entry?.command.select === "picker" && entry.command.submit === "prepare") { return false; }
+    this.change(() => writeContent(editor, range, request, this.catalog.formats));
+    if (this.state.pickerError) { this.set({ pickerError: "" }); }
+    if (!this.activePicker) { editor.view.focus(); }
+    return true;
+  }
+
   readonly api: ComposerApi = {
+    insert: request => this.insertContent(request),
     focus: () => this.editor?.view.focus(),
     invokeCommand: (key) => this.dispatch(this.catalog.find(key)),
     editReference: (refId) => this.edit(refId),
@@ -255,7 +305,8 @@ export class ComposerSession {
     insertText: (text) => {
       if (!text) { return; }
       const { editor, range } = this.insertionPoint(true);
-      this.change(() => replaceRange(editor, range, [{ kind: "text", text }]));
+      this.change(() => writeContent(editor, range, { format: "text", value: text }, this.catalog.formats));
+      editor.view.focus();
     },
     insertReference: (key, choice) => {
       if (!this.editor) { throw new Error("The composer is not ready."); }
@@ -309,7 +360,7 @@ export class ComposerSession {
     }
     if (!previous && range.to !== range.from) { this.change(() => replaceRange(editor, range)); }
     if (entry.command.select === "picker") { this.startPicker(editor, entry, range.from, previous); }
-    else { void this.runAction(editor, entry); }
+    else { void this.runAction(editor, entry, range.from); }
     return true;
   }
 
@@ -355,12 +406,18 @@ export class ComposerSession {
     if (!this.setStatus(entry, data)) { throw new Error("Invalid plugin status."); }
   }
 
-  private async runAction(editor: Editor, entry: RegisteredCommand) {
+  private actionControls(action: PendingAction) {
+    const insert = (request: InsertRequest) => this.insertContent(request, action);
+    const status = this.state.statuses.find(item => item.entry === action.entry)?.data;
+    return { insert, signal: action.controller.signal, status: structuredClone(status) };
+  }
+
+  private async runAction(editor: Editor, entry: RegisteredCommand, trigger: number) {
     const controller = new AbortController();
-    this.action = { entry, controller };
-    const status = this.state.statuses.find((item) => item.entry === entry)?.data;
+    const action = { entry, controller, trigger };
+    this.action = action;
     try {
-      const result = await entry.binding.run!({ signal: controller.signal, status: structuredClone(status) });
+      const result = await entry.binding.run!(this.actionControls(action));
       if (controller.signal.aborted || this.catalog.find(entry) !== entry) { return; }
       this.finishAction(entry, result);
     } catch (reason) {
@@ -372,7 +429,7 @@ export class ComposerSession {
   }
 
   private startPicker(editor: Editor, entry: RegisteredCommand, anchor: number, previous?: CommandReference) {
-    const picker: PickerSession = { entry, controller: new AbortController(), anchor };
+    const picker: PickerSession = { entry, controller: new AbortController(), trigger: anchor, anchor };
     if (entry.binding.pickerInteraction === "live") {
       picker.live = new LiveSelection(entry, previous);
       picker.anchor = picker.live.read(editor) ?? anchor;
@@ -428,6 +485,17 @@ export class ComposerSession {
     }
   }
 
+  insertPickerText(session: PickerSession, text: string) {
+    const editor = this.editor;
+    if (!editor || !text || typeof text !== "string" || session.entry.command.select !== "picker") { return false; }
+    if (session.entry.command.submit !== "text" || this.activePicker !== session || session.previous) { return false; }
+    const range = { from: session.anchor, to: session.anchor };
+    if (this.catalog.find(session.entry) !== session.entry || session.controller.signal.aborted || editor.isDestroyed || this.disabled) { return false; }
+    this.writeInsertion(editor, { format: "text", value: text }, range, session.entry);
+    session.anchor = editor.state.selection.to;
+    return true;
+  }
+
   syncChoices(session: PickerSession, choices: readonly LiveChoice[], options?: LiveSyncOptions) {
     const { editor } = this;
     const { live, controller, entry } = session;
@@ -435,7 +503,8 @@ export class ComposerSession {
     if (this.catalog.find(entry) !== entry) { return this.refreshCommands(); }
     try {
       this.checkLiveGroup(editor, session, choices.length);
-      this.change(() => live.sync(editor, session.anchor, choices, options?.suffix));
+      const range = options?.at ? target(editor, options.at, session.trigger) : { from: session.anchor, to: session.anchor };
+      this.change(() => live.sync(editor, range, choices, options?.suffix));
       if (this.state.pickerError) { this.set({ pickerError: "" }); }
     } catch (reason) { this.set({ pickerError: message(reason) }); }
   }
@@ -458,6 +527,7 @@ export class ComposerSession {
     this.retry = submission;
     await onSend(structuredClone(submission), snapshot);
     if (!signal.aborted && !editor.isDestroyed) {
+      if (this.action) { this.action.trigger = undefined; }
       this.change(() => editor.commands.clearContent());
       editor.view.focus();
     }

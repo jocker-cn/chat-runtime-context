@@ -1,9 +1,51 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { PickerProps } from "../../plugin-command";
 import { groups, toggleCondition, type Indicator } from "./conditions";
 import styles from "./Stocks.module.css";
 
-function ConditionMenu({ indicator, selected, choose }: {
+export function StockScreenerIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 5h4m4 0h10M3 12h10m4 0h4M3 19h4m4 0h10"/>
+      <circle cx="9" cy="5" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="19" r="2"/>
+    </svg>
+  );
+}
+
+function alignOptions(button: HTMLElement, menu: HTMLElement) {
+  const at = button.getBoundingClientRect();
+  const view = window.visualViewport;
+  const top = (view?.offsetTop ?? 0) + 8;
+  const left = (view?.offsetLeft ?? 0) + 8;
+  const right = left + (view?.width ?? window.innerWidth) - 16;
+  const below = top + (view?.height ?? window.innerHeight) - 16 - at.bottom - 4;
+  const above = at.top - top - 4;
+  const up = below < menu.scrollHeight + 2 && above > below;
+  menu.style.maxHeight = `${Math.max(0, up ? above : below)}px`;
+  menu.style.minWidth = `${Math.min(at.width, right - left)}px`;
+  menu.style.maxWidth = `${right - left}px`;
+  menu.style.left = `${Math.max(left, Math.min(at.left, right - menu.offsetWidth))}px`;
+  menu.style.top = `${up ? at.top - menu.offsetHeight - 4 : at.bottom + 4}px`;
+}
+
+function followOptions(button: HTMLElement, menu: HTMLElement, hide: () => void) {
+  const area = button.closest("[data-conditions]")!;
+  const update = () => alignOptions(button, menu);
+  const controller = new AbortController();
+  const { signal } = controller;
+  update();
+  area.addEventListener("scroll", hide, { signal });
+  button.closest("dialog")?.addEventListener("scroll", hide, { signal });
+  window.addEventListener("resize", update, { signal });
+  window.visualViewport?.addEventListener("resize", update, { signal });
+  window.visualViewport?.addEventListener("scroll", update, { signal });
+  return () => controller.abort();
+}
+
+function ConditionMenu({ indicator, selected, choose, getPopupContainer }: {
+  getPopupContainer: PickerProps["getPopupContainer"];
   indicator: Indicator;
   selected: Set<string>;
   choose(text: string): void;
@@ -16,15 +58,7 @@ function ConditionMenu({ indicator, selected, choose }: {
 
   useLayoutEffect(() => {
     if (!open || !options.current || !trigger.current) { return; }
-    const menu = options.current;
-    const at = trigger.current.getBoundingClientRect();
-    const viewport = menu.closest("[data-conditions]")!.getBoundingClientRect();
-    const below = viewport.bottom - at.bottom;
-    const above = at.top - viewport.top;
-    const up = below < menu.offsetHeight + 8 && above > below;
-    menu.dataset.up = String(up);
-    menu.style.maxHeight = `${Math.max(72, Math.max(above, below) - 8)}px`;
-    if (menu.getBoundingClientRect().right > viewport.right) { menu.style.right = "0"; }
+    return followOptions(trigger.current, options.current, () => setOpen(false));
   }, [open]);
 
   function close() {
@@ -34,7 +68,9 @@ function ConditionMenu({ indicator, selected, choose }: {
 
   return (
     <div className={styles.indicator}
-      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) { setOpen(false); } }}
+      onBlur={({ currentTarget, relatedTarget }) => {
+        if (!currentTarget.contains(relatedTarget) && !options.current?.contains(relatedTarget)) { setOpen(false); }
+      }}
       onKeyDown={(event) => {
         if (!open) { return; }
         if (event.key === "Escape") {
@@ -54,19 +90,20 @@ function ConditionMenu({ indicator, selected, choose }: {
         data-active={!!active.length} onClick={() => setOpen(!open)}>
         <span>{indicator.name}</span>
       </button>
-      {open && (
+      {open && createPortal(
         <div id={menuId} ref={options} role="group" aria-label={indicator.name} className={styles.options}>
           {indicator.options.map(({ text, label }) => (
             <button type="button" key={text} aria-pressed={selected.has(text)}
               onClick={() => { choose(text); close(); }}>{label}</button>
           ))}
-        </div>
+        </div>,
+        getPopupContainer(),
       )}
     </div>
   );
 }
 
-export function StockScreener({ confirm, cancel }: PickerProps) {
+export function StockScreener({ confirm, cancel, getPopupContainer }: PickerProps) {
   const [preview, setPreview] = useState("");
   const selected = new Set(preview.split(/[，,；;\n]/).map((part) => part.trim()).filter(Boolean));
   const field = useRef<HTMLTextAreaElement>(null);
@@ -95,7 +132,7 @@ export function StockScreener({ confirm, cancel }: PickerProps) {
           <section key={group.name} aria-label={group.name}>
             <h4>{group.name}</h4>
             {group.indicators.map((indicator) => (
-              <ConditionMenu key={indicator.name} indicator={indicator} selected={selected}
+              <ConditionMenu key={indicator.name} indicator={indicator} selected={selected} getPopupContainer={getPopupContainer}
                 choose={(text) => choose(indicator, text)}/>
             ))}
           </section>

@@ -429,6 +429,13 @@ describe("ExtensionPocPage", () => {
     click(/All tools/);
     fireEvent.click(screen.getByRole("option", { name: /^Stock Screener/ }));
     click("均线");
+    const option = screen.getByRole("button", { name: "股价站上5日线" });
+    expect(option.closest("[data-picker-overlay]")).toBeTruthy();
+    expect(option.closest("[data-conditions]")).toBeNull();
+    fireEvent.keyDown(option, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "均线" }));
+    click("均线");
     click("股价站上5日线");
     click("量比");
     click("1~3");
@@ -503,6 +510,16 @@ describe("ExtensionPocPage", () => {
     expect(FakeSse.requests).toHaveLength(0);
   });
 
+  it("uses menu icons for File and both stock tools in the internal command menu", async () => {
+    await renderPage();
+    const input = screen.getByRole("textbox", { name: "Message" }) as HTMLElement & { editor: Editor };
+    act(() => { input.editor.commands.insertContent("/"); });
+    for (const name of [/^File /, /^Stock Screener /, /^Stock list /]) {
+      const option = screen.getByRole("option", { name });
+      expect(option.querySelector('[aria-hidden="true"] svg')).toBeTruthy();
+    }
+  });
+
   it("opens the local File tool from @ and + and keeps the previews out of both agents' requests", async () => {
     vi.stubGlobal("fetch", FakeSse.fetch(stream => {
       stream.message({ event: "completed" });
@@ -517,6 +534,7 @@ describe("ExtensionPocPage", () => {
     expect(input.multiple).toBe(true);
     expect((screen.getByRole("button", { name: "Voice input" }) as HTMLButtonElement).disabled).toBe(true);
     act(() => { editor.editor.commands.insertContent("@file"); });
+    expect(screen.getByRole("option", { name: /^File / }).querySelector("svg")).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole("option", { name: /^File / })); });
     expect(open).toHaveBeenCalledOnce();
     expect(editor.textContent).toBe("");

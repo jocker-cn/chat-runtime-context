@@ -40,10 +40,15 @@ describe("Plugin registration", () => {
     expect(() => catalog.register(research, { screen: {
       ...fundBinding, pickerPresentation: { mode: "popover", placement: "left" as "above" },
     } })).toThrow(/Invalid picker presentation/);
-    for (const flag of ["showHeader", "showCloseButton"]) {
+    for (const flag of ["showHeader", "showCloseButton", "unstyled"]) {
       expect(() => catalog.register(research, { screen: {
         ...fundBinding, pickerPresentation: { mode: "dialog", [flag]: "false" },
-      } })).toThrow(/Invalid picker show/);
+      } })).toThrow(new RegExp(`Invalid picker ${flag}`));
+    }
+    for (const [field, value] of [["className", 42], ["style", "color:red"], ["style", []], ["style", null]] as const) {
+      expect(() => catalog.register(research, { screen: {
+        ...fundBinding, pickerPresentation: { mode: "dialog", [field]: value },
+      } })).toThrow(new RegExp(`Invalid picker ${field}`));
     }
     for (const width of [-1, Infinity, "  "]) {
       expect(() => catalog.register(research, { screen: {

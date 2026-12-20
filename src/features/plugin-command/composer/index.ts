@@ -9,4 +9,6 @@ export type {
 } from "../contract";
 export { CommandCatalog, validatePlugin, type CatalogOptions, type RegisteredCommand } from "../catalog";
 export { prepareSubmission, SubmissionError, toCommandRequest } from "../submission";
+export { defineFormat } from "../insertion/formats";
+export type { FormatContent, FormatDefinition, FormattedPart, Insert, InsertPosition, InsertRequest } from "../insertion/formats";
 export { CommandMessageContent } from "../CommandMessageContent";

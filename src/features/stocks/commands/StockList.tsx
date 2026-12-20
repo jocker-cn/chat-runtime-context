@@ -29,19 +29,21 @@ function StockList({ choices, syncChoices, close }: LivePickerProps) {
   );
 }
 
-function StockReference({ label }: ReferenceContentProps) {
+function StockTrendIcon() {
   return (
-    <>
-      <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
-        strokeLinecap="round" strokeLinejoin="round">
-        <path d="M2 12l4-5 3 2 5-6m-4 0h4v4"/>
-      </svg>
-      {label}
-    </>
+    <svg aria-hidden="true" viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor"
+      strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 12l4-5 3 2 5-6m-4 0h4v4"/>
+    </svg>
   );
 }
 
+function StockReference({ label }: ReferenceContentProps) {
+  return <><StockTrendIcon/>{label}</>;
+}
+
 export const stockList: CommandBinding = {
+  MenuIcon: StockTrendIcon,
   referenceClassName: styles.stockReference,
   ReferenceContent: StockReference,
   Picker: StockList,

@@ -1652,6 +1652,7 @@ type CommandBehavior =
 - 用 `pluginId + commandId` 标识命令，再用 `revision` 指定发布版本。注册前检查命令 ID 冲突、资源存在性、版本和行为组合。缺少依赖的版本不替换当前正常版本，错误定位到具体命令。注销旧版本不得卸掉新版本。
 - 工作区目录按当前用户、工作区和权限隔离。先按当前环境和访问范围生成目录。可执行集合只包含已启用、依赖就绪且有使用权限的命令。`/` 仅取宿主标记为内部的子集，`@` 取全集。注册方不能自行声明内部身份。同一命令经两个入口选中时，行为完全相同。
 - 工具栏只保留一个 `+` 入口，点击后搜索范围与 `@` 相同。命令菜单显示图标、命令名、所属 Plugin 和描述，省略快捷键提示与右侧动作标签。标题、命令名和说明可拖选复制，拖选文字不会执行命令。搜插件名可看到该插件的所有可用命令，搜别名可直接命中具体项。例如键入 `@投研助手`，同组展示「风险检查」「基金筛选」「投研分析师」。插件名只作为分组，绝不猜测默认操作。同名命令保留来源。
+- 本地绑定 `MenuIcon` 可为每条命令提供 React 图标。未配置、加载中或渲染失败时回退到命令图标、插件图标、插件名首字符。File、Stock Screener、Stock list 分别使用回形针、筛选滑杆、趋势箭头。此扩展只影响菜单展示，清单字段 `icon` 保持字符串类型。
 - 无匹配、加载失败和待连接分别提示。已安装且允许用户自行连接的项可单列「需要连接」，只能引导授权，回来后保留草稿，重新检查通过才允许使用。无查看权限的能力不展示。
 
 ### 23.3 组件选中、编辑与最终执行
@@ -1923,10 +1924,11 @@ insertReferences(key: CommandKey, choices: readonly Choice[]): readonly string[]
 
 - `menuPlacement` 控制 `@` 和 `/` 的候选菜单。每条命令的 `CommandBinding.pickerPresentation` 独立控制选中后的选择器。省略或指定 `{ mode: "dialog" }` 时沿用居中弹窗。`mode: "popover"` 锚定整个输入框。两种模式的外框默认由内容撑开，插件可用 `width` 指定像素数或 CSS 宽度值，核心保留视口边距。
 - [选择器容器](src/features/plugin-command/composer/PickerDialog.tsx)默认显示标题和关闭按钮。命令可通过 `pickerPresentation.showCloseButton: false` 只隐藏 ×，或用 `showHeader: false` 隐藏整行，交给插件绘制。无内置标题时沿用命令名作为无障碍名称。插件内部可用 `preventDefault()` 优先处理 Esc。
+- 外框样式由 `pickerPresentation.className`、`style` 和 `unstyled` 控制。默认沿用现有外观，新增样式单独放在 [Picker.module.css](src/features/plugin-command/composer/Picker.module.css)。两种模式都通过 `getPopupContainer()` 提供独立的下拉容器，避免撑高或裁剪表单，并保留原生模态下的交互。下拉定位由业务负责，参见 [Stock Screener](src/features/stocks/commands/StockScreener.tsx)。
 - [定位逻辑](src/features/plugin-command/composer/pickerPosition.ts)跟随滚动、视口、输入框和选择器尺寸变化。浮层 `placement` 支持 `"above"`、`"below"` 两种偏好和 `"auto"` 自动选边。插件可传 `({ above, below }) => "above" | "below"`，按两侧可用高度（px）直接决定方向，核心按选定方向定位并提供滚动。浮层始终保持非模态，插件负责内部布局和窄屏适配。沿用同一个选择器实例，保留筛选状态。选择器内的点击、空白区域和同一 React 树下的 Portal 下拉选项属于内部交互。Esc 恢复编辑焦点，浮层外点击或焦点移出时取消且不抢焦点。真正的插入位置仍由 [ComposerSession](src/features/plugin-command/composer/ComposerSession.ts) 的文档书签决定。
-- 固定引用和选择器返回的 `Choice` 均为原子节点。`referenceClassName` 设置外框，`ReferenceContent` 渲染内容。[ReferenceView](src/features/plugin-command/composer/ReferenceView.tsx) 复用编辑器的 React 树和只读消息展示。光标不能进入引用内部，退格或 Delete 整块删除，支持撤销。可重选的引用仍能点击修改。
+- 固定引用和选择器返回的 `Choice` 均为原子节点。`referenceClassName` 设置外框，`ReferenceContent` 渲染内容。[ReferenceView](src/features/plugin-command/composer/ReferenceView.tsx) 复用编辑器的 React 树和只读消息展示。光标不能进入引用内部，退格或 Delete 整块删除，支持撤销。仅当选择器命令启用 `editable: true` 时，核心给编辑器中的引用绑定点击重开。
 - 消息带 `catalog` 和完整快照时按同版本命令重新校验，仅读取展示信息。没有对应绑定、只有脱敏快照或渲染异常时显示原标签。复制与发送仍遵循原有 `formatText` 和 `prepareSubmit`。
-- 普通 `{ kind: "text", text }` 仍可逐字编辑。逐字编辑时保留 Markdown 样式、光标锚点浮层与指定侧栏容器留待单独设计。
+- `picker + text` 可调用 `insertText(text)` 从触发位置连续写入正文并保持弹窗打开，关闭不回滚。确认模式的 `confirm({ kind: "text", text })` 仍追加到文末并关闭。两种正文都可逐字编辑，点击不会重开。逐字编辑时保留 Markdown 样式、光标锚点浮层与指定侧栏容器留待单独设计。
 
 ## 24. 右侧 Workbench 首版设计
 

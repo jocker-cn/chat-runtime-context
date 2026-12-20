@@ -26,7 +26,7 @@ export function validateDraft(catalog: CommandCatalog, draft: CommandDraft) {
   const entries = new Map<string, RegisteredCommand>();
   const groups = new Set<string>();
   for (const part of draft) {
-    if (part.kind === "text") { continue; }
+    if (part.kind !== "ref") { continue; }
     try {
       resolveReference(catalog, part, entries, groups);
     } catch (error) {
@@ -48,7 +48,9 @@ function checkResult(result: Prepared) {
   throw new Error("The submission handler returned invalid arguments.");
 }
 
-function draftView(draft: CommandDraft): DraftView {
+type SendDraft = readonly Exclude<CommandDraft[number], { kind: "formatted" }>[];
+
+function draftView(draft: SendDraft): DraftView {
   return Object.freeze(draft.map((part) => Object.freeze(part.kind === "text" ? { kind: "text" as const, text: part.text } : {
     kind: "ref" as const, refId: part.refId, label: part.label,
   })));
@@ -93,7 +95,7 @@ class Submission {
     this.text += `[${part.label}]`;
   }
 
-  async build(draft: CommandDraft, entries: Map<string, RegisteredCommand>, submissionId: string) {
+  async build(draft: SendDraft, entries: Map<string, RegisteredCommand>, submissionId: string) {
     for (const part of draft) {
       if (part.kind === "text") { this.append(part.text); continue; }
       try {
@@ -115,7 +117,8 @@ export async function prepareSubmission(
   catalog: CommandCatalog, snapshot: CommandDraft, signal: AbortSignal, submissionId = createId(),
 ): Promise<CommandSubmission> {
   signal.throwIfAborted();
-  const draft = structuredClone(snapshot);
+  const draft: SendDraft = structuredClone(snapshot).map(part => part.kind === "formatted"
+    ? { kind: "text", text: catalog.formats.text(part) } : part);
   const entries = validateDraft(catalog, draft);
   if (!draft.some((part) => part.kind === "text" ? part.text.trim() : entries.get(part.refId)?.binding.formatText)) {
     throw new SubmissionError("Enter a question before sending.");
