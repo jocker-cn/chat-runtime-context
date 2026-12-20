@@ -13,10 +13,9 @@ import { ReferenceContext } from "./ReferenceView";
 import { ComposerSession } from "./ComposerSession";
 import { CommandMenu, type MenuApi } from "./CommandMenu";
 import { PickerDialog } from "./PickerDialog";
-import { PluginStatusBar, StatusContext } from "./PluginStatusBar";
+import { StatusContext, usePluginStatuses } from "./PluginStatusBar";
 import styles from "./Composer.module.css";
 import layout from "./ComposerSlots.module.css";
-import "../../../theme/tokens.css";
 
 export interface ComposerSlots {
   editorTop?: ReactNode;
@@ -27,8 +26,6 @@ export interface ComposerSlots {
   toolbarEnd?: ReactNode;
 }
 
-const defaultSlots: ComposerSlots = { editorTop: <PluginStatusBar/> };
-
 export interface CommandComposerProps {
   catalog: CommandCatalog;
   /** When omitted, the host only offers drafting and reference insertion. */
@@ -37,7 +34,7 @@ export interface CommandComposerProps {
   menuPlacement?: "above" | "below";
   /** Opt in to a separate search field when opening the menu with +. */
   showToolSearch?: boolean;
-  /** Defaults to a status bar above the editor. In custom layouts, place <PluginStatusBar/> explicitly. */
+  /** Toolbar-only slots retain the status bar. Custom editor slots own its placement. */
   slots?: ComposerSlots;
   /** Host-owned content, e.g. a reply to a previous message. */
   children?: ReactNode;
@@ -48,7 +45,7 @@ export interface CommandComposerProps {
 
 /** Chat input and plugin trial. Each mounted editor owns one command session. */
 export function CommandComposer({
-  catalog, disabled = false, menuPlacement = "above", showToolSearch = false, onSend, slots = defaultSlots,
+  catalog, disabled = false, menuPlacement = "above", showToolSearch = false, onSend, slots = {},
   children, toolbarExtra, ref,
 }: CommandComposerProps) {
   const root = useRef<HTMLDivElement>(null);
@@ -56,7 +53,8 @@ export function CommandComposer({
   const menu = useRef<MenuApi>(null);
   const session = useMemo(() => new ComposerSession(catalog), [catalog]);
   const { query, picker, pickerError, notice, error, busy, empty, statuses } = useSyncExternalStore(session.subscribe, session.getSnapshot);
-  const statusContext = useMemo(() => ({ items: statuses, dismiss: session.dismissStatus }), [session, statuses]);
+  const { context: statusContext, fallback } = usePluginStatuses(statuses, session.dismissStatus);
+  const editorTop = slots.editorTop === undefined && slots.editorBottom === undefined ? fallback : slots.editorTop;
   const revision = useSyncExternalStore(catalog.subscribe, catalog.getSnapshot, catalog.getSnapshot);
 
   const editor = useEditor({
@@ -156,14 +154,15 @@ export function CommandComposer({
       )}
       {picker && root.current && (
         <PickerDialog anchor={root.current} session={picker} error={pickerError}
+          status={statuses.find(item => item.entry === picker.entry)?.data}
           insert={request => session.insertContent(request, picker)}
           insertText={(text) => session.insertPickerText(picker, text)}
           syncChoices={(choices, options) => session.syncChoices(picker, choices, options)}
           confirm={(choice, options) => session.confirm(picker, choice, options?.close)}
           cancel={(focus) => session.cancelPicker(picker, focus)}/>
       )}
-      {slots.editorTop != null && (
-        <div data-composer-slot="editorTop" className={layout.editorSlot} {...slotEvents}>{slots.editorTop}</div>
+      {editorTop != null && (
+        <div data-composer-slot="editorTop" className={layout.editorSlot} {...slotEvents}>{editorTop}</div>
       )}
       {children}
       {notice && (
@@ -192,7 +191,7 @@ export function CommandComposer({
       <div className={customToolbar ? `${styles.toolbar} ${layout.toolbar}` : styles.toolbar}>
         <button className={styles.add} type="button" aria-label="All tools" title="All tools"
           aria-haspopup="listbox" aria-expanded={menuOpen && query?.trigger === "@"} aria-controls={listId}
-          disabled={!editor || disabled} onMouseDown={(event) => event.preventDefault()}
+          disabled={!editor || disabled || picker?.manualDismiss} onMouseDown={(event) => event.preventDefault()}
           onClick={() => session.toggle("@")}>
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"
             stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">

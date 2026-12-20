@@ -2,9 +2,15 @@
 
 ## 检查目标项目
 
-若已复制核心目录，确认其导入的主题变量文件（如 `src/theme/tokens.css`）可以解析。宿主需要 React、React DOM、`@tiptap/core`、`@tiptap/pm`、`@tiptap/react`、`@tiptap/starter-kit`、`zod` 和 CSS Modules。核对源项目与目标项目的依赖和锁文件，保持各 Tiptap 包版本一致。
+核心没有外部主题文件依赖。宿主需要 React、React DOM、`@tiptap/core`、`@tiptap/pm`、`@tiptap/react`、`@tiptap/starter-kit`、`zod` 和 CSS Modules。核对源项目与目标项目的依赖和锁文件，保持各 Tiptap 包版本一致。
 
 当前实现使用 React 19 的 ref 属性和 `useEffectEvent`。迁到早期版本时核对这两处兼容性。浏览器端还依赖 `crypto.randomUUID`、`structuredClone`、AbortSignal 和原生 dialog。检查主题变量能否覆盖 Portal 所在的 DOM。
+
+<a id="host-styles"></a>
+
+## 首次迁移公司样式
+
+已有定制项目请按[独立迁移清单](v1-migration.md)移植逻辑。保留原 CSS Modules、已有 Provider 和插件自身的 UI。无需新增样式参数。浮层尺寸和定位独立核对。
 
 ## 最小闭环
 
@@ -93,7 +99,7 @@ export function CustomerChat({ sessionId, accept }: { sessionId: string; accept:
 
 - 在本地命令绑定中传入可无参渲染的 React 组件。可直接写 `MenuIcon: CustomerIcon`，也可以用 `MenuIcon: () => <MyIcon size={18}/>` 或 `MenuIcon: () => <img src={logo} alt=""/>` 包装已有资源。保持组件定义稳定。清单里的 `icon` 仍是字符串。
 - `@`、`+`、`/` 的候选项共用图标。未提供组件、组件加载中或渲染抛错时，依次使用命令 `icon`、插件 `icon`、插件名首字符。图标仅用于装饰，点击和键盘操作由菜单项处理。输入框与历史消息中的引用样式由 `ReferenceContent` 单独控制。
-- 已有自定义主题时，复制 `contract.ts` 和 `composer/CommandMenu.tsx` 的变更，按需合并 `composer/Composer.module.css` 中标记 `MenuIcon` 的样式块。验证搜索、键盘选择和图标回退，确认草稿与发送格式保持不变。
+- 图标外观通过宿主 `composer` 样式中的 `.icon[data-menu-icon]` 调整。验证搜索、键盘选择及图标回退。
 
 ## 注册与输入框交互
 
@@ -144,6 +150,7 @@ export const promptBinding = {
 - 上例用于 `select: "picker", submit: "text"`。只允许一个指定按钮关闭时，仅在该按钮中调用 `close()` 或 `confirm(result, { close: true })`，去掉其他关闭入口。请始终提供键盘可达的退出方式。
 - 确认模式的 `confirm(result, { close: true })` 仅在写入成功后关闭，校验失败可以继续修正。`{ close: false }` 在自动模式下也能保留弹窗。每次成功确认都会写入。仅预览时把选择留在本地，最后再确认一次。
 - `live` 模式先用 `syncChoices` 更新，完成按钮只需 `onClick={close}`。关闭不回滚已经写入的内容。手动模式不会让原生模态弹窗外的编辑器变得可点击，需要同时编辑正文时用 `mode: "popover"`。
+- 同一输入框一次只处理一个 Picker。弹窗打开时暂停发送、启动其他命令及宿主直接插入。使用 Picker 自带的写入方法，结束后调用 `close()` 再启动其他命令。异步 Action 完成时会保留已移到其他控件的焦点。
 - 两种模式下，点击弹窗内的标题、说明和空白区域均保持打开。移除仅用于防误关的 `onBlur`、强制回焦或 `preventDefault()` 补丁。保留表单校验、键盘导航、第三方下拉定位和下拉自身的关闭逻辑。
 - 替换草稿、移除正在重选的引用、禁用输入框、插件失效和卸载仍会结束对应会话。异步操作响应 `signal`，过期回调不会影响新弹窗。
 
@@ -153,7 +160,7 @@ export const promptBinding = {
 
 - 在本地绑定的 `pickerPresentation` 中配置。省略时保留原外框。`className` 和 `style` 作用于外层 `dialog`。例如 `{ mode: "dialog", style: { border: 0, overflow: "visible" } }` 适合内容短、内部自己处理滚动的弹窗。需要完全自绘时用 `{ mode: "dialog", unstyled: true, showHeader: false, className: styles.panel }`，自行提供背景、内边距和关闭操作。定位由核心管理，Esc 按关闭策略处理。宽度优先级为 `width`、`style.width`、旧版 `pickerSize`。
 - 第三方下拉组件需要 Portal 时传 `getPopupContainer={getPopupContainer}`。原生模态下直接挂 `document.body` 可能无法点击。
-- 已有 `getPopupContainer` 的版本升级关闭策略时，同步 `contract.ts`、`catalog.ts` 和 `composer/` 下的 `CommandComposer.tsx`、`ComposerSession.ts`、`document.ts`、`PickerDialog.tsx`、`pickerPosition.ts`。不需要修改 CSS。
+- 统一升级方式见[宿主样式](#host-styles)。不需要针对弹窗逐个挑选核心文件。
 
 <a id="picker-text"></a>
 

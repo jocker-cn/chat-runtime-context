@@ -1,4 +1,4 @@
-import { Component, useCallback, useEffectEvent, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Component, useCallback, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { RegisteredCommand } from "../catalog";
 import type { LiveSelection } from "./livePicker";
@@ -7,7 +7,7 @@ import { openPicker } from "./pickerPosition";
 import styles from "./Composer.module.css";
 import frame from "./Picker.module.css";
 
-export interface PickerSession {
+export interface PickerSession extends Pick<PluginPickerProps, "setStatus" | "clearStatus"> {
   entry: RegisteredCommand;
   controller: AbortController;
   anchor: number;
@@ -20,6 +20,7 @@ export interface PickerSession {
 interface PickerProps {
   anchor: HTMLElement;
   session: PickerSession;
+  status: PluginPickerProps["status"];
   error?: string;
   insert: LivePickerProps["insert"];
   insertText(text: string): boolean;
@@ -35,21 +36,26 @@ function clickedBackdrop(event: MouseEvent<HTMLDialogElement>) {
   return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
 }
 
-export function PickerDialog({ anchor, session, error, insert, insertText, confirm, syncChoices, cancel }: PickerProps) {
+export function PickerDialog({ anchor, session, status, error, insert, insertText, confirm, syncChoices, cancel }: PickerProps) {
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const { entry, previous, controller, manualDismiss } = session;
   const { pickerPresentation, pickerSize, pickerInteraction, Picker } = entry.binding;
   const { showHeader = true, showCloseButton = !manualDismiss, unstyled, className, style } = pickerPresentation ?? {};
   const width = pickerPresentation?.width ?? style?.width ?? (pickerSize === "wide" ? "var(--picker-anchor-width, 100%)" : undefined);
-  const classes = [unstyled ? frame.plain : styles.dialog, className].filter(Boolean).join(" ");
+  const floating = pickerPresentation?.mode === "popover" && frame.popover;
+  const classes = [unstyled ? frame.plain : styles.dialog, floating, className].filter(Boolean).join(" ");
   const owner = anchor.closest('dialog[open], [role="dialog"], [role="alertdialog"]') ?? anchor.ownerDocument.body;
   const nativeLayer = typeof anchor.showPopover === "function";
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const getPopupContainer = useCallback(() => container!, [container]);
   const close = () => cancel();
   const escape = () => { if (!manualDismiss) { close(); } };
-  const controls = { signal: controller.signal, getPopupContainer, insert, insertText, close };
+  const snapshot = useMemo(() => structuredClone(status), [status]);
+  const controls = {
+    signal: controller.signal, getPopupContainer, insert, insertText, close,
+    status: snapshot, setStatus: session.setStatus, clearStatus: session.clearStatus,
+  };
   const layer = <div ref={setContainer} className={frame.overlay} data-picker-overlay=""
     popover={nativeLayer ? "manual" : undefined}/>;
 

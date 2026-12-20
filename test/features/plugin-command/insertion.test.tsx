@@ -60,6 +60,41 @@ async function setup(allowEditorInteraction = true) {
 }
 
 describe("composer insertion", () => {
+  it("keeps focus in the next control when a previous send completes", async () => {
+    const s = await setup();
+    let complete!: () => void;
+    const pending = new Promise<void>(resolve => { complete = resolve; });
+    s.send.mockReturnValueOnce(pending);
+    s.insert({ format: "text", value: "Submit" });
+    const next = render(<input aria-label="Next task"/>).getByLabelText("Next task");
+    fireEvent.keyDown(s.field, { key: "Enter" });
+    await waitFor(() => expect(s.send).toHaveBeenCalledOnce());
+    act(() => next.focus());
+    await act(async () => { complete(); await pending; });
+    expect(s.api.getDraft()).toEqual([]);
+    expect(document.activeElement).toBe(next);
+  });
+
+  it("does not steal focus when an async action writes and finishes after the user moves away", async () => {
+    const s = await setup();
+    const { getByRole } = render(<button>Other control</button>);
+    const outside = getByRole("button", { name: "Other control" });
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const command = { ...key, pluginId: "background", commandId: "action" };
+    act(() => {
+      s.catalog.register({ ...manifest, id: command.pluginId, commands: [manifest.commands[1]!] }, {
+        action: { run: async ({ insert }) => { await pending; insert({ format: "text", value: "Done" }); } },
+      });
+      s.field.focus();
+      expect(s.api.invokeCommand(command)).toBe(true);
+      outside.focus();
+    });
+    await act(async () => { finish(); await pending; });
+    expect(s.api.getDraft()).toEqual([{ kind: "text", text: "Done" }]);
+    expect(document.activeElement).toBe(outside);
+  });
+
   it("keeps group placement by default, follows a moved cursor when requested and removes only deselected references", async () => {
     const s = await setup();
     s.insert({ format: "text", value: "one two" });

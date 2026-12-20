@@ -1,4 +1,4 @@
-import { Component, createContext, memo, useContext, type ReactNode } from "react";
+import { Component, createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { keyOf, type StatusContentProps } from "../contract";
 import type { ActiveStatus } from "./ComposerSession";
 import styles from "./ComposerSlots.module.css";
@@ -6,6 +6,7 @@ import styles from "./ComposerSlots.module.css";
 interface StatusContextValue {
   items: readonly ActiveStatus[];
   dismiss(item: ActiveStatus): void;
+  registerBar(): () => void;
 }
 
 export const StatusContext = createContext<StatusContextValue | null>(null);
@@ -47,8 +48,25 @@ const StatusItem = memo(function StatusItem({ item, dismiss }: {
   );
 });
 
-/** Place once inside the desired composer slot. Empty bars reserve no space. */
-export const PluginStatusBar = memo(function PluginStatusBar() {
+// A toolbar may already render a bar inside a host component. Do not render a second copy.
+export function usePluginStatuses(items: readonly ActiveStatus[], dismiss: StatusContextValue["dismiss"]) {
+  const [bars, setBars] = useState(0);
+  const registerBar = useCallback(() => {
+    setBars(count => count + 1);
+    return () => setBars(count => count - 1);
+  }, []);
+  const context = useMemo(() => ({ items, dismiss, registerBar }), [items, dismiss, registerBar]);
+  return { context, fallback: bars === 0 && items.length ? <StatusItems/> : null };
+}
+
+/** An explicit placement takes precedence over the default above the editor. */
+export function PluginStatusBar() {
+  const register = useContext(StatusContext)?.registerBar;
+  useLayoutEffect(() => register?.(), [register]);
+  return <StatusItems/>;
+}
+
+const StatusItems = memo(function StatusItems() {
   const context = useContext(StatusContext);
   if (!context?.items.length) { return null; }
   return (

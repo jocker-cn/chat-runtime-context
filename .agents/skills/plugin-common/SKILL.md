@@ -1,6 +1,6 @@
 ---
 name: plugin-common
-description: 给 React 项目接入 plugin-common 或 plugin-command 核心输入框时使用。涵盖 CommandComposer、CommandCatalog、插件注册、@ 和 / 搜索、MenuIcon 菜单图标、Picker 弹窗与 dismissMode 关闭策略、insert 统一插入、光标跟随、可编辑代码、defineFormat 自定义格式、行内引用、slots 布局、PluginStatusBar 插件状态、发送前处理与 ComposerApi。
+description: 给 React 项目接入 plugin-common 或 plugin-command 核心输入框时使用。涵盖 CommandComposer、宿主样式隔离、CommandCatalog、插件注册、@ 和 / 搜索、MenuIcon 菜单图标、Picker 弹窗与 dismissMode 关闭策略、insert 统一插入、光标跟随、可编辑代码、defineFormat 自定义格式、行内引用、slots 布局、PluginStatusBar 插件状态、发送前处理与 ComposerApi。
 ---
 
 # 接入 Plugin Common 核心输入框
@@ -10,6 +10,8 @@ description: 给 React 项目接入 plugin-common 或 plugin-command 核心输�
 用户只问用法时，给出适合现有页面的最小接法。要求实现时，复用现有输入区布局、发送回调和会话标识。已有输入框只需新增插件时，优先向现有目录注册，避免重复挂载或在核心中写业务分支。
 
 ## 接入步骤
+
+已有公司样式时，先读[整目录升级](references/composer.md#host-styles)，保留已定制文件后再覆盖核心。
 
 1. 从组件入口导入 `CommandComposer` 和 `CommandCatalog`。保持目录实例稳定，传入 `<CommandComposer catalog={catalog} onSend={onSend}/>`。省略 `onSend` 只能编辑和选择，不能发送。切换会话需要隔离草稿时用 `key={sessionId}`。
 2. 定义 `PluginManifest`。`resources` 的键由 `commands[].resource` 引用，`bindings` 按 **命令 ID** 索引。清单只存数据，组件和函数放在 `CommandBinding` 中。注册版本 `revision` 用正整数。
@@ -30,14 +32,14 @@ description: 给 React 项目接入 plugin-common 或 plugin-command 核心输�
 | 勾选立即插入、取消勾选立即删除 | `picker + text` 或 `picker + prepare` | 绑定设置 `pickerInteraction: "live"`，用 `LivePickerProps.choices` 回显，`syncChoices` 默认接在同组末尾，`{ at: "cursor" }` 跟随光标，`close()` 收起 |
 | 发送时再生成参数 | `picker + prepare` | 提供 `Picker`、`validate`、`prepareSubmit`。返回 `intent`、`text` 或 `error` |
 
-需要弹窗打开时移动光标，选择 `mode: "popover"` 并启用 `allowEditorInteraction: true`。新 `insert` 默认跟随光标。旧 `insertText`、`confirm`、`syncChoices` 保持各自的默认位置。自定义格式的草稿保存 `kind: "formatted"`，发送和复制使用当前编辑内容。
+Picker 内 `insert`、`insertText`、`confirm`、`syncChoices` 均返回 `boolean`。失败时保留用户选择，避免无条件关闭。需要弹窗打开时移动光标，选择 `mode: "popover"` 并启用 `allowEditorInteraction: true`。新 `insert` 默认跟随光标。旧 `insertText`、`confirm`、`syncChoices` 保持各自的默认位置。自定义格式的草稿保存 `kind: "formatted"`，发送和复制使用当前编辑内容。
 
 ## 调整布局或接入插件状态
 
-- 先读[插槽与状态栏](references/slots.md)。用 `slots.editorTop`、`editorBottom`、`toolbarStart`、`toolbarEnd` 组合 React 组件。自定义 `slots` 时在目标位置显式放一个 `<PluginStatusBar/>`。宿主提供文件预览等组件。
-- `binding.status` 配置 `layout: "inline" | "row"`、可选的 `width` 和 `Content`。外部使用 `ref.current?.setStatus(key, data)` 更新，传 `null` 移除。状态不进入草稿和发送参数。
+- 先读[插槽与状态栏](references/slots.md)。仅配置 `toolbarStart` 或 `toolbarEnd` 时保留默认状态栏。自定义 `editorTop` 或 `editorBottom` 时把 `<PluginStatusBar/>` 放在需要的位置。文件预览由宿主实现。
+- 绑定声明 `status: {}` 后，两种 Picker 均可读取 `status`，调用 `setStatus(data)`、`clearStatus()`。宿主原有 `ref.current?.setStatus(key, data)` 继续有效。状态不进入草稿或发送参数。
 - 视觉样式由接入方按自己的设计规范提供。优先在宿主样式表使用 `data-command-surface` 和 `data-command-format`，不要在通用插入逻辑中添加主题或额外样式依赖。
-- 插槽和状态栏的样式单独放在 `composer/ComposerSlots.module.css`。保留目标项目已定制的 `Composer.module.css` 和主题变量。
+- 已有定制项目按[迁移清单](references/v1-migration.md)仅移植逻辑，保留宿主的 CSS、Provider、弹窗组件和 DOM。
 
 ## 容易接错的地方
 

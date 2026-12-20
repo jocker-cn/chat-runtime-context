@@ -2,11 +2,11 @@
 
 ## 按需复制
 
-从 `plugin-command` 的公开入口导入下例使用的组件和类型。若目录已改名，调整导入路径。升级已有输入框时同步 `contract.ts`、`catalog.ts` 和 `composer/` 下的 `index.ts`、`ComposerSession.ts`、`CommandComposer.tsx`、`PluginStatusBar.tsx`、`ComposerSlots.module.css`。保留现有 `Composer.module.css` 和主题。布局和默认标签样式集中在新增的 `ComposerSlots.module.css`。自定义组件的颜色、图片、交互和滚动条由接入方控制。
+从公开入口导入组件和类型。公司已定制的 CSS Modules 按[首次迁移](composer.md#host-styles)保留在核心目录外。
 
 ## 组合插槽
 
-没有传 `slots` 时，状态栏默认在编辑区上方。传入自定义 `slots` 时，在需要显示状态的位置放一个 `<PluginStatusBar/>`。没有激活状态时它不占空间。插槽均接受 `ReactNode`，可用 Fragment 放多个组件。
+不传 `slots` 或只加工具栏按钮时，状态栏默认在编辑器上方。显式放置 `<PluginStatusBar/>` 会替代默认位置。定义 `editorTop` 或 `editorBottom` 时自行安排状态栏，`editorTop: null` 可隐藏默认位置。没有激活状态时不占空间。
 
 | 插槽 | 顺序与用途 |
 | --- | --- |
@@ -79,21 +79,25 @@ export function StatusComposer({ preview, model, voice }: {
 
 ## Picker 只更新状态栏
 
-用普通 `picker` 绑定，声明 `status: {}`，并让选择组件通过闭包访问本输入框的 `composerRef`。下面的 `key` 与已注册的插件、版本、命令一致。`cancel()` 只关闭弹窗，`confirm()` 会在正文中插入文本或引用。仅展示时无需调用 `confirm()`。
+在绑定中声明 `status`。普通 Picker 和 `live` Picker 都能直接读写自己在当前输入框的状态，不必传入宿主 ref 或命令 ID。
 
 ```tsx
-const key = { pluginId: "filters", revision: 1, commandId: "region" };
-const bindings: PluginBindings = {
-  region: {
-    status: {},
-    Picker: ({ cancel }) => (
-      <button type="button" onClick={() => {
-        const selected = { label: "Europe", value: "eu" };
-        if (composerRef.current?.setStatus(key, selected)) { cancel(); }
+import type { CommandBinding } from "./features/plugin-command";
+
+export const region = {
+  status: { layout: "inline" },
+  Picker: ({ status, setStatus, clearStatus, close }) => (
+    <section>
+      <button type="button" aria-pressed={status?.value === "eu"} onClick={() => {
+        if (setStatus({ label: "Europe", value: "eu" })) { close(); }
       }}>Europe</button>
-    ),
-  },
-};
+      <button type="button" onClick={clearStatus}>Clear</button>
+      <button type="button" onClick={close}>Done</button>
+    </section>
+  ),
+} satisfies CommandBinding;
 ```
 
-同一命令再次选择会替换原状态。多选时把结果放在一个 JSON 数组中作为 `value`，可用 `status.Content` 自定义展示。关闭状态需要同步清空业务选择时使用 `status.onDismiss`。状态不会自动进入发送参数，也不会在重新打开时传入 `Picker.initial`，需要回显时由接入方保留选择。
+- `status` 是当前状态的副本，重新打开仍可读取。`initial` 是重选引用的旧值。只展示状态时用 `setStatus`，无需调用 `confirm` 或 `syncChoices`。
+- `setStatus(data)` 返回是否更新成功。`clearStatus()` 等同于 `setStatus(null)`，没有可清理的状态时返回 `false`。未声明状态、已关闭或已失效的 Picker 返回 `false`，不会影响下次打开的选择器。
+- 用户从状态栏移除状态才触发 `onDismiss`。程序清理不会触发。`status.Content` 可替换默认标签，`value` 只放 JSON 数据。宿主原有的 `ComposerApi.setStatus(key, data)` 保持可用。

@@ -47,6 +47,16 @@ function message(reason: unknown) {
   return reason instanceof Error ? reason.message : "The operation failed. Try again.";
 }
 
+function copyStatus(data: PluginStatus) {
+  try {
+    if (typeof data?.label !== "string" || !data.label.trim() || !isJson(data)) { return; }
+    return structuredClone(data);
+  } catch {
+    // Some reactive proxies look like plain JSON but cannot be cloned.
+    return undefined;
+  }
+}
+
 function cursor(editor: Editor): CommandRange {
   const { from, to } = editor.state.selection;
   return { from, to };
@@ -119,8 +129,9 @@ export class ComposerSession {
   dispose = () => {
     this.preparation?.abort();
     this.abortAction();
-    this.activePicker?.controller.abort();
+    const picker = this.activePicker;
     this.activePicker = undefined;
+    picker?.controller.abort();
     this.state = { ...this.state, statuses: [] };
     this.editor = null;
   };
@@ -247,7 +258,7 @@ export class ComposerSession {
     const { editor, disabled, activePicker, state: { busy } } = this;
     // Continuing to type cancels preparation. Once handed to the host the submission is already committed.
     const locked = busy && (!editText || !!this.retry);
-    if (!editor || disabled || editor.isDestroyed || locked || activePicker || editor.view.composing) {
+    if (!editor || disabled || editor.isDestroyed || locked || activePicker || this.composing || this.writing || editor.view.composing) {
       throw new Error("Finish the current edit and try again.");
     }
     const { to } = cursor(editor);
@@ -259,7 +270,7 @@ export class ComposerSession {
     if (!editor || this.disabled) { return; }
     if (this.activePicker) { this.cancelPicker(this.activePicker, false); }
     const content = documentBlocks(draftContent(draft, false, this.catalog.formats));
-    if (this.action) { this.action.trigger = undefined; }
+    this.abortAction();
     this.change(() => editor.commands.setContent({ type: "doc", content }));
     editor.commands.focus("end");
   }
@@ -292,7 +303,7 @@ export class ComposerSession {
     if (entry?.command.select === "picker" && entry.command.submit === "prepare") { return false; }
     this.change(() => writeContent(editor, range, request, this.catalog.formats));
     if (this.state.pickerError) { this.set({ pickerError: "" }); }
-    if (!this.activePicker) { editor.view.focus(); }
+    if (!this.activePicker && entry?.command.select !== "action") { editor.view.focus(); }
     return true;
   }
 
@@ -309,8 +320,8 @@ export class ComposerSession {
       editor.view.focus();
     },
     insertReference: (key, choice) => {
-      if (!this.editor) { throw new Error("The composer is not ready."); }
-      return this.insert(this.catalog.require(key), cursor(this.editor), choice)[0] ?? "";
+      const { editor } = this.insertionPoint();
+      return this.insert(this.catalog.require(key), cursor(editor), choice)[0] ?? "";
     },
     insertReferences: (key, choices) => {
       const { range } = this.insertionPoint();
@@ -368,13 +379,13 @@ export class ComposerSession {
     if (!entry?.binding.status || !this.editor || this.editor.isDestroyed) { return false; }
     const statuses = [...this.state.statuses];
     const index = statuses.findIndex((item) => item.entry === entry);
-    if (data === null) {
-      if (index < 0) { return false; }
+    const snapshot = data === null ? null : copyStatus(data);
+    if (snapshot === undefined || (snapshot === null && index < 0)) { return false; }
+    if (snapshot === null) {
       if (this.action?.entry === entry) { this.abortAction(); }
       statuses.splice(index, 1);
     } else {
-      if (typeof data?.label !== "string" || !data.label.trim() || !isJson(data)) { return false; }
-      statuses[index < 0 ? statuses.length : index] = { entry, data: structuredClone(data) };
+      statuses[index < 0 ? statuses.length : index] = { entry, data: snapshot };
     }
     this.set({ statuses });
     return true;
@@ -424,13 +435,23 @@ export class ComposerSession {
       if (!controller.signal.aborted) { this.set({ error: { message: message(reason) } }); }
     } finally {
       if (this.action?.controller === controller) { this.action = undefined; }
-      if (!controller.signal.aborted && !editor.isDestroyed) { editor.view.focus(); }
+      if (!controller.signal.aborted && action.trigger !== undefined) { this.focusIfIdle(editor); }
     }
+  }
+
+  private focusIfIdle(editor: Editor) {
+    if (this.disabled || editor.isDestroyed || editor !== this.editor) { return; }
+    const { activeElement, body } = editor.view.dom.ownerDocument;
+    if (!activeElement || activeElement === body) { editor.view.focus(); }
   }
 
   private startPicker(editor: Editor, entry: RegisteredCommand, anchor: number, previous?: CommandReference) {
     const manualDismiss = entry.binding.pickerPresentation?.dismissMode === "manual";
-    const picker: PickerSession = { entry, controller: new AbortController(), trigger: anchor, anchor, manualDismiss };
+    const picker: PickerSession = {
+      entry, controller: new AbortController(), trigger: anchor, anchor, manualDismiss,
+      setStatus: data => this.activePicker === picker && this.catalog.find(entry) === entry && this.setStatus(entry, data),
+      clearStatus: () => picker.setStatus(null),
+    };
     if (entry.binding.pickerInteraction === "live") {
       picker.live = new LiveSelection(entry, previous);
       picker.anchor = picker.live.read(editor) ?? anchor;
@@ -450,7 +471,7 @@ export class ComposerSession {
   restoreFocus() {
     if (this.state.picker || !this.focusAfterPicker) { return; }
     this.focusAfterPicker = false;
-    if (!this.disabled && this.editor && !this.editor.isDestroyed) { this.editor.view.focus(); }
+    if (this.editor) { this.focusIfIdle(this.editor); }
   }
 
   private appendChoice(editor: Editor, { previous, entry }: PickerSession, text: string) {
@@ -481,37 +502,54 @@ export class ComposerSession {
     }
   }
 
+  private pickerEditor(session: PickerSession) {
+    const { editor, disabled, composing, writing } = this;
+    if (!editor || disabled || editor.isDestroyed || writing || composing || editor.view.composing) { return; }
+    if (this.activePicker !== session || session.controller.signal.aborted) { return; }
+    if (this.catalog.find(session.entry) !== session.entry) { this.refreshCommands(); return; }
+    return editor;
+  }
+
+  private pickerFailure(reason: unknown) {
+    this.set({ pickerError: message(reason) });
+    return false;
+  }
+
   insertPickerText(session: PickerSession, text: string) {
-    const editor = this.editor;
-    if (!editor || !text || typeof text !== "string" || session.entry.command.select !== "picker") { return false; }
-    if (session.entry.command.submit !== "text" || this.activePicker !== session || session.previous) { return false; }
-    const range = { from: session.anchor, to: session.anchor };
-    if (this.catalog.find(session.entry) !== session.entry || session.controller.signal.aborted || editor.isDestroyed || this.disabled) { return false; }
-    this.writeInsertion(editor, { format: "text", value: text }, range, session.entry);
-    session.anchor = editor.state.selection.to;
-    return true;
+    const editor = this.pickerEditor(session);
+    const { command } = session.entry;
+    if (!editor || !text || typeof text !== "string" || command.select !== "picker") { return false; }
+    if (command.submit !== "text" || session.previous) { return false; }
+    try {
+      const range = { from: session.anchor, to: session.anchor };
+      if (!this.writeInsertion(editor, { format: "text", value: text }, range, session.entry)) { return false; }
+      session.anchor = editor.state.selection.to;
+      return true;
+    } catch (reason) { return this.pickerFailure(reason); }
   }
 
   syncChoices(session: PickerSession, choices: readonly LiveChoice[], options?: LiveSyncOptions) {
-    const { editor } = this;
-    const { live, controller, entry } = session;
-    if (!live || session !== this.activePicker || controller.signal.aborted || this.disabled || !editor || editor.isDestroyed) { return; }
-    if (this.catalog.find(entry) !== entry) { return this.refreshCommands(); }
+    const editor = this.pickerEditor(session);
+    const { live } = session;
+    if (!live || !editor) { return false; }
     try {
       this.checkLiveGroup(editor, session, choices.length);
       const range = options?.at ? target(editor, options.at, session.trigger) : { from: session.anchor, to: session.anchor };
       this.change(() => live.sync(editor, range, choices, options?.suffix));
       if (this.state.pickerError) { this.set({ pickerError: "" }); }
-    } catch (reason) { this.set({ pickerError: message(reason) }); }
+      return true;
+    } catch (reason) { return this.pickerFailure(reason); }
   }
 
   confirm(session: PickerSession, result: PickerResult, close = !session.manualDismiss) {
-    if (!this.editor || this.writing || session.live || this.activePicker !== session || session.controller.signal.aborted) { return; }
+    const editor = this.pickerEditor(session);
+    if (!editor || session.live) { return false; }
     try {
-      if (!this.applyChoice(this.editor, session, result)) { return; }
+      if (!this.applyChoice(editor, session, result)) { return false; }
       if (close) { this.cancelPicker(session); }
       else if (this.state.pickerError) { this.set({ pickerError: "" }); }
-    } catch (reason) { this.set({ pickerError: message(reason) }); }
+      return true;
+    } catch (reason) { return this.pickerFailure(reason); }
   }
 
   private async submit(editor: Editor, onSend: Send, signal: AbortSignal) {
@@ -524,7 +562,7 @@ export class ComposerSession {
     if (!signal.aborted && !editor.isDestroyed) {
       if (this.action) { this.action.trigger = undefined; }
       this.change(() => editor.commands.clearContent());
-      editor.view.focus();
+      this.focusIfIdle(editor);
     }
   }
 

@@ -50,6 +50,24 @@ async function setup(search: CommandBinding = { status: {}, run() {} }, slots?: 
 }
 
 describe("composer slots", () => {
+  it("preserves the status bar with toolbar-only slots and respects explicit placement or opt-out", async () => {
+    const s = await setup(undefined, { toolbarEnd: <button>Voice</button> });
+    await s.run("Mode");
+    const bar = () => screen.getByRole("group", { name: "Plugin statuses" });
+    const location = () => bar().closest("[data-composer-slot]")?.getAttribute("data-composer-slot");
+    expect(location()).toBe("editorTop");
+    const Media = () => <div><PluginStatusBar/></div>;
+    const update = (slots: ComposerSlots) => s.rerender(<StrictMode>
+      <CommandComposer catalog={s.catalog} slots={slots}/>
+    </StrictMode>);
+    update({ toolbarStart: <Media/> });
+    expect(location()).toBe("toolbarStart");
+    update({ toolbarEnd: <button>Voice</button> });
+    expect(location()).toBe("editorTop");
+    update({ editorTop: null });
+    expect(screen.queryByRole("group")).toBeNull();
+  });
+
   it("orders all slots, keeps host controls and excludes them from the editor", async () => {
     const ref = createRef<ComposerApi>();
     const catalog = new CommandCatalog({ internal: [{ manifest, bindings: {

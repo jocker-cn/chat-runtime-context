@@ -20,19 +20,19 @@ const button = (name: string) => screen.getByRole("button", { name });
 const dialog = () => screen.queryByRole("dialog");
 const escape = (node: Element) => fireEvent.keyDown(node, { key: "Escape" });
 
-async function setup(pickerPresentation: PickerPresentation, live = false) {
+async function setup(pickerPresentation: PickerPresentation, live = false, status?: { onDismiss(): void }) {
   const catalog = new CommandCatalog();
   let confirm!: PickerProps;
   let instant!: LivePickerProps;
   const validate = (value: unknown) => typeof value === "string";
   const unregister = catalog.register(manifest, { pick: live ? {
-    pickerPresentation, pickerInteraction: "live", validate,
+    pickerPresentation, pickerInteraction: "live", status, validate,
     Picker: (props: LivePickerProps) => {
       instant = props;
       return <button type="button" onClick={props.close}>Done</button>;
     },
   } : {
-    pickerPresentation, validate,
+    pickerPresentation, status, validate,
     Picker: (props: PickerProps) => {
       confirm = props;
       return <>
@@ -57,6 +57,93 @@ async function setup(pickerPresentation: PickerPresentation, live = false) {
 }
 
 describe("picker dismissal", () => {
+  it("preserves outside focus when a pending picker finishes", async () => {
+    const s = await setup(manual);
+    const outside = button("Outside");
+    act(() => outside.focus());
+    await act(async () => {
+      await Promise.resolve();
+      expect(s.confirm.confirm(label, { close: true })).toBe(true);
+    });
+    expect(dialog()).toBeNull();
+    expect(s.api.getDraft()).toMatchObject([label]);
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it("rejects non-cloneable status data without losing the last valid state", async () => {
+    const s = await setup(manual, false, { onDismiss: vi.fn() });
+    act(() => { expect(s.confirm.setStatus({ label: "Original" })).toBe(true); });
+    const wrapped = new Proxy({ id: "A" }, {});
+    expect(s.confirm.setStatus({ label: "Invalid", value: wrapped })).toBe(false);
+    expect(s.confirm.status).toEqual({ label: "Original" });
+    expect(dialog()).toBeTruthy();
+  });
+
+  it("rejects a picker status update from the abort callback during unmount", async () => {
+    const s = await setup(manual, false, { onDismiss: vi.fn() });
+    const picker = s.confirm;
+    const results: boolean[] = [];
+    picker.signal.addEventListener("abort", () => results.push(picker.setStatus({ label: "Late" })));
+    s.unmount();
+    expect(results).toEqual([false]);
+  });
+
+  it.each([false, true])("manages status without changing the draft or leaking callbacks, live=%s", async live => {
+    const onDismiss = vi.fn();
+    const s = await setup(manual, live, { onDismiss });
+    const current = () => live ? s.instant : s.confirm;
+    const initial = current();
+    const data = { label: "Selected", value: { id: 3 } };
+    act(() => { expect(initial.setStatus(data)).toBe(true); });
+    data.value.id = 8;
+    expect(current().status?.value).toEqual({ id: 3 });
+    expect(screen.getByRole("status").textContent).toBe("Selected");
+    expect(s.api.getDraft()).toEqual([]);
+    act(() => initial.close());
+    s.open();
+    expect(initial.clearStatus()).toBe(false);
+    expect(initial.setStatus(data)).toBe(false);
+    expect(current().status?.value).toEqual({ id: 3 });
+    act(() => { expect(current().clearStatus()).toBe(true); });
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(current().status).toBeUndefined();
+    expect(screen.queryByRole("status")).toBeNull();
+    act(() => { expect(current().setStatus(data)).toBe(true); });
+    fireEvent.click(button("Dismiss Selected"));
+    expect(current().status).toBeUndefined();
+    expect(onDismiss).toHaveBeenCalledOnce();
+    expect(s.api.getDraft()).toEqual([]);
+  });
+
+  it("reports rejected and successful live writes without closing on failure", async () => {
+    const s = await setup(manual, true);
+    const picker = s.instant;
+    const choice = { key: "one", ...label };
+    expect(picker.setStatus({ label: "Not enabled" })).toBe(false);
+    act(() => { expect(picker.syncChoices([choice, choice])).toBe(false); });
+    expect(s.api.getDraft()).toEqual([]);
+    expect(screen.getByRole("alert")).toBeTruthy();
+    act(() => { expect(picker.syncChoices([choice])).toBe(true); });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(s.api.getDraft()).toMatchObject([label]);
+    expect(dialog()).toBeTruthy();
+    act(() => picker.close());
+    expect(picker.syncChoices([])).toBe(false);
+  });
+
+  it("guards all host insert methods while the picker owns the edit", async () => {
+    const s = await setup(manual);
+    expect(s.api.insert({ format: "text", value: "ignored" })).toBe(false);
+    expect(() => s.api.insertReference(key, label)).toThrow(/Finish the current edit/);
+    expect(() => s.api.insertReferences(key, [label])).toThrow(/Finish the current edit/);
+    expect(s.api.getDraft()).toEqual([]);
+    const original = s.confirm;
+    act(() => { expect(original.confirm({ ...label, value: 1 })).toBe(false); });
+    act(() => { expect(original.confirm(label, { close: true })).toBe(true); });
+    expect(original.confirm(label)).toBe(false);
+    expect(s.api.getDraft()).toMatchObject([label]);
+  });
+
   it("keeps the default popover when a title or blank click causes the host to refocus the editor", async () => {
     const s = await setup({ mode: "popover", placement: "above" });
     const original = dialog()!;

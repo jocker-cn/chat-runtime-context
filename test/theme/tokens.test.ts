@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 describe("neutral workbench theme tokens", () => {
   it("centralizes colors and resolves every semantic token used by workbench components", () => {
     const definitions = readFileSync("src/theme/tokens.css", "utf8");
-    const tokens = new Set([...definitions.matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1]));
+    const tokens = new Map([...definitions.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(m => [m[1], m[2]]));
+    // Portable modules can use the theme's exact default if the host omits tokens.css.
+    const resolve = (key: string) => tokens.get(key)?.replace(/var\((--[\w-]+)\)/g, (_, name) => tokens.get(name)!);
     for (const path of [
       "src/chat/demo/extension-poc/ExtensionPocPage.module.css",
       "src/chat/demo/extension-poc/ModelControls.module.css",
@@ -24,11 +26,23 @@ describe("neutral workbench theme tokens", () => {
       "src/core/tools/ToolMenu.module.css",
       "src/core/tools/ToolPresentation.module.css",
     ]) {
-      const style = readFileSync(path, "utf8");
+      const css = readFileSync(path, "utf8");
+      const style = !path.includes("/plugin-command/") ? css : css.replace(
+        /var\((--ui-[\w-]+),\s*((?:[^();]|\([^()]*\))+)\)/g, (_, key, fallback) => {
+          expect(fallback, key).toBe(resolve(key));
+          return `var(${key})`;
+        },
+      );
       expect(style, path).not.toMatch(/#[\da-f]{3,8}\b|rgba?\(/i);
       expect(style, path).not.toMatch(/font-(?:size|weight):\s*[.\d]+(?:px|em|\b)/);
       expect(style, path).not.toMatch(/(?:^|[;{}])\s*(?:gap|padding(?:-[a-z]+)?|margin(?:-[a-z]+)?):\s*-?\d+px/m);
-      for (const match of style.matchAll(/var\((--[\w-]+)/g)) expect(tokens.has(match[1]), `${path}: ${match[1]}`).toBe(true);
+      for (const [, name] of style.matchAll(/var\((--[\w-]+)/g)) {
+        if (path.includes("/plugin-command/") && name.startsWith("--picker-")) {
+          expect(readFileSync("src/features/plugin-command/composer/pickerPosition.ts", "utf8")).toContain(`setProperty("${name}"`);
+        } else {
+          expect(tokens.has(name), `${path}: ${name}`).toBe(true);
+        }
+      }
     }
   });
 });

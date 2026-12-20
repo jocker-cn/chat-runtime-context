@@ -48,6 +48,10 @@ export interface Choice<T = Json> {
 export type PickerResult<T = Json> = TextPart | Choice<T> | Choice<T>[];
 
 interface PickerControls {
+  /** Local to this command and composer. Declare status on the binding to enable it. */
+  readonly status?: Readonly<PluginStatus>;
+  setStatus(status: PluginStatus | null): boolean;
+  clearStatus(): boolean;
   /** Explicitly dismiss this picker without reverting content already written. */
   close(): void;
   /** Insert without closing the picker. Defaults to the current editor caret. */
@@ -63,7 +67,7 @@ interface PickerControls {
 export interface PickerProps<T = Json> extends PickerControls {
   initial?: Readonly<T>;
   /** Close on success in auto mode, keep open in manual mode. Override for a single confirmation. */
-  confirm(result: PickerResult<T>, options?: { close?: boolean }): void;
+  confirm(result: PickerResult<T>, options?: { close?: boolean }): boolean;
   /** Backward-compatible alias for close(). */
   cancel(): void;
 }
@@ -83,7 +87,7 @@ export interface LiveSyncOptions {
 export interface LivePickerProps<T = Json> extends PickerControls {
   readonly choices: readonly LiveChoice<T>[];
   /** Submit the whole selection. An empty list clears just this picker group. */
-  syncChoices(choices: readonly LiveChoice<T>[], options?: LiveSyncOptions): void;
+  syncChoices(choices: readonly LiveChoice<T>[], options?: LiveSyncOptions): boolean;
 }
 
 export type CommandReference = CommandKey & Choice & {

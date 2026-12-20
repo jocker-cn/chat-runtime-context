@@ -2,8 +2,8 @@
 :where(.plain) {
   box-sizing: border-box;
   width: max-content;
-  max-width: calc(100dvw - 24px);
-  max-height: calc(100dvh - 24px);
+  max-width: var(--picker-available-width, calc(100dvw - 24px));
+  max-height: var(--picker-available-height, calc(100dvh - 24px));
   overflow: auto;
   margin: auto;
   padding: 0;
@@ -14,16 +14,18 @@
   color: inherit;
   font: inherit;
 }
-:where(.plain)::backdrop { background: var(--ui-backdrop); }
-:where(.plain[data-placement="above"], .plain[data-placement="below"]) {
+:where(.plain)::backdrop { background: var(--ui-backdrop, rgb(0 0 0 / 32%)); }
+
+/* Only positioning belongs to the host-independent popover layer. */
+:where(.popover) {
   position: fixed;
   inset: auto;
   z-index: 1000;
   margin: 0;
   overscroll-behavior: contain;
 }
-:where(.plain[data-placement="above"]) { transform: translateY(-100%); }
-:where(.plain[open]:not([data-placement="dialog"]), .plain:not([data-placement="dialog"]) > div) {
+:where(.popover[data-placement="above"]) { transform: translateY(-100%); }
+:where(.popover[open], .popover > div) {
   display: flex;
   flex-direction: column;
   min-height: 0;

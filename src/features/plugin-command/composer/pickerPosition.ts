@@ -47,9 +47,9 @@ function position(dialog: HTMLDialogElement, anchor: HTMLElement, presentation: 
   const box = place(rect, presentation.placement, view);
   dialog.dataset.placement = box.side;
   dialog.style.setProperty("--picker-anchor-width", `${rect.width}px`);
-  if (presentation.style?.maxWidth == null) { dialog.style.maxWidth = `${Math.max(1, view.width - 2 * edge)}px`; }
+  dialog.style.setProperty("--picker-available-width", `${Math.max(1, view.width - 2 * edge)}px`);
   dialog.style.top = `${box.top}px`;
-  if (presentation.style?.maxHeight == null) { dialog.style.maxHeight = `${box.height}px`; }
+  dialog.style.setProperty("--picker-available-height", `${box.height}px`);
   const rightLimit = view.left + view.width - edge - dialog.getBoundingClientRect().width;
   dialog.style.left = `${Math.max(view.left + edge, Math.min(rect.left, rightLimit))}px`;
 }

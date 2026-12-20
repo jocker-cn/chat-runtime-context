@@ -101,7 +101,7 @@ function checkImports(source) {
     const target = statement.moduleSpecifier?.text;
     if (!target?.startsWith(".")) { continue; }
     const dependency = path.join(path.dirname(file), target);
-    if (dependency === "src/theme/tokens.css") { continue; }
+    if (dependency === "src/theme/tokens.css" && !isPluginCommand(file)) { continue; }
     const invalid = dependency.startsWith("src/chat/") || dependency.startsWith(`${features}/stocks`) ||
       (file.startsWith(workbench) && !dependency.startsWith(workbench)) ||
       (isPluginCommand(file) && !isPluginCommand(dependency));

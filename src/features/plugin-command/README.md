@@ -42,7 +42,7 @@ CommandComposer → CommandMenu → catalog.search（/ 仅内部，@ 外部 + �
 
 | 场景 | 导入入口 | 需要保留的文件 |
 | --- | --- | --- |
-| 只接输入框，自己提供命令 | [`plugin-command`](index.ts) | 整个 `src/features/plugin-command/` 和 [`src/theme/tokens.css`](../../theme/tokens.css)。原有 [`plugin-command/composer`](composer/index.ts) 入口仍可使用 |
+| 只接输入框，自己提供命令 | [`plugin-command`](index.ts) | 仅需整个 `src/features/plugin-command/`。原有 [`plugin-command/composer`](composer/index.ts) 入口仍可使用 |
 | 还需要插件、Skill、MCP 管理和详情预览 | 增加 [`plugin-management`](../plugin-management/index.ts) | 在输入框基础上增加 `src/features/plugin-management/`、[`workbench/`](../workbench/index.ts)、[`workspaceApi.ts`](../workspaceApi.ts) 和下面列出的 Skill 文件 |
 | 复用示例业务 | 按需选择 | [股票](../stocks/commands/index.ts)、[紧凑模式](../../chat/demo/extension-poc/plugins/compact.ts)、[投研](../../chat/demo/extension-poc/plugins/research.tsx)、[资源预设](../../chat/demo/extension-poc/plugins/resources.ts) 均属于宿主 |
 
@@ -151,9 +151,9 @@ export function CompanyComposer({ accept }: { accept: Accept }) {
 
 ### 插槽与插件状态栏
 
-**已定制过输入框的项目可以保留原有的 `Composer.module.css`。** 本次新增布局和默认标签样式都在 [ComposerSlots.module.css](composer/ComposerSlots.module.css)。把它和 [PluginStatusBar.tsx](composer/PluginStatusBar.tsx) 放在 `composer/` 目录，更新 `contract.ts`、`catalog.ts`、`composer/index.ts`、`composer/ComposerSession.ts` 和 `composer/CommandComposer.tsx`。
+**V1 已冻结。** 全新接入可以复制整个核心。已定制项目请按[增量迁移清单](../../../.agents/skills/plugin-common/references/v1-migration.md)保留原有 UI，只合并逻辑。无需新增 Provider 或传样式对象。
 
-不传 `slots` 时，`PluginStatusBar` 默认在编辑区上方。自定义 `slots` 时，在希望展示状态的区域显式放一个 `<PluginStatusBar/>`。没有激活状态时不占空间。各插槽按下面的顺序渲染，多个组件可用 Fragment 组合。
+仅加工具栏按钮时保留编辑器上方的默认状态栏。显式放置 `<PluginStatusBar/>` 可改变位置。自定义 `editorTop` 或 `editorBottom` 时自行放置，`editorTop: null` 可关闭默认位置。没有激活状态时不占空间。各插槽按下面的顺序渲染。
 
 ```text
 editorTop
@@ -197,7 +197,8 @@ const bindings = {
 
 - `layout` 默认 `inline`，多项并排，空间不足换行。`width` 可指定像素或 CSS 宽度。`row` 占满整行。默认显示标签和关闭按钮。自定义 `Content` 负责完整展示，可调用 `dismiss()`。点击关闭后通知 `status.onDismiss(data)`，程序清理不会触发该回调。
 - 已配置状态的 `action` 可读取当前状态副本。返回字符串显示标签，返回 `{ label, value }` 可携带 JSON 数据，无返回值使用命令名，返回 `null` 移除。未配置 `status` 的动作仍使用临时提示。
-- 任意已声明 `status` 的命令都能由宿主调用 `composer.current?.setStatus(key, { label: "Selected", value: 3 })` 激活或更新，传 `null` 清除。`key` 使用 `pluginId`、`revision` 和 `commandId`。`picker` 和 `reference` 仅通过此接口更新状态，原有插入行为保持不变。
+- 声明 `status: {}` 后，普通和实时 Picker 均可读取 `status`，通过 `setStatus({ label, value })` 更新，调用 `clearStatus()` 清理。仅展示选择时可写 `if (setStatus(selected)) { close(); }`。旧弹窗回调将返回 `false`。见[完整示例](../../../.agents/skills/plugin-common/references/slots.md)。
+- 宿主继续通过 `composer.current?.setStatus(key, data)` 控制已声明状态的命令，`key` 包含 `pluginId`、`revision` 和 `commandId`，`data` 传 `null` 清除。
 - 状态按输入框隔离。同一命令原位更新，注销、权限撤销、版本替换、卸载时清理。输入和发送保留状态。状态不计入消息内容，不会写入草稿或请求。
 
 <a id="contract"></a>
@@ -316,7 +317,7 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 
 在对应命令的本地绑定中使用 `MenuIcon: MyIcon`。组件不接收参数，需要自定义尺寸或颜色时可写 `MenuIcon: () => <MyIcon size={18} color="#1677ff"/>`。所有命令类型都支持。组件仅显示在 `@`、`+` 和 `/` 的候选项左侧，行内引用仍由 `ReferenceContent` 控制。
 
-[CommandMenu](composer/CommandMenu.tsx) 在组件缺省、加载中或渲染失败时，按命令 `icon`、插件 `icon`、插件名首字符依次回退。清单中的图标仍为字符串，组件不会进入草稿或请求。已有自定义主题时，可单独合并 [Composer.module.css](composer/Composer.module.css) 中的 `MenuIcon` 样式块。
+[CommandMenu](composer/CommandMenu.tsx) 在组件缺省、加载中或渲染失败时，按命令 `icon`、插件 `icon`、插件名首字符依次回退。清单中的图标仍为字符串，组件不会进入草稿或请求。
 
 <a id="presentation"></a>
 
@@ -337,13 +338,15 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 
 **关闭策略**　省略 `pickerPresentation.dismissMode` 或设为 `"auto"` 时沿用旧行为。设置 `{ mode: "popover", placement: "above", dismissMode: "manual" }` 后，外部点击、失焦、Esc 和普通确认均保留主弹窗。`mode: "dialog"` 同样支持手动模式，遮罩点击不会关闭。插件需提供可操作的关闭按钮，确认模式和实时模式均可调用 `close()`，原有 `cancel()` 继续有效。`confirm(result, { close: true })` 只在成功写入后关闭，`{ close: false }` 则保持打开。关闭不会撤销已写入的内容，禁用、会话失效和卸载仍会清理。参见[关闭策略示例](../../../.agents/skills/plugin-common/references/composer.md#picker-dismissal)。
 
+**写入和交互**　Picker 的 `insert`、`insertText`、`confirm` 和 `syncChoices` 都返回布尔结果，旧代码可以忽略。弹窗打开时由它处理写入，发送、启动另一个命令和宿主插入仍受保护。宿主的单条和批量引用插入在编辑锁下均抛错，正常时仍返回 ID 或 ID 数组。异步 Action 完成时，焦点已移到其他控件就不会抢回。
+
 **标题和关闭按钮**　默认显示标题，内置 × 在自动模式显示、手动模式隐藏。`showCloseButton` 可显式覆盖，`showHeader: false` 隐藏整行，保留命令名作为无障碍名称。仅隐藏 × 不改变关闭策略。
 
 **外框和滚动**　省略外观选项会保留现有样式。`pickerPresentation.className` 和 `style` 作用于外层 `dialog`。例如 `{ mode: "dialog", style: { border: 0, overflow: "visible" } }` 可让短内容向外展开。`unstyled: true` 去掉默认边框、背景、阴影和内边距，保留定位及可滚动区域。搭配 `showHeader: false` 可自行绘制整张面板。新增样式在独立的 [Picker.module.css](composer/Picker.module.css) 中。
 
 第三方下拉组件已有定位逻辑时沿用 `getPopupContainer={getPopupContainer}`。也可自行调用 `createPortal(menu, getPopupContainer())` 并处理定位。参考 [Stock Screener](../stocks/commands/StockScreener.tsx)。
 
-**宽度**　两种模式都可设置 `width`，数字按像素计算，字符串使用 CSS 宽度。省略时由内容决定，可直接在 Picker 根元素写宽度和 `max-width: 100%`。要精确控制包含标题、边框、内边距的外框，用 `width: 1200`。浮层跟随输入框宽度可用 `width: "var(--picker-anchor-width)"`。旧的 `pickerSize: "wide"` 在浮层下跟随输入框，在居中弹窗下占满可用宽度，宽度按 `width`、`style.width`、`pickerSize` 依次取值。默认在视口两侧各留 12px。
+**宽度**　两种模式都可设置 `width`，数字按像素计算，字符串使用 CSS 宽度。省略时由内容决定，可直接在 Picker 根元素写宽度和 `max-width: 100%`。要精确控制包含标题、边框、内边距的外框，用 `width: 1200`。浮层跟随输入框宽度可用 `width: "var(--picker-anchor-width)"`。旧的 `pickerSize: "wide"` 在浮层下跟随输入框，在居中弹窗下占满可用宽度，宽度按 `width`、`style.width`、`pickerSize` 依次取值。默认在视口两侧各留 12px。浮层将可用尺寸写入 `--picker-available-width` 和 `--picker-available-height`，默认样式使用这两个变量，宿主可直接在 CSS 中设置自己的 `max-width` 和 `max-height`。
 
 **选边**　字符串 `"above"` 和 `"below"` 保持原有偏好，首选侧不足 180px 时使用空间更大的一侧。插件也可提供同步函数 `placement({ above, below })`，收到扣除视口边距和输入框间隙后的可用高度（px）。返回 `"above"` 或 `"below"` 即可决定位置，核心不会再次翻转。固定上方可写 `placement: () => "above"`。[Stock list](../stocks/commands/StockList.tsx) 在上方不足 360px 且下方更宽裕时才向下展开。回调应保持纯函数，抛错或返回无效值时按 `"auto"` 处理。
 

@@ -1825,7 +1825,7 @@ const unregister = catalog.register(research, {
 
 | 需要的功能 | 复制和接入范围 |
 | --- | --- |
-| 独立输入框 | [CommandComposer.tsx](src/features/plugin-command/composer/CommandComposer.tsx) 是主组件。复制 [plugin-command](src/features/plugin-command/index.ts) 整个目录和[主题变量](src/theme/tokens.css)。入口包含注册表、编辑器、提交和消息回显，保留 [composer](src/features/plugin-command/composer/index.ts) 导入路径。 |
+| 独立输入框 | [CommandComposer.tsx](src/features/plugin-command/composer/CommandComposer.tsx) 是主组件。复制 [plugin-command](src/features/plugin-command/index.ts) 整个目录即可。V1 已冻结。已有业务样式按[增量清单](.agents/skills/plugin-common/references/v1-migration.md)保留，只接入逻辑。入口包含注册表、编辑器、提交和消息回显，保留 [composer](src/features/plugin-command/composer/index.ts) 导入路径。 |
 | 资源注册与管理 | 增加 [plugin-management](src/features/plugin-management/index.ts)。`settings/` 维护管理页与 `PluginWorkspace`，`plugins/` 负责可信资源绑定和 MCP 选择器。管理模块依赖命令核心、[Skill 文件包与编辑器](src/features/ai-config/skill.ts)、[工作区请求](src/features/workspaceApi.ts) 和独立 Workbench。当前路径不依赖旧版 IndexedDB 仓库。 |
 | 聊天业务 | [接入配置](src/chat/demo/extension-poc/plugins/resources.ts)提供投研、基金、时钟等资源模板和可信绑定。设置和聊天用同一份稳定的 `pocResources` 调用 `getPluginWorkspace`。不同宿主使用各自的数组或显式创建 `PluginWorkspace`。`systemIcons` 由宿主提供。 |
 | 工作台 | 从 [workbench](src/features/workbench/index.ts) 导入并保留主题变量。聊天专用的来源定位、图表、看板、股票和回填动作在 [会话适配器](src/chat/demo/extension-poc/workbench/chatWorkbench.tsx) 注册。 |
@@ -1850,11 +1850,11 @@ const unregister = catalog.register(research, {
 
 [输入框核心](src/features/plugin-command/composer/CommandComposer.tsx)通过 `slots` 提供四个 `ReactNode` 区域。`editorTop` 在已有 `children` 之前，`editorBottom` 在正文和工具栏之间，`toolbarStart` 紧挨 `+`，`toolbarEnd` 放在已有 `toolbarExtra` 和发送按钮之间。宿主控制各区域的内容和顺序。图片预览可放在状态栏前，或由宿主提供一个可横向滚动的定宽预览条放在 `toolbarStart`。插件组件和上传逻辑由接入方实现。发送和草稿协议保持不变。
 
-- 未传 `slots` 时在编辑区上方默认提供 [PluginStatusBar](src/features/plugin-command/composer/PluginStatusBar.tsx)。自定义布局时由宿主显式放置状态栏。[独立样式](src/features/plugin-command/composer/ComposerSlots.module.css)负责布局和默认标签，已有主题和编辑器样式可以继续使用。
+- 仅设置工具栏插槽时仍显示默认 [PluginStatusBar](src/features/plugin-command/composer/PluginStatusBar.tsx)。显式放置状态栏会替代默认位置，自定义编辑区插槽时由宿主决定位置。
 - 插件在本地绑定的 `status` 中配置展示。`inline` 默认并排、超宽换行，可以自定 `width`。`row` 独占整行。两种布局都可提供 `Content` 替换默认标签。组件接收 `label`、`value` 和 `dismiss()`。用户主动关闭时触发 `onDismiss`。自定义展示失败时回退到可关闭的默认标签。
 - `action` 不声明 `status` 时维持临时提示。声明后，`run` 可以读取当前状态，执行成功后用返回的文本、`{ label, value }` 或默认命令名更新状态，返回 `null` 移除。外部也可通过 `ComposerApi.setStatus(key, data)` 控制已声明状态的命令，传 `null` 清理。
 - [ComposerSession](src/features/plugin-command/composer/ComposerSession.ts)按输入框和命令隔离状态，原位更新，不写入编辑器。输入、提交和恢复草稿不改变状态。注销、版本更换、权限撤销和会话卸载后清理，过期动作结果不能重建旧状态。参见[接入示例](src/features/plugin-command/README.md#slots)。
-- 普通 `picker` 若只展示选择结果，在绑定中声明 `status`，由选择按钮调用当前输入框的 `setStatus(key, { label, value })`，成功后通过 `cancel()` 关闭。调用 `confirm()` 则会把结果写入正文。状态仅用于展示，发送时不会附带所选数据。
+- 确认和实时 Picker 声明 `status` 后都能读取当前状态副本，使用 `setStatus(data)` 和 `clearStatus()` 更新。弹窗关闭后旧回调失效。只展示选择时通过 `close()` 结束，状态不会附带到消息中。
 
 #### 输入框的本地文件预览与语音入口
 
@@ -1923,8 +1923,8 @@ insertReferences(key: CommandKey, choices: readonly Choice[]): readonly string[]
 [命令核心](src/features/plugin-command/index.ts)持有定位、键盘、光标书签、提交和回显。[资源管理](src/features/plugin-management/plugins/providers.ts)只把可信的本地绑定转交给目录，切换成纯文本提交时保留展示配置。选择器组件、样式和回调均不进入清单、草稿或请求。参见[接入示例](src/features/plugin-command/README.md#presentation)。
 
 - `menuPlacement` 控制 `@` 和 `/` 的候选菜单。每条命令的 `CommandBinding.pickerPresentation` 独立控制选中后的选择器。省略或指定 `{ mode: "dialog" }` 时沿用居中弹窗。`mode: "popover"` 锚定整个输入框。两种模式的外框默认由内容撑开，插件可用 `width` 指定像素数或 CSS 宽度值，核心保留视口边距。
-- [选择器容器](src/features/plugin-command/composer/PickerDialog.tsx)默认使用 `dismissMode: "auto"`，显示标题和关闭按钮。手动模式 `"manual"` 默认隐藏 ×，忽略外部点击、失焦和 Esc。插件调用 `close()` 关闭，或使用 `confirm(result, { close: true })` 在写入成功后关闭。点击标题或空白区域后宿主将焦点还给输入框时，两种模式都保留弹窗。禁用、卸载和会话失效仍清理。命令可通过 `pickerPresentation.showCloseButton: false` 只隐藏 ×，或用 `showHeader: false` 隐藏整行，交给插件绘制。无内置标题时沿用命令名作为无障碍名称。插件内部可用 `preventDefault()` 优先处理 Esc。
-- 外框样式由 `pickerPresentation.className`、`style` 和 `unstyled` 控制。默认沿用现有外观，新增样式单独放在 [Picker.module.css](src/features/plugin-command/composer/Picker.module.css)。两种模式都通过 `getPopupContainer()` 提供独立的下拉容器，避免撑高或裁剪表单，并保留原生模态下的交互。插件自行控制下拉定位，参见 [Stock Screener](src/features/stocks/commands/StockScreener.tsx)。
+- [选择器容器](src/features/plugin-command/composer/PickerDialog.tsx)默认使用 `dismissMode: "auto"`，显示标题和关闭按钮。手动模式 `"manual"` 默认隐藏 ×，忽略外部点击、失焦和 Esc。插件调用 `close()` 关闭，或使用 `confirm(result, { close: true })` 在写入成功后关闭。Picker 的 `insert`、`insertText`、`confirm` 和 `syncChoices` 提供布尔反馈。关闭前由当前 Picker 管理写入，宿主单条和批量引用插入使用同一编辑锁。异步 Action 完成时保留其他控件的焦点。点击标题或空白区域后宿主将焦点还给输入框时，两种模式都保留弹窗。禁用、卸载和会话失效仍清理。命令可通过 `pickerPresentation.showCloseButton: false` 只隐藏 ×，或用 `showHeader: false` 隐藏整行，交给插件绘制。无内置标题时沿用命令名作为无障碍名称。插件内部可用 `preventDefault()` 优先处理 Esc。
+- 外框样式由 `pickerPresentation.className`、`style` 和 `unstyled` 控制。默认沿用现有外观，新增样式单独放在 [Picker.module.css](src/features/plugin-command/composer/Picker.module.css)。浮层仅提供可用尺寸 CSS 变量，宿主可覆盖宽高限制。两种模式都通过 `getPopupContainer()` 提供独立的下拉容器，避免撑高或裁剪表单，并保留原生模态下的交互。插件自行控制下拉定位，参见 [Stock Screener](src/features/stocks/commands/StockScreener.tsx)。
 - [定位逻辑](src/features/plugin-command/composer/pickerPosition.ts)跟随滚动、视口、输入框和选择器尺寸变化。浮层 `placement` 支持 `"above"`、`"below"` 两种偏好和 `"auto"` 自动选边。插件可传 `({ above, below }) => "above" | "below"`，按两侧可用高度（px）直接决定方向，核心按选定方向定位并提供滚动。浮层始终保持非模态，插件负责内部布局和窄屏适配。沿用同一个选择器实例，保留筛选状态。选择器内的点击、空白区域和同一 React 树下的 Portal 下拉选项属于内部交互。自动模式下 Esc 恢复编辑焦点，浮层外点击或焦点移出时取消且不抢焦点。真正的插入位置仍由 [ComposerSession](src/features/plugin-command/composer/ComposerSession.ts) 的文档书签决定。
 - 固定引用和选择器返回的 `Choice` 均为原子节点。`referenceClassName` 设置外框，`ReferenceContent` 渲染内容。[ReferenceView](src/features/plugin-command/composer/ReferenceView.tsx) 复用编辑器的 React 树和只读消息展示。光标不能进入引用内部，退格或 Delete 整块删除，支持撤销。仅当选择器命令启用 `editable: true` 时，核心给编辑器中的引用绑定点击重开。
 - 消息带 `catalog` 和完整快照时按同版本命令重新校验，仅读取展示信息。没有对应绑定、只有脱敏快照或渲染异常时显示原标签。复制与发送仍遵循原有 `formatText` 和 `prepareSubmit`。

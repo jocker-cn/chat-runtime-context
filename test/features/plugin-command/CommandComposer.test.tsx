@@ -1063,7 +1063,7 @@ describe("picker placement", () => {
     choose(/^基金筛选/);
     const dialog = screen.getByRole("dialog");
     expect(dialog.dataset.placement).toBe("above");
-    expect(dialog.style.maxHeight).toBe("140px");
+    expect(dialog.style.getPropertyValue("--picker-available-height")).toBe("140px");
     expect(dialog.style.width).toBe("");
   });
 
@@ -1098,7 +1098,7 @@ describe("picker placement", () => {
     vi.stubGlobal("innerWidth", 360);
     fireEvent.resize(window);
     expect(dialog.dataset.placement).toBe("below");
-    expect(dialog.style.maxWidth).toBe("336px");
+    expect(dialog.style.getPropertyValue("--picker-available-width")).toBe("336px");
     expect(dialog.style.width).toBe("440px");
     expect(dialog.style.top).toBe("198px");
     expect(screen.getByRole("dialog")).toBe(dialog);
@@ -1189,7 +1189,7 @@ describe("picker placement", () => {
     choose(/^基金筛选/);
     const popover = screen.getByRole("dialog");
     expect(popover.dataset.placement).toBe("below");
-    expect(popover.style.maxHeight).toBe("120px");
+    expect(popover.style.getPropertyValue("--picker-available-height")).toBe("120px");
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
