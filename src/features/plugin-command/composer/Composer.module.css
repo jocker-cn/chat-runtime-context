@@ -41,7 +41,7 @@
   overflow: auto;
   white-space: pre-wrap;
 }
-.input p, .input pre, .message { margin: 0; }
+.input p, .message { margin: 0; }
 .placeholder { position: absolute; color: var(--ui-text-muted); pointer-events: none; }
 .message {
   white-space: pre-wrap;

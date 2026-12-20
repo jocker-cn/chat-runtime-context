@@ -1,6 +1,10 @@
 # 统一插入与光标跟随
 
-从项目中核对 `ComposerApi.insert`、`PickerProps.insert`、`LivePickerProps.insert` 和 `defineFormat` 的导出。升级时整体同步 `plugin-command/` 核心，包含 `insertion/`。代码样式集中在 `insertion/Content.module.css`，无需覆盖宿主定制的 `composer/Composer.module.css`。使用原有 React、Tiptap 和 Zod 依赖。
+从项目中核对 `ComposerApi.insert`、`PickerProps.insert`、`LivePickerProps.insert` 和 `defineFormat` 的导出。升级时整体同步 `plugin-command/` 核心，包含 `insertion/`。保留宿主定制的 CSS，插入模块不依赖额外样式文件。使用原有 React、Tiptap 和 Zod 依赖。
+
+## 外观由宿主控制
+
+在业务样式表中使用 `[data-command-format="inlineCode"]`、`[data-command-format="codeBlock"]` 或自定义格式 ID，输入框和消息共用这些标记。需要区分场景时，添加祖先选择器 `[data-command-surface="editor"]` 或 `[data-command-surface="message"]`。按宿主的设计规范设置外观，避免依赖构建生成的 CSS Modules 类名。`code`、`pre` 等原生元素仍会使用浏览器或项目全局样式。
 
 ## 如何选用
 

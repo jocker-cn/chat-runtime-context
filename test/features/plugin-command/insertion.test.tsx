@@ -140,6 +140,21 @@ describe("composer insertion", () => {
     expect(s.send.mock.calls[0][0]).toMatchObject({ text, parts: [{ kind: "text", text }] });
   });
 
+  it("exposes the same styling hooks in the editor and the sent message", async () => {
+    const s = await setup();
+    s.insert({ format: "inlineCode", value: "one" });
+    s.insert({ format: "demo.formula", value: { expression: "PE" } });
+    s.insert(snippet);
+    const message = render(<CommandMessageContent draft={s.api.getDraft()} catalog={s.catalog} text="fallback"/>);
+    const surfaces = [s.field, message.container.querySelector('[data-command-surface="message"]')!];
+    expect(s.field.getAttribute("data-command-surface")).toBe("editor");
+    for (const surface of surfaces) {
+      expect(surface.querySelector('code[data-command-format="inlineCode"]')?.textContent).toBe("one");
+      expect(surface.querySelector('code[data-command-format="demo.formula"]')?.textContent).toBe("PE");
+      expect(surface.querySelector('pre[data-command-format="codeBlock"] code')?.textContent).toBe("x = 1");
+    }
+  });
+
   it("supports empty documents, content after code and undo", async () => {
     const s = await setup();
     s.insert(snippet);

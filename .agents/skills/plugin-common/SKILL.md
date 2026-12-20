@@ -35,6 +35,7 @@ description: 给 React 项目接入 plugin-common 或 plugin-command 核心输�
 
 - 先读[插槽与状态栏](references/slots.md)。用 `slots.editorTop`、`editorBottom`、`toolbarStart`、`toolbarEnd` 组合 React 组件。自定义 `slots` 时在目标位置显式放一个 `<PluginStatusBar/>`。宿主提供文件预览等组件。
 - `binding.status` 配置 `layout: "inline" | "row"`、可选的 `width` 和 `Content`。外部使用 `ref.current?.setStatus(key, data)` 更新，传 `null` 移除。状态不进入草稿和发送参数。
+- 视觉样式由接入方按自己的设计规范提供。优先在宿主样式表使用 `data-command-surface` 和 `data-command-format`，不要在通用插入逻辑中添加主题或额外样式依赖。
 - 插槽和状态栏的样式单独放在 `composer/ComposerSlots.module.css`。保留目标项目已定制的 `Composer.module.css` 和主题变量。
 
 ## 容易接错的地方

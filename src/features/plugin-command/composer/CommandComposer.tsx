@@ -6,7 +6,6 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import type { CommandCatalog } from "../catalog";
 import type { CommandDraft, CommandSubmission, ComposerApi } from "../contract";
-import rich from "../insertion/Content.module.css";
 import { commandFormat } from "../insertion/content";
 import { referenceNode } from "./document";
 import { liveSuffix } from "./liveSuffix";
@@ -65,7 +64,7 @@ export function CommandComposer({
     extensions: [StarterKit.configure({ link: false, trailingNode: false }), commandFormat, liveSuffix, referenceNode(catalog)],
     editorProps: {
       attributes: {
-        class: `${styles.input} ${rich.content}`, role: "textbox", "aria-multiline": "true", "aria-autocomplete": "list",
+        class: styles.input, "data-command-surface": "editor", role: "textbox", "aria-multiline": "true", "aria-autocomplete": "list",
         "aria-label": "Message", "aria-controls": listId,
       },
     },

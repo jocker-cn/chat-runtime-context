@@ -368,7 +368,7 @@ Picker、Action 的 `run` 和宿主 `ComposerApi` 均提供 `insert({ format, va
 
 - 在 `pickerPresentation` 上设置 `{ mode: "popover", placement: "above", allowEditorInteraction: true }` 可点回编辑区移动光标。`syncChoices(next, { at: "cursor", suffix: " " })` 让新增项跟随光标。省略 `at` 仍接在同组末尾。
 - 内置 `text`、`reference`、`inlineCode`、`codeBlock`。用 `defineFormat` 组合现有文本标记或代码块，传给 `catalog.register(manifest, bindings, [format])` 或内置插件的 `formats`。新增草稿类型 `formatted`，宿主保存完整草稿用于恢复和回显。发送仍是文本或原有引用参数。
-- 位置和格式转换在 [insertion](insertion/insert.ts)，新增样式在 [Content.module.css](insertion/Content.module.css)。参见[完整接入示例](../../../.agents/skills/plugin-common/references/insertion.md)。
+- 位置和格式转换在 [insertion](insertion/insert.ts)。插入内容的外观由宿主样式表控制。输入框和消息共用 `[data-command-format="inlineCode"]`、`[data-command-format="codeBlock"]` 和自定义格式 ID。需要区分场景时，在选择器前加 `[data-command-surface="editor"]` 或 `[data-command-surface="message"]`。参见[完整接入示例](../../../.agents/skills/plugin-common/references/insertion.md)。
 
 ### 保持弹窗打开并写入正文
 

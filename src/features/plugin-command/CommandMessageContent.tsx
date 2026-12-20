@@ -4,7 +4,6 @@ import { ReferenceView } from "./composer/ReferenceView";
 import type { CommandDraft, DraftView } from "./contract";
 import { builtinFormats, type FormattedPart } from "./insertion/formats";
 import styles from "./composer/Composer.module.css";
-import rich from "./insertion/Content.module.css";
 
 const tags = { bold: "strong", italic: "em", strike: "s", underline: "u", code: "code" } as const;
 
@@ -13,6 +12,9 @@ function FormattedContent({ part, catalog }: { part: FormattedPart; catalog?: Co
   if (!(catalog?.formats ?? builtinFormats).accepts(part)) { return <>{content.text}</>; }
   if (content.type === "codeBlock") {
     return <pre data-command-format={format}><code data-language={content.language}>{content.text}</code></pre>;
+  }
+  if (content.marks?.some(mark => mark.type === "code")) {
+    return <code data-command-format={format}>{content.text}</code>;
   }
   const children = content.marks?.reduce<ReactNode>((inner, mark) => {
     const Tag = tags[mark.type];
@@ -32,7 +34,7 @@ export function CommandMessageContent({ draft, text, catalog }: {
   const formatted = valid && draft.some(part => part.kind === "formatted");
   const Container = formatted ? "div" : "p";
   return (
-    <Container className={formatted ? `${styles.message} ${rich.content}` : styles.message}>
+    <Container className={styles.message} data-command-surface="message">
       {valid ? draft.map((part, i) => {
         if (part.kind === "text") { return part.text; }
         if (part.kind === "formatted") { return <FormattedContent key={i} part={part} catalog={catalog}/>; }
