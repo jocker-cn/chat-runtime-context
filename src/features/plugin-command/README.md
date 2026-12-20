@@ -324,7 +324,7 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 
 键入 `@Stock list` 或 `/Stock Screener` 时，单个空格可以连接多个词。匹配命令名、插件名、描述和别名，选中后只替换完整的触发串。连续两个空格、首字符为空格或短语不再匹配会结束搜索并保留原文。按 Esc 后继续补全同一短语不会再次弹出。
 
-[PickerDialog](composer/PickerDialog.tsx) 优先挂在最近的原生或 ARIA 对话框中。浮层内的点击、焦点移动及同一 React 树下的 Portal 下拉选项都属于内部交互。宿主若设置了全局点击聚焦，避免在捕获阶段无条件调用输入框的 `focus()`。第三方组件优先使用下面的 `getPopupContainer`。
+[PickerDialog](composer/PickerDialog.tsx) 优先挂在最近的原生或 ARIA 对话框中。点击标题、说明和空白区域属于内部交互。字段失焦后宿主立即将焦点还给输入框时，核心会保留浮层。宿主若设置了全局点击聚焦，避免在捕获阶段无条件调用输入框的 `focus()`。第三方组件优先使用下面的 `getPopupContainer`。
 
 在每个命令的 `CommandBinding` 上选配。上面的客户示例可以直接改用以下位置，`menuPlacement` 仍只控制 `@` 和 `/` 候选菜单。
 
@@ -335,17 +335,19 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 | `{ mode: "popover", placement: "below" }` | 优先在输入框下方 |
 | `{ mode: "popover", placement: "auto" }` | 选空间更大的一侧，参见[基金筛选](../../chat/demo/extension-poc/plugins/research.tsx) |
 
-**标题和关闭按钮**　居中弹窗与浮层默认显示内置标题和 ×。在 `pickerPresentation` 里设置 `showCloseButton: false` 可单独隐藏 ×，`showHeader: false` 则隐藏整行，保留命令名作为弹窗的无障碍名称。插件可以自行渲染标题和操作区，确认模式用 `confirm(result)` 或 `cancel()`，实时模式用 `close()`。若内部控件需要先处理 Esc，可在其 `onKeyDown` 中调用 `event.preventDefault()`。点击外部的关闭规则保持不变。
+**关闭策略**　省略 `pickerPresentation.dismissMode` 或设为 `"auto"` 时沿用旧行为。设置 `{ mode: "popover", placement: "above", dismissMode: "manual" }` 后，外部点击、失焦、Esc 和普通确认均保留主弹窗。`mode: "dialog"` 同样支持手动模式，遮罩点击不会关闭。插件需提供可操作的关闭按钮，确认模式和实时模式均可调用 `close()`，原有 `cancel()` 继续有效。`confirm(result, { close: true })` 只在成功写入后关闭，`{ close: false }` 则保持打开。关闭不会撤销已写入的内容，禁用、会话失效和卸载仍会清理。参见[关闭策略示例](../../../.agents/skills/plugin-common/references/composer.md#picker-dismissal)。
+
+**标题和关闭按钮**　默认显示标题，内置 × 在自动模式显示、手动模式隐藏。`showCloseButton` 可显式覆盖，`showHeader: false` 隐藏整行，保留命令名作为无障碍名称。仅隐藏 × 不改变关闭策略。
 
 **外框和滚动**　省略外观选项会保留现有样式。`pickerPresentation.className` 和 `style` 作用于外层 `dialog`。例如 `{ mode: "dialog", style: { border: 0, overflow: "visible" } }` 可让短内容向外展开。`unstyled: true` 去掉默认边框、背景、阴影和内边距，保留定位及可滚动区域。搭配 `showHeader: false` 可自行绘制整张面板。新增样式在独立的 [Picker.module.css](composer/Picker.module.css) 中。
 
-**嵌套下拉**　长内容建议保留默认滚动。确认和实时模式都提供 `getPopupContainer`。组件库可用 `getPopupContainer={getPopupContainer}`，自绘菜单可用 `createPortal(menu, getPopupContainer())`。插件负责按触发元素的视口坐标定位和处理滚动。菜单能越过弹窗的滚动边界，且在原生模态下仍可点击。参见 [Stock Screener](../stocks/commands/StockScreener.tsx)。
+第三方下拉组件已有定位逻辑时沿用 `getPopupContainer={getPopupContainer}`。也可自行调用 `createPortal(menu, getPopupContainer())` 并处理定位。参考 [Stock Screener](../stocks/commands/StockScreener.tsx)。
 
 **宽度**　两种模式都可设置 `width`，数字按像素计算，字符串使用 CSS 宽度。省略时由内容决定，可直接在 Picker 根元素写宽度和 `max-width: 100%`。要精确控制包含标题、边框、内边距的外框，用 `width: 1200`。浮层跟随输入框宽度可用 `width: "var(--picker-anchor-width)"`。旧的 `pickerSize: "wide"` 在浮层下跟随输入框，在居中弹窗下占满可用宽度，宽度按 `width`、`style.width`、`pickerSize` 依次取值。默认在视口两侧各留 12px。
 
 **选边**　字符串 `"above"` 和 `"below"` 保持原有偏好，首选侧不足 180px 时使用空间更大的一侧。插件也可提供同步函数 `placement({ above, below })`，收到扣除视口边距和输入框间隙后的可用高度（px）。返回 `"above"` 或 `"below"` 即可决定位置，核心不会再次翻转。固定上方可写 `placement: () => "above"`。[Stock list](../stocks/commands/StockList.tsx) 在上方不足 360px 且下方更宽裕时才向下展开。回调应保持纯函数，抛错或返回无效值时按 `"auto"` 处理。
 
-浮层在小屏上仍保持非模态，插件负责内部响应式布局。滚动和尺寸变化会重新定位，保留已有选择。未被插件处理的 Esc 会关闭浮层并回到输入框，点击外部也会关闭。关闭时保留已同步的引用和已直接插入的文字，丢弃尚未确认的选择。
+浮层在小屏上仍保持非模态，插件负责内部响应式布局。滚动和尺寸变化会重新定位，保留已有选择。自动模式下，未被插件处理的 Esc 会关闭浮层并回到输入框，点击外部也会关闭。关闭时保留已同步的引用和已直接插入的文字，丢弃尚未确认的选择。
 
 固定引用和 `Choice` 都支持 `referenceClassName` 外框类名及 `ReferenceContent` 行内组件。组件接收 `label`、已校验的 `value`、`surface`（`editor` 或 `message`）、`selected` 和 `invalid`。只渲染行内图标和文本，避免嵌套按钮。核心负责点击重选、整块选中、Backspace 和 Delete 删除以及撤销。普通文本可以逐字改，`ReferenceContent` 不作用于纯文本。
 
@@ -379,12 +381,12 @@ Picker、Action 的 `run` 和宿主 `ComposerApi` 均提供 `insert({ format, va
 
 ### 确认后写入
 
-默认 `pickerInteraction: "confirm"`。[PickerDialog](composer/PickerDialog.tsx) 把 `initial`、`signal`、`confirm`、`cancel` 传给业务选择器。插件不需要持有 Tiptap 实例。
+默认 `pickerInteraction: "confirm"`。[PickerDialog](composer/PickerDialog.tsx) 把 `initial`、`signal`、`confirm`、`close`、`cancel` 传给业务选择器。插件不需要持有 Tiptap 实例。
 
 - `confirm({ kind: "text", text })` 只适用于新增的 `picker + text`。去掉首尾空白后追加到**文末**，不创建引用，适合生成选股问句。
 - `confirm({ label, value })` 在原触发位置插入一个引用。`confirm(choices)` 会先验证全部选项，再一次性写入，撤销时整批撤销。要保留一个组合选择就把多个 ID 放进一个 `value`，想逐项删除就返回 `Choice[]`。
 - 凡是返回引用的 Picker 都要提供 `validate(value, label)`。`select: "picker"` 配合 `editable: true` 时，核心给整个引用绑定点击重选，`initial` 为旧的 `value`。确认后原位替换，取消保留原引用。`ReferenceContent` 无需写点击事件。`select: "reference"` 直接插入的固定引用没有重选弹窗。关闭、禁用或卸载时要响应 `signal`，避免异步结果误写。
-- `exclusiveGroup` 跨命令限制同组只能留一个引用，例如 `agent`。插入时提示替换，发送时再次检查。插入位置由 [document.ts](composer/document.ts) 的 `mapAnchor` 跟随事务变化。原位置或原引用被删除时会取消选择。
+- `exclusiveGroup` 跨命令限制同组只能留一个引用，例如 `agent`。插入时提示替换，发送时再次检查。插入位置由 [document.ts](composer/document.ts) 的 `mapAnchor` 跟随事务变化。重选的引用被删除时会取消选择。新增时若原位置被删除，自动模式取消选择，手动模式改用当前光标。
 - [行内节点](composer/document.ts) 使用 `commandReference` 原子节点，值留在属性中。复制时[剪贴板](composer/clipboard.ts)写入普通文本和随机标记。同一存活编辑器匹配最近一次复制时可恢复带新 `refId` 的引用，跨输入框或外部粘贴按纯文本处理。
 
 ### 实时同步引用
@@ -396,7 +398,7 @@ Picker、Action 的 `run` 和宿主 `ComposerApi` 均提供 `insert({ format, va
 - 引用和后缀可以一起撤销。取消勾选时同时移除该项自动添加且仍未修改的后缀。已有空格可以直接复用，用户自己输入的文字和空格会保留。草稿中的 `suffixOf` 用于记录归属，不会传给 `prepareSubmit` 或模型。
 - [LiveSelection](composer/livePicker.ts) 在一次事务内处理本次变更，保留已有引用的位置和身份，新选项追加在本组末尾。`syncChoices([])` 仅清空本组。校验失败保留原选择，弹窗内显示错误。每次变更都能独立撤销。
 - 从菜单新开一组。点击已插入的标签恢复同一组仍存在的引用，早期没有分组信息的草稿只恢复点击的那一项。复制粘贴后副本独立成组。保留 `getDraft()` 的完整快照才能在恢复草稿后继续按组编辑。
-- `close()`、Esc 和点击浮层外部都会保留已同步内容。保存按钮直接调用 `close()`，避免重复写入。显式取消需要回退时，可像基金选择器一样缓存打开时的选择并同步回去。插件关闭后 `signal` 终止，过期回调不再写入。
+- `close()` 关闭后保留已同步内容，自动模式按 Esc 和点击浮层外部关闭时也一样。保存按钮直接调用 `close()`，避免重复写入。显式取消需要回退时，可像基金选择器一样缓存打开时的选择并同步回去。插件关闭后 `signal` 终止，过期回调不再写入。
 - [Stock list](../stocks/commands/StockList.tsx) 每只股票一个键、一个标签，标签后追加一个空格。连选两只后发送的正文如 `[stock:000001] [stock:600519]`。[基金筛选](../../chat/demo/extension-poc/plugins/research.tsx) 使用一个固定键，`value.ids` 存放所有勾选项，发送时只生成一份 `fundIds`。两者都不需要直接操作 `ComposerApi`。
 
 <a id="example"></a>

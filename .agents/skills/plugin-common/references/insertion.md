@@ -13,13 +13,13 @@
 | 插件或宿主一次写入 | `insert({ format, value, at })` | 最新光标 |
 | 勾选增删引用 | `syncChoices(next, { at, suffix })` | 首次在触发处，之后接在同组最后一项后 |
 | 旧版 Picker 连续写入正文 | `insertText(text)` | 从原书签继续 |
-| 确认预览并关闭 | `confirm({ kind: "text", text })` | 去掉首尾空白后追加到文末 |
+| 确认预览并关闭 | `confirm({ kind: "text", text }, { close: true })` | 去掉首尾空白后追加到文末 |
 
 `at` 支持 `"cursor"` 最新光标、`"trigger"` 原触发位置、`"start"` 文首、`"end"` 文末、`"selection"` 替换选区。宿主直接插入没有触发书签，`"trigger"` 使用当前光标。有选区时 `"cursor"` 取活动端并保留原文。`syncChoices` 只对新增项使用位置策略，保留旧项及其 ID，按稳定的 `key` 移除取消勾选的项。
 
 ## 在浮层里插入可编辑代码
 
-命令使用 `select: "picker", submit: "text"`。模态对话框会阻止用户点击外面的编辑器。需要移动光标时，绑定使用下方的浮层配置。点击编辑区保留浮层，点击外部或按 Esc 关闭。插入后焦点留在浮层，关闭时回到编辑器。
+命令使用 `select: "picker", submit: "text"`。模态对话框会阻止用户点击外面的编辑器。需要移动光标时，绑定使用下方的浮层配置。点击编辑区保留浮层，默认点击外部或按 Esc 关闭。需要指定按钮关闭时用[手动模式](composer.md#picker-dismissal)。插入后焦点留在浮层，关闭时回到编辑器。
 
 ```tsx
 import type { CommandBinding, PickerProps } from "./features/plugin-command";

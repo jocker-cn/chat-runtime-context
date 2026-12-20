@@ -109,7 +109,7 @@ export function CommandComposer({
     if (event.key === "Escape" && picker) {
       event.preventDefault();
       event.stopPropagation();
-      session.cancelPicker(picker);
+      if (!picker.manualDismiss) { session.cancelPicker(picker); }
       return true;
     }
     return false;
@@ -159,7 +159,8 @@ export function CommandComposer({
           insert={request => session.insertContent(request, picker)}
           insertText={(text) => session.insertPickerText(picker, text)}
           syncChoices={(choices, options) => session.syncChoices(picker, choices, options)}
-          confirm={(choice) => session.confirm(picker, choice)} cancel={(focus) => session.cancelPicker(picker, focus)}/>
+          confirm={(choice, options) => session.confirm(picker, choice, options?.close)}
+          cancel={(focus) => session.cancelPicker(picker, focus)}/>
       )}
       {slots.editorTop != null && (
         <div data-composer-slot="editorTop" className={layout.editorSlot} {...slotEvents}>{slots.editorTop}</div>

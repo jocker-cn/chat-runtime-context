@@ -80,8 +80,7 @@ function validateStatus(status: CommandBinding["status"], fail: Fail) {
   if (onDismiss !== undefined && typeof onDismiss !== "function") { fail("Invalid status dismiss handler."); }
 }
 
-function validatePresentation(presentation: CommandBinding["pickerPresentation"], fail: Fail) {
-  if (!presentation) { return; }
+function validateFrame(presentation: NonNullable<CommandBinding["pickerPresentation"]>, fail: Fail) {
   const { width, style, className } = presentation;
   for (const flag of ["showHeader", "showCloseButton", "unstyled"] as const) {
     if (presentation[flag] !== undefined && typeof presentation[flag] !== "boolean") { fail(`Invalid picker ${flag} flag.`); }
@@ -89,6 +88,13 @@ function validatePresentation(presentation: CommandBinding["pickerPresentation"]
   if (className !== undefined && typeof className !== "string") { fail("Invalid picker className."); }
   if (style !== undefined && (!style || typeof style !== "object" || Array.isArray(style))) { fail("Invalid picker style."); }
   if (width !== undefined && !validWidth(width)) { fail("Invalid picker width."); }
+}
+
+function validatePresentation(presentation: CommandBinding["pickerPresentation"], fail: Fail) {
+  if (!presentation) { return; }
+  validateFrame(presentation, fail);
+  const { dismissMode } = presentation;
+  if (dismissMode !== undefined && dismissMode !== "auto" && dismissMode !== "manual") { fail("Invalid picker dismiss mode."); }
   if (presentation.mode === "dialog") { return; }
   const interaction = presentation.allowEditorInteraction;
   if (interaction !== undefined && typeof interaction !== "boolean") { fail("Invalid editor interaction option."); }

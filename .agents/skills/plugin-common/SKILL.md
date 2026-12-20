@@ -1,6 +1,6 @@
 ---
 name: plugin-common
-description: 给 React 项目接入 plugin-common 或 plugin-command 核心输入框时使用。涵盖 CommandComposer、CommandCatalog、插件注册、@ 和 / 搜索、MenuIcon 菜单图标、Picker 弹窗与下拉、insert 统一插入、光标跟随、可编辑代码、defineFormat 自定义格式、行内引用、slots 布局、PluginStatusBar 插件状态、发送前处理与 ComposerApi。
+description: 给 React 项目接入 plugin-common 或 plugin-command 核心输入框时使用。涵盖 CommandComposer、CommandCatalog、插件注册、@ 和 / 搜索、MenuIcon 菜单图标、Picker 弹窗与 dismissMode 关闭策略、insert 统一插入、光标跟随、可编辑代码、defineFormat 自定义格式、行内引用、slots 布局、PluginStatusBar 插件状态、发送前处理与 ComposerApi。
 ---
 
 # 接入 Plugin Common 核心输入框
@@ -24,7 +24,8 @@ description: 给 React 项目接入 plugin-common 或 plugin-command 核心输�
 | 直接插入固定引用 | `select: "reference"` | `submit: "reference"` 保留命令身份，`"text"` 只发名称。固定引用没有重选弹窗 |
 | 按光标、选区或指定位置插入 | `picker + text`、Action 或宿主 | 用 `insert({ format, value, at })`，支持代码、引用、自定义格式。先读[统一插入](references/insertion.md) |
 | 逐次插入普通文字并保持弹窗打开 | `picker + text` | 调用 Picker 参数里的 `insertText(text)`，从触发位置连续写入，可逐字编辑。见[插入方式](references/composer.md#picker-text) |
-| 生成文字后关闭弹窗 | `picker + text` | `confirm({ kind: "text", text })` 去掉首尾空白后追加到文末 |
+| 只允许插件按钮关闭主弹窗 | `pickerPresentation.dismissMode: "manual"` | 确认和实时模式都可调用 `close()`，见[关闭策略](references/composer.md#picker-dismissal) |
+| 生成文字后关闭弹窗 | `picker + text` | `confirm({ kind: "text", text }, { close: true })` 写入成功才关闭 |
 | 弹窗插入整体引用，发送纯文本 | `picker + text` | `confirm({ label, value })` 在触发位置插入，`validate` 校验，`formatText` 控制复制和发送 |
 | 勾选立即插入、取消勾选立即删除 | `picker + text` 或 `picker + prepare` | 绑定设置 `pickerInteraction: "live"`，用 `LivePickerProps.choices` 回显，`syncChoices` 默认接在同组末尾，`{ at: "cursor" }` 跟随光标，`close()` 收起 |
 | 发送时再生成参数 | `picker + prepare` | 提供 `Picker`、`validate`、`prepareSubmit`。返回 `intent`、`text` 或 `error` |
@@ -41,6 +42,7 @@ description: 给 React 项目接入 plugin-common 或 plugin-command 核心输�
 ## 容易接错的地方
 
 - `menuPlacement` 控制命令菜单。`binding.pickerPresentation` 设置选中后的弹窗模式、宽度和选边策略。`showToolSearch` 只影响 `+` 打开的独立搜索框。
+- 控制主弹窗只需 `pickerPresentation.dismissMode`，省略时沿用自动关闭。手动模式必须提供可操作的关闭入口。点击标题和空白处由核心处理，无需插件监听失焦或全局点击。
 - 要定制外框，给 `pickerPresentation` 配置 `className`、`style` 或 `unstyled`。下拉选项超出滚动区时优先用 Picker 的 `getPopupContainer`，见[弹窗外观与下拉](references/composer.md#picker-surface)。
 - 点击重开由核心根据 `manifest.commands[].editable` 绑定。`select: "picker"` 且 `editable: true` 才能重选引用。省略或设为 `false` 保留整体标签并关闭点击重选。`submit: "text"` 只决定发送格式。默认确认模式从 `initial` 读取旧值，多选传 `Choice[]`。实时模式从 `choices` 读取同组选择，保存按钮只调用 `close()`。`ReferenceContent` 只负责行内展示。
 - `onSend(submission, draft)` 收到已准备的内容。不要再次执行 `prepareSubmission`。正文取 `submission.text`，通过 `toCommandRequest(catalog, submission)` 保留必要的结构化参数。`draft` 是可恢复的编辑快照，单独传递。返回真实交接 Promise，失败时拒绝以保留草稿。

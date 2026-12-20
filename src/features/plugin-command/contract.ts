@@ -48,6 +48,8 @@ export interface Choice<T = Json> {
 export type PickerResult<T = Json> = TextPart | Choice<T> | Choice<T>[];
 
 interface PickerControls {
+  /** Explicitly dismiss this picker without reverting content already written. */
+  close(): void;
   /** Insert without closing the picker. Defaults to the current editor caret. */
   insert: Insert;
   signal: AbortSignal;
@@ -60,7 +62,9 @@ interface PickerControls {
 
 export interface PickerProps<T = Json> extends PickerControls {
   initial?: Readonly<T>;
-  confirm(result: PickerResult<T>): void;
+  /** Close on success in auto mode, keep open in manual mode. Override for a single confirmation. */
+  confirm(result: PickerResult<T>, options?: { close?: boolean }): void;
+  /** Backward-compatible alias for close(). */
   cancel(): void;
 }
 
@@ -80,7 +84,6 @@ export interface LivePickerProps<T = Json> extends PickerControls {
   readonly choices: readonly LiveChoice<T>[];
   /** Submit the whole selection. An empty list clears just this picker group. */
   syncChoices(choices: readonly LiveChoice<T>[], options?: LiveSyncOptions): void;
-  close(): void;
 }
 
 export type CommandReference = CommandKey & Choice & {
@@ -115,6 +118,8 @@ export interface PickerSpace {
 }
 
 export type PickerPresentation = {
+  /** Manual leaves dismissal to the plugin. Lifecycle invalidation still ends the session. */
+  dismissMode?: "auto" | "manual";
   /** Omit the default frame and control styling. Header visibility is configured separately. */
   unstyled?: boolean;
   /** Applied to the outer dialog in both presentation modes. */
@@ -124,7 +129,7 @@ export type PickerPresentation = {
   width?: CSSProperties["width"];
   /** Show the built-in header. Setting false also hides its close button. Defaults to true. */
   showHeader?: boolean;
-  /** Show the built-in close button when the header is visible. Defaults to true. */
+  /** Show the built-in close button when the header is visible. Defaults to true in auto mode only. */
   showCloseButton?: boolean;
 } & (
   | { mode: "dialog" }

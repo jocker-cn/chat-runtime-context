@@ -67,9 +67,37 @@ function followAnchor(anchor: HTMLElement, dialog: HTMLDialogElement, update: ()
   signal.addEventListener("abort", () => observer?.disconnect(), { once: true });
 }
 
-function dismissOutside(dialog: HTMLDialogElement, layer: HTMLElement, dismiss: () => void, signal: AbortSignal, editor?: Element | null) {
+function watchInteraction(view: Window, capture: (event: Event) => void, signal: AbortSignal) {
+  for (const type of ["pointerdown", "mousedown", "click", "keydown"]) {
+    view.addEventListener(type, capture, { capture: true, signal });
+  }
+}
+
+// A click on a title or blank space can blur a field after mousedown has finished.
+// A host may then refocus the composer immediately or in its next animation frame.
+function insidePointer(dialog: HTMLDialogElement, layer: HTMLElement, signal: AbortSignal) {
+  const view = dialog.ownerDocument.defaultView!;
+  const gesture: { origin?: Event; frame: number } = { frame: 0 };
+  const clear = () => { gesture.origin = undefined; view.cancelAnimationFrame(gesture.frame); };
+  const capture = (event: Event) => {
+    clear();
+    const path = event.composedPath();
+    if (event.type === "keydown" || (!path.includes(dialog) && !path.includes(layer))) { return; }
+    gesture.origin = event;
+    gesture.frame = view.requestAnimationFrame(() => { gesture.frame = view.requestAnimationFrame(clear); });
+  };
+  watchInteraction(view, capture, signal);
+  signal.addEventListener("abort", clear, { once: true });
+  return (inComposer: boolean) => !!gesture.origin && (inComposer || !!gesture.origin.eventPhase);
+}
+
+function dismissOutside(dialog: HTMLDialogElement, layer: HTMLElement, dismiss: () => void,
+  signal: AbortSignal, anchor: HTMLElement, allowEditor?: boolean) {
+  const editor = allowEditor ? anchor.querySelector('[role="textbox"][contenteditable]') : null;
+  const internalClick = insidePointer(dialog, layer, signal);
   const outside = (event: Event) => {
     const path = event.composedPath();
+    if (event.type === "focusin" && internalClick(path.includes(anchor))) { return; }
     if (editor && path.includes(editor)) { return; }
     if (dialog.open && !path.includes(dialog) && !path.includes(layer)) { dismiss(); }
   };
@@ -86,8 +114,7 @@ export function openPicker(dialog: HTMLDialogElement, anchor: HTMLElement,
     showPicker(dialog, false);
     update();
     followAnchor(anchor, dialog, update, controller.signal);
-    const editor = presentation.allowEditorInteraction ? anchor.querySelector('[role="textbox"][contenteditable]') : null;
-    dismissOutside(dialog, layer, dismiss, controller.signal, editor);
+    if (presentation.dismissMode !== "manual") { dismissOutside(dialog, layer, dismiss, controller.signal, anchor, presentation.allowEditorInteraction); }
     dialog.querySelector<HTMLElement>("input:not(:disabled), textarea:not(:disabled)")?.focus({ preventScroll: true });
   } else { showPicker(dialog, true); }
   layer.showPopover?.();

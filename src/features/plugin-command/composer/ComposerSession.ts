@@ -134,7 +134,7 @@ export class ComposerSession {
 
   private mapPicker(session: PickerSession, editor: Editor, transaction: Transaction) {
     // An intentional insertion can replace the bookmark itself, e.g. an empty paragraph.
-    const replacement = this.writing ? editor.state.selection.to : undefined;
+    const replacement = this.writing || session.manualDismiss ? editor.state.selection.to : undefined;
     const mapped = mapAnchor(session.anchor, transaction) ?? replacement;
     session.trigger = mapAnchor(session.trigger, transaction) ?? editor.state.selection.to;
     if (mapped === undefined || (session.previous && !findReference(editor, session.previous.refId))) {
@@ -429,7 +429,8 @@ export class ComposerSession {
   }
 
   private startPicker(editor: Editor, entry: RegisteredCommand, anchor: number, previous?: CommandReference) {
-    const picker: PickerSession = { entry, controller: new AbortController(), trigger: anchor, anchor };
+    const manualDismiss = entry.binding.pickerPresentation?.dismissMode === "manual";
+    const picker: PickerSession = { entry, controller: new AbortController(), trigger: anchor, anchor, manualDismiss };
     if (entry.binding.pickerInteraction === "live") {
       picker.live = new LiveSelection(entry, previous);
       picker.anchor = picker.live.read(editor) ?? anchor;
@@ -458,23 +459,18 @@ export class ComposerSession {
       || this.disabled || editor.isDestroyed || this.catalog.require(entry) !== entry) {
       throw new Error("Could not append text. Select again.");
     }
-    this.change(() => appendText(editor, text.trim()));
+    this.change(() => appendText(editor, text.trim(), false));
   }
 
   private applyChoice(editor: Editor, session: PickerSession, result: PickerResult) {
     const { anchor, previous } = session;
     const range = previous ? findReference(editor, previous.refId)?.range : { from: anchor, to: anchor };
-    if (!range) { return this.cancelPicker(session); }
-    // The write is synchronous. Detach the bookmark before mapping our own replacement.
-    this.activePicker = undefined;
-    if ("kind" in result) { this.appendChoice(editor, session, result.text); }
-    else if (!this.insert(session.entry, range, result, previous).length) {
-      this.activePicker = session;
-      return;
+    if (!range) { this.cancelPicker(session); return false; }
+    if ("kind" in result) {
+      this.appendChoice(editor, session, result.text);
+      return true;
     }
-    session.controller.abort();
-    this.focusAfterPicker = true;
-    this.set({ picker: undefined });
+    return this.insert(session.entry, range, result, previous).length > 0;
   }
 
   private checkLiveGroup(editor: Editor, session: PickerSession, count: number) {
@@ -509,14 +505,13 @@ export class ComposerSession {
     } catch (reason) { this.set({ pickerError: message(reason) }); }
   }
 
-  confirm(session: PickerSession, result: PickerResult) {
-    if (!this.editor || session.live || this.activePicker !== session || session.controller.signal.aborted) { return; }
+  confirm(session: PickerSession, result: PickerResult, close = !session.manualDismiss) {
+    if (!this.editor || this.writing || session.live || this.activePicker !== session || session.controller.signal.aborted) { return; }
     try {
-      this.applyChoice(this.editor, session, result);
-    } catch (reason) {
-      this.activePicker = session;
-      this.set({ pickerError: message(reason) });
-    }
+      if (!this.applyChoice(this.editor, session, result)) { return; }
+      if (close) { this.cancelPicker(session); }
+      else if (this.state.pickerError) { this.set({ pickerError: "" }); }
+    } catch (reason) { this.set({ pickerError: message(reason) }); }
   }
 
   private async submit(editor: Editor, onSend: Send, signal: AbortSignal) {

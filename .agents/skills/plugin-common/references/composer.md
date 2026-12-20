@@ -101,18 +101,59 @@ export function CustomerChat({ sessionId, accept }: { sessionId: string; accept:
 - 保持目录、清单和绑定身份稳定。聊天页每次渲染都新建目录会重置编辑会话。用 `key={sessionId}` 隔离草稿，切换权限范围时重新创建对应目录。
 - `+` 默认展开全部工具，`showToolSearch` 可恢复独立搜索框。输入 `@` 直接搜索，`/` 限定内部命令。单空格可继续匹配多词名称，无结果隐藏菜单。`menuPlacement` 只管命令菜单。
 - 每条选择器命令独立配置 `pickerPresentation`。省略或 `{ mode: "dialog" }` 为居中弹窗。浮层使用 `mode: "popover"`，窄屏仍是浮层。
-- 插件自带关闭按钮时，在 `pickerPresentation` 里加 `showCloseButton: false`。自带整行标题与操作区时用 `showHeader: false`，同时隐藏内置 ×。省略两项时默认显示。确认模式调用 `cancel()` 或 `confirm(result)`，实时模式调用 `close()`。内部控件可用 `event.preventDefault()` 优先处理 Esc。
+- `showCloseButton: false` 单独隐藏 ×，`showHeader: false` 隐藏整行。隐藏按钮本身不会禁用外部点击或 Esc。只允许插件按钮关闭时配置 [dismissMode](#picker-dismissal)。
 - 两种模式都可省略 `width`，由内容撑开。指定外框宽度可传数字（px）或 CSS 字符串。浮层跟随输入框可传 `width: "var(--picker-anchor-width)"`。核心只保留视口边距，旧版 `pickerSize: "wide"` 的优先级低于显式宽度。
 - 浮层 `placement` 可传 `"above"`、`"below"`（首选侧不足 180px 时选空间更大的一侧）或 `"auto"`（始终选更大的一侧）。要自己决定时，传同步纯函数，参数 `above`、`below` 为扣除边距和间隙后的可用高度（px）。返回的方向不会再自动翻转。固定上方可写 `placement: () => "above"`。滚动和尺寸变化时会再次计算。
 - 业务负责内部布局、可滚动区域和 `signal` 取消。避免宿主在捕获阶段强制聚焦编辑器。
+
+<a id="picker-dismissal"></a>
+
+## 控制主弹窗的关闭方式
+
+在命令的本地绑定 `pickerPresentation` 上选择策略。居中弹窗和浮层均支持，原有插件无需修改。
+
+| 操作 | `auto`（默认） | `manual` |
+| --- | --- | --- |
+| 点击浮层外部或移出焦点 | 关闭，已允许交互的编辑区除外 | 保持打开 |
+| 点击模态遮罩、按 Esc | 关闭 | 保持打开 |
+| 默认标题栏的 × | 显示 | 隐藏，可用 `showCloseButton: true` 开启 |
+| `confirm(result)` 成功 | 关闭 | 保持打开 |
+| `insert`、`insertText`、`syncChoices` | 保持打开 | 保持打开 |
+| `close()` 或确认模式的 `cancel()` | 关闭 | 关闭 |
+
+```tsx
+import { useState } from "react";
+import type { CommandBinding, PickerProps } from "./features/plugin-command";
+
+function PromptPicker({ confirm, close }: PickerProps) {
+  const [text, setText] = useState("");
+  return <div>
+    <textarea aria-label="Prompt" value={text} onChange={event => setText(event.target.value)}/>
+    <button type="button" onClick={close}>Cancel</button>
+    <button type="button" disabled={!text.trim()}
+      onClick={() => confirm({ kind: "text", text }, { close: true })}>Apply</button>
+  </div>;
+}
+
+export const promptBinding = {
+  Picker: PromptPicker,
+  pickerPresentation: { mode: "popover", placement: "above", dismissMode: "manual" },
+} satisfies CommandBinding;
+```
+
+- 上例用于 `select: "picker", submit: "text"`。只允许一个指定按钮关闭时，仅在该按钮中调用 `close()` 或 `confirm(result, { close: true })`，去掉其他关闭入口。请始终提供键盘可达的退出方式。
+- 确认模式的 `confirm(result, { close: true })` 仅在写入成功后关闭，校验失败可以继续修正。`{ close: false }` 在自动模式下也能保留弹窗。每次成功确认都会写入。仅预览时把选择留在本地，最后再确认一次。
+- `live` 模式先用 `syncChoices` 更新，完成按钮只需 `onClick={close}`。关闭不回滚已经写入的内容。手动模式不会让原生模态弹窗外的编辑器变得可点击，需要同时编辑正文时用 `mode: "popover"`。
+- 两种模式下，点击弹窗内的标题、说明和空白区域均保持打开。移除仅用于防误关的 `onBlur`、强制回焦或 `preventDefault()` 补丁。保留表单校验、键盘导航、第三方下拉定位和下拉自身的关闭逻辑。
+- 替换草稿、移除正在重选的引用、禁用输入框、插件失效和卸载仍会结束对应会话。异步操作响应 `signal`，过期回调不会影响新弹窗。
 
 <a id="picker-surface"></a>
 
 ## 弹窗外观与下拉
 
-- 在本地绑定的 `pickerPresentation` 中配置。省略时保留原外框。`className` 和 `style` 作用于外层 `dialog`。例如 `{ mode: "dialog", style: { border: 0, overflow: "visible" } }` 适合内容短、内部自己处理滚动的弹窗。需要完全自绘时用 `{ mode: "dialog", unstyled: true, showHeader: false, className: styles.panel }`，自行提供背景、内边距和关闭操作。定位与 Esc 仍由核心管理。宽度优先级为 `width`、`style.width`、旧版 `pickerSize`。
-- 长表单保留默认滚动。两个模式的 Picker 都能拿到 `getPopupContainer`。支持该属性的下拉组件可传 `getPopupContainer={getPopupContainer}`。自绘下拉用 `createPortal(menu, getPopupContainer())`，从 `react-dom` 导入 `createPortal`。容器覆盖视口，按触发按钮的 `getBoundingClientRect()` 定位菜单，组件负责滚动、选边和关闭。原生模态下直接挂 `document.body` 可能无法点击。
-- 只升级旧版弹窗时，一起更新 `contract.ts`、`catalog.ts` 和 `composer/` 下的 `CommandComposer.tsx`、`ComposerSession.ts`、`document.ts`、`PickerDialog.tsx`、`pickerPosition.ts`、`Picker.module.css`。弹窗新增样式集中在最后一个文件。升级到统一插入时按[复制范围](insertion.md)同步完整核心，保留项目定制的 `Composer.module.css`。
+- 在本地绑定的 `pickerPresentation` 中配置。省略时保留原外框。`className` 和 `style` 作用于外层 `dialog`。例如 `{ mode: "dialog", style: { border: 0, overflow: "visible" } }` 适合内容短、内部自己处理滚动的弹窗。需要完全自绘时用 `{ mode: "dialog", unstyled: true, showHeader: false, className: styles.panel }`，自行提供背景、内边距和关闭操作。定位由核心管理，Esc 按关闭策略处理。宽度优先级为 `width`、`style.width`、旧版 `pickerSize`。
+- 第三方下拉组件需要 Portal 时传 `getPopupContainer={getPopupContainer}`。原生模态下直接挂 `document.body` 可能无法点击。
+- 已有 `getPopupContainer` 的版本升级关闭策略时，同步 `contract.ts`、`catalog.ts` 和 `composer/` 下的 `CommandComposer.tsx`、`ComposerSession.ts`、`document.ts`、`PickerDialog.tsx`、`pickerPosition.ts`。不需要修改 CSS。
 
 <a id="picker-text"></a>
 
@@ -134,7 +175,7 @@ export function PhrasePicker({ insertText, cancel }: PickerProps) {
 ```
 
 - `PickerProps` 和 `LivePickerProps` 的 `insertText(text)` 从触发位置连续写入，保留空格与换行，焦点留在弹窗。成功返回 `true`。弹窗已失效、`submit: "prepare"` 或确认模式正重选已有引用时返回 `false`。弹窗打开期间请使用这个回调，宿主 `ref.current.insertText` 受编辑锁保护。
-- 写入立即生效。`cancel()`、`close()`、Esc 和取消勾选都不会回收普通文字。需要先预览再一次提交时，用确认模式的 `confirm({ kind: "text", text })` 去掉首尾空白，追加到文末并关闭。
+- 写入立即生效。`cancel()`、`close()`、Esc 和取消勾选都不会回收普通文字。需要先预览再一次提交时，用确认模式的 `confirm({ kind: "text", text }, { close: true })` 去掉首尾空白，追加到文末并关闭。
 - `confirm({ label, value })` 和 `syncChoices(next)` 写入整体引用。`submit: "text"` 控制发送格式，引用仍整块删除。只有 `manifest.commands[].editable: true` 的选择器引用才由核心绑定点击重开，省略或设为 `false` 即关闭。普通文字不会重开。
 - `ReferenceContent` 只负责行内展示，接收 `label`、`value`、`surface`、`selected`、`invalid`。核心管理退格删除和撤销。复制与纯文本发送可通过 `formatText` 定制。
 
@@ -167,7 +208,7 @@ function LiveCustomerPicker({ choices, syncChoices, close }: LivePickerProps) {
 - 省略 `at` 时新增项接在同组最后一项后。浮层设置 `allowEditorInteraction: true` 后可点回正文，配合 `syncChoices(next, { at: "cursor", suffix: " " })` 在最新光标处添加，已选项保持原位。
 - `syncChoices(next, { suffix: " " })` 在每个新增标签后插入一个可单独删除的普通空格，空格在标签的自定义样式外。也可以传 `", "` 或 `"\n"`。省略第二个参数时不追加内容，已有标签不会重复追加。取消勾选会清理该项自动追加且未修改的后缀，保留用户输入。保存完整草稿时保留 `suffixOf`，恢复后仍能按项清理。
 - 每次从菜单打开建立独立分组，清空只影响本组。若多个选项应合并为一个标签，把所有 ID 放进同一项的 `value`，保留固定 `key`，同时调整 `validate` 和提交处理器。
-- 保存按钮调用 `close()` 即可，Esc 和点击外部也会保留修改。需要显式取消时可在打开时记录 `const [original] = useState(choices)`，取消时先 `syncChoices(original)` 再关闭。要让取消勾选自动删除对应内容，用 `syncChoices` 管理引用。保留草稿快照里的 `live` 信息，用于恢复分组。
+- 保存按钮调用 `close()` 即可，自动模式因 Esc 或外部点击关闭也会保留修改。需要显式取消时可在打开时记录 `const [original] = useState(choices)`，取消时先 `syncChoices(original)` 再关闭。要让取消勾选自动删除对应内容，用 `syncChoices` 管理引用。保留草稿快照里的 `live` 信息，用于恢复分组。
 
 ## 发送与草稿
 

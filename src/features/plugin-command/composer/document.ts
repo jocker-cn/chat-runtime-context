@@ -155,14 +155,14 @@ export function mapAnchor(at: number, tr: Transaction) {
   return result.deletedAcross || result.deleted ? undefined : result.pos;
 }
 
-export function appendText(editor: Editor, text: string) {
+export function appendText(editor: Editor, text: string, focus = true) {
   const end = TextSelection.atEnd(editor.state.doc).$to;
   if (end.parent.type.spec.code) {
     const pos = editor.state.doc.content.size;
-    return replaceRange(editor, { from: pos, to: pos }, [{ kind: "text", text }]);
+    return replaceRange(editor, { from: pos, to: pos }, [{ kind: "text", text }], { focus });
   }
   const separator = end.parentOffset && !/\s$/.test(end.nodeBefore?.text ?? "") ? " " : "";
-  replaceRange(editor, { from: end.pos, to: end.pos }, [{ kind: "text", text: separator + text }]);
+  replaceRange(editor, { from: end.pos, to: end.pos }, [{ kind: "text", text: separator + text }], { focus });
 }
 
 function inlineContent(editor: Editor, parent: PMNode, nodes: JSONContent[]) {
