@@ -1,0 +1,66 @@
+.dialog {
+  --ink: #202126;
+  --muted: #686c75;
+  --surface: #f6f7f9;
+  width: min(590px, calc(100vw - 32px));
+  max-height: min(800px, 90dvh);
+  margin: auto;
+  padding: clamp(16px, 3vw, 28px);
+  border: none;
+  border-radius: 22px;
+  color: var(--ink);
+  background: white;
+  box-shadow: 0 16px 64px #10132520;
+  font: 14px/1.5 system-ui, sans-serif;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dialog::backdrop { background: rgb(25 28 36 / 28%); }
+.dialog header, .row, .dialog form, .filters, .actions, .dialog section button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dialog h2 { flex: 1; font-size: 20px; margin: 0; }
+.dialog h3 { font-size: 15px; margin: 25px 0 8px; }
+.dialog h2 span, .dialog h3 span { color: var(--muted); font-size: 14px; font-weight: 400; }
+.dialog button, .dialog input { color: inherit; font: inherit; }
+.dialog button {
+  background: none; border: 0; border-radius: 24px; cursor: pointer; padding: 7px 12px;
+}
+.dialog header button { width: 34px; padding: 0; font-size: 21px; line-height: 34px; }
+.dialog button:hover, .dialog [aria-pressed=true], .dialog header button { background: #eceef2; }
+.dialog .primary { background: var(--ink); color: white; }
+.filters { margin: 20px 0 14px; color: var(--muted); flex-wrap: wrap; }
+.filters [aria-pressed=true] { color: var(--ink); font-weight: 500; }
+.dialog form { margin-top: 16px; flex-wrap: wrap; }
+.dialog input { border: 1px solid #e1e3e8; border-radius: 14px; min-width: 0; padding: 9px 13px; flex: 1; }
+.dialog .search { width: 100%; box-sizing: border-box; }
+.dialog ul { list-style: none; padding: 0; }
+.dialog li, .dialog section button { padding: 14px; background: var(--surface); border-radius: 15px; margin: 8px 0; }
+.dialog section button { width: 100%; text-align: left; justify-content: space-between; }
+.row { flex-wrap: wrap; gap: 10px; }
+.icon { color: #3468c8; background: #e2ecff; border-radius: 10px; padding: 9px; display: flex; }
+.copy { flex: 1 1 170px; min-width: 0; overflow-wrap: anywhere; }
+.copy small { color: var(--muted); display: block; font-size: 12px; margin-top: 3px; }
+.actions { margin-left: auto; gap: 0; }
+.actions button { font-size: 13px; padding: 6px; }
+.actions button:first-child { color: #235fbb; }
+.dialog li p { border-top: 1px solid #e0e3ea; margin: 12px 0 0; padding-top: 10px; overflow-wrap: anywhere; }
+.dialog footer, .empty { color: var(--muted); font-size: 12px; margin-top: 20px; }
+.empty { text-align: center; }
+
+.dialog .open {
+  flex: 1 1 300px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 6px;
+  margin: -6px;
+  border-radius: 10px;
+}
+.open .link { color: #235fbb; font-size: 13px; white-space: nowrap; }
+.open .copy { flex: 1; }

@@ -5,6 +5,7 @@ import { chatData, type PocChatSession } from "./chatHistory";
 import { createExtensionPocRuntime, type ChatSubmission, type ExtensionPocRuntimeController } from "./extensionPocRuntime";
 
 export interface ChatPageProps {
+  defaultSecondaryEnabled?: boolean;
   sessionId?: string;
   example?: boolean;
   onCreated?(id: string): void;
@@ -154,7 +155,7 @@ function useSend({ sessionId, example, onCreated }: ChatPageProps, { history, se
 
 export function useChatSession(props: ChatPageProps) {
   const [formError, setFormError] = useState("");
-  const [secondaryEnabled, setSecondaryEnabled] = useState(true);
+  const [secondaryEnabled, setSecondaryEnabled] = useState(props.defaultSecondaryEnabled ?? true);
   const data = useHistory(props);
   const { threadId, history, title, historyError, retry } = data;
   const { controller, owner } = useSessionRuntime(threadId, history, props.sessionId, setFormError);

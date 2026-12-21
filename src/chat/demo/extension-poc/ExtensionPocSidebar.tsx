@@ -4,7 +4,8 @@ import styles from "./ExtensionPocPage.module.css";
 
 export type ChatDestination = {kind: "session"; id: string} | {kind: "empty"} | {kind: "example"};
 
-export function ExtensionPocSidebar({selection, settings, onSelectSession, onOpenSettings, canNavigate}: {
+export function ExtensionPocSidebar({selection, settings, onSelectSession, onOpenSettings, canNavigate, sidebarTools}: {
+    sidebarTools?: (collapsed: boolean) => ReactNode;
     selection?: ChatDestination;
     settings: boolean;
     onSelectSession(destination: ChatDestination): void;
@@ -47,6 +48,7 @@ export function ExtensionPocSidebar({selection, settings, onSelectSession, onOpe
                             </span>
                             {!collapsed && "插件管理"}
                         </button>
+                        {sidebarTools?.(collapsed)}
                         <button type="button" aria-label="图表示例" title={collapsed ? "图表示例" : undefined}
                                 aria-current={!settings && selection?.kind === "example" ? "page" : undefined}
                                 onClick={() => onSelectSession({kind: "example"})}>

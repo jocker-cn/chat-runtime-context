@@ -1,4 +1,5 @@
 const paths = {
+  chat: "M4.2 16.4a9 9 0 1 1 3.5 3.4L3 21l1.2-4.6Z M12 8.5v7 M8.5 12h7",
   document: "M6 3.5h8l4.5 4.6v12.4H6z M14 3.5V9h4.5 M9 12h6m-6 4h4",
   folder: "M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 9h18",
   chart: "M4 4v16h16 M7 15l4-5 4 2 5-7 M16 5h4v4",

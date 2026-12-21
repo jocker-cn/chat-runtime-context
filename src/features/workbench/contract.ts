@@ -13,7 +13,7 @@ export interface WorkbenchSelection {
   ids: readonly string[];
 }
 
-export type WorkbenchIcon = "document" | "chart" | "globe" | "list" | "activity" | "grid" | "folder";
+export type WorkbenchIcon = "chat" | "document" | "chart" | "globe" | "list" | "activity" | "grid" | "folder";
 
 export interface WorkbenchEntry {
   title: string;

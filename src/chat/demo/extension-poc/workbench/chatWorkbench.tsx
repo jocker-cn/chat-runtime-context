@@ -107,8 +107,9 @@ class ChatResources {
   private readonly example = this.capture({ type: "chart", chart: sample }, "sample");
   private readonly controller: ExtensionPocRuntimeController;
 
-  constructor(controller: ExtensionPocRuntimeController) {
+  constructor(controller: ExtensionPocRuntimeController, register?: (store: WorkbenchStore) => void) {
     this.controller = controller;
+    register?.(this.store);
     this.registerReplies();
     this.registerCharts();
     this.registerDashboard();
@@ -309,13 +310,13 @@ function bindMessages(resources: ChatResources, dock: DockRef, onError: (message
 }
 
 export function useChatWorkbench(controller: ExtensionPocRuntimeController, composer: ComposerRef,
-  viewport: RefObject<HTMLElement | null>, onError: (message: string) => void) {
+  viewport: RefObject<HTMLElement | null>, onError: (message: string) => void, register?: (store: WorkbenchStore) => void) {
   const dock = useRef<WorkbenchDock>(null);
   const session = useMemo(() => {
-    const resources = new ChatResources(controller);
+    const resources = new ChatResources(controller, register);
     resources.registerActions(dock, composer, viewport);
     return { store: resources.store, messages: bindMessages(resources, dock, onError) };
-  }, [controller, composer, viewport, onError]);
+  }, [controller, composer, viewport, onError, register]);
   useWorkbenchLifetime(session.store);
   return { ...session, dock };
 }

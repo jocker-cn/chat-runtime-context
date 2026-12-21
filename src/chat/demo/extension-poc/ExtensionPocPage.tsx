@@ -21,6 +21,7 @@ import styles from "./ExtensionPocPage.module.css";
 import {PendoChatSidecar} from "./analytics/sidecars";
 import {workflowModeExtension, type WorkflowMode} from "./WorkflowStatusCard";
 import {useChatWorkbench} from "./workbench/chatWorkbench";
+import type {WorkbenchStore} from "../../../features/workbench";
 import {ResponsiveSidePanel} from "./ResponsiveSidePanel";
 
 const workflowModes = [
@@ -29,10 +30,16 @@ const workflowModes = [
     {id: "icons", label: "Status icons"},
 ] as const;
 
+export interface ChatFeatures extends Pick<ChatPageProps, "defaultSecondaryEnabled"> {
+    registerWorkbench?: (store: WorkbenchStore) => void;
+    allowChatFromHere?: boolean;
+    showApiRequest?: boolean;
+}
+
 type Reference = {id: string; text: string};
 
 /** One session owns the transcript, navigation, workbench and composer. */
-export function ExtensionPocPage(props: ChatPageProps) {
+export function ExtensionPocPage(props: ChatPageProps & ChatFeatures) {
     const {
         controller, title, ready, historyError, retry, formError, setFormError,
         secondaryEnabled, setSecondaryEnabled, send, example,
@@ -45,7 +52,7 @@ export function ExtensionPocPage(props: ChatPageProps) {
     const [reference, setReference] = useState<Reference>();
 
     const viewportRef = useRef<HTMLDivElement>(null);
-    const {store: workbench, messages, dock} = useChatWorkbench(controller, composer, viewportRef, setFormError);
+    const {store: workbench, messages, dock} = useChatWorkbench(controller, composer, viewportRef, setFormError, props.registerWorkbench);
     const viewportAdapter = useMemo(() => createSessionViewportAdapter(() => viewportRef.current), []);
     const navigation = useChatTurnNavigation({runtime: controller.runtime, viewportAdapter, getPreview: previewTurn});
 
@@ -64,19 +71,19 @@ export function ExtensionPocPage(props: ChatPageProps) {
 
     const sessionExtensions = useMemo<DemoChatExtensions>(() => Object.assign(createChatExtensionStore(), {
         allowMessageEditing: !example,
-        showApiRequest: !example,
+        showApiRequest: !example && props.showApiRequest !== false,
         workbench: messages,
         readMessageText: controller.readText,
         responseTraces: example ? undefined : controller.responseTraces,
         resolveResponseTrace: controller.resolveResponseTrace,
         resolveMessageById: (id: string) => findChatMessageById(controller.runtime, id),
-        chatFromHere: example ? undefined : (message: DemoMessage) => setReference({id: message.id, text: controller.readText(message)}),
+        chatFromHere: example || props.allowChatFromHere === false ? undefined : (message: DemoMessage) => setReference({id: message.id, text: controller.readText(message)}),
         renderUserContent: (message: DemoMessage) => <CommandMessageContent
             catalog={catalog} draft={message.commandDraft} text={getDemoMessageText(message)}/>,
         editCommandDraft,
         navigateToMessage,
         getWorkflowMode,
-    }), [controller, example, messages, editCommandDraft, navigateToMessage, catalog]);
+    }), [controller, example, messages, editCommandDraft, navigateToMessage, catalog, props.showApiRequest, props.allowChatFromHere]);
     const readWorkflowMode = () => sessionExtensions.getWorkflowMode?.();
     const workflowMode = useSyncExternalStore(
         useCallback((notify: () => void) => sessionExtensions.subscribe(...workflowModeExtension, notify), [sessionExtensions]),

@@ -1,5 +1,5 @@
-import {useCallback, useRef, useState} from "react";
-import {ExtensionPocPage} from "./ExtensionPocPage";
+import {useCallback, useRef, useState, type ReactNode} from "react";
+import {ExtensionPocPage, type ChatFeatures} from "./ExtensionPocPage";
 import {ExtensionPocSidebar, type ChatDestination} from "./ExtensionPocSidebar";
 import {pocResources, pocPluginIcons} from "./plugins/resources";
 import {getPluginWorkspace, PluginSettings} from "../../../features/plugin-management";
@@ -7,7 +7,9 @@ import styles from "./ExtensionPocPage.module.css";
 import "../../../theme/tokens.css";
 import {ExtensionPocAnalytics, PendoWorkspaceSidecar} from "./analytics/sidecars";
 
-export function ExtensionPocLayout() {
+type LayoutProps = ChatFeatures & { sidebarTools?: (collapsed: boolean, openSession: (id: string, reload?: boolean) => void) => ReactNode };
+
+export function ExtensionPocLayout({sidebarTools, ...features}: LayoutProps = {}) {
     const [chat, setChat] = useState<ChatDestination & {key: number}>();
     const [settings, setSettings] = useState(false);
     const [visited, setVisited] = useState(false);
@@ -19,10 +21,10 @@ export function ExtensionPocLayout() {
         settingsDirty.current = false;
         return true;
     }, []);
-    const openChat = useCallback((destination: ChatDestination) => {
+    const openChat = useCallback((destination: ChatDestination, reload = false) => {
         if (!canNavigate()) { return; }
         setChat((current) => {
-            if (current?.kind === destination.kind &&
+            if (!reload && current?.kind === destination.kind &&
                 (current.kind !== "session" || destination.kind === "session" && current.id === destination.id)) {
                 return current;
             }
@@ -42,10 +44,11 @@ export function ExtensionPocLayout() {
         <ExtensionPocAnalytics><main className={styles.page}>
             <PendoWorkspaceSidecar view={settings ? "plugin" : "chat"}/>
             <ExtensionPocSidebar selection={chat} settings={settings}
+                                 sidebarTools={collapsed => sidebarTools?.(collapsed, (id, reload) => openChat({kind: "session", id}, reload))}
                                  onSelectSession={openChat} onOpenSettings={openSettings} canNavigate={canNavigate}/>
             <div className={styles.contentArea}>
                 <div hidden={settings} className={styles.conversationArea}>
-                    {chat && <ExtensionPocPage key={chat.key} sessionId={chat.kind === "session" ? chat.id : undefined}
+                    {chat && <ExtensionPocPage {...features} key={chat.key} sessionId={chat.kind === "session" ? chat.id : undefined}
                                                example={chat.kind === "example"} onCreated={onCreated}/>}
                 </div>
                 <section className={styles.settingsPage} aria-label="插件管理页面" hidden={!settings}>
