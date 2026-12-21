@@ -92,7 +92,7 @@ export function CommandComposer({
     };
   }, [session, hasQuery]);
 
-  const sendDisabled = !onSend || !editor || disabled || empty || menuOpen || busy || !!picker;
+  const sendDisabled = !onSend || !editor || disabled || empty || menuOpen || busy;
   function send() {
     if (!menu.current) { void session.send(onSend); }
   }

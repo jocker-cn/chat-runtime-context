@@ -42,9 +42,10 @@ async function setup(pickerPresentation: PickerPresentation, live = false, statu
       </>;
     },
   } });
+  const send = vi.fn();
   const ref = createRef<ComposerApi>();
   const app = (disabled = false) => <StrictMode>
-    <CommandComposer ref={ref} catalog={catalog} disabled={disabled}/>
+    <CommandComposer ref={ref} catalog={catalog} disabled={disabled} onSend={send}/>
     <button type="button">Outside</button>
   </StrictMode>;
   const view = render(app());
@@ -52,11 +53,45 @@ async function setup(pickerPresentation: PickerPresentation, live = false, statu
   const api = ref.current!;
   const open = () => act(() => { expect(api.invokeCommand(key)).toBe(true); });
   open();
-  return { api, editor, open, unregister, disable: () => view.rerender(app(true)), unmount: view.unmount,
+  return { api, editor, open, send, unregister, disable: () => view.rerender(app(true)), unmount: view.unmount,
     get confirm() { return confirm; }, get instant() { return instant; } };
 }
 
 describe("picker dismissal", () => {
+  it("sends live choices, clears the draft once and keeps the picker usable", async () => {
+    const s = await setup(manual, true);
+    const panel = dialog();
+    const send = button("Send") as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    act(() => { s.instant.insertText("Review "); s.instant.syncChoices([{ key: "a", ...label }]); });
+    expect(send.disabled).toBe(false);
+    await act(async () => { fireEvent.click(send); });
+    expect(s.send).toHaveBeenCalledOnce();
+    expect(s.send.mock.calls[0][1]).toMatchObject([{ text: "Review " }, label]);
+    expect(s.api.getDraft()).toEqual([]);
+    expect(s.instant.choices).toEqual([]);
+    expect(send.disabled).toBe(true);
+    expect(dialog()).toBe(panel);
+    act(() => { expect(s.instant.syncChoices([{ key: "b", label: "B", value: "b" }])).toBe(true); });
+    expect(s.api.getDraft()).toMatchObject([{ label: "B" }]);
+  });
+
+  it("retains the open picker and draft after a failed Enter send, then clears on retry", async () => {
+    const s = await setup(manual);
+    const panel = dialog();
+    fireEvent.click(button("Write"));
+    s.send.mockRejectedValueOnce(new Error("Offline"));
+    const enter = () => act(async () => { fireEvent.keyDown(s.editor, { key: "Enter" }); });
+    await enter();
+    expect(s.api.getDraft()).toEqual([{ kind: "text", text: "hello" }]);
+    expect(dialog()).toBe(panel);
+    await enter();
+    expect(s.send).toHaveBeenCalledTimes(2);
+    expect(s.send.mock.calls[1][0]).toEqual(s.send.mock.calls[0][0]);
+    expect(s.api.getDraft()).toEqual([]);
+    expect(dialog()).toBe(panel);
+  });
+
   it("preserves outside focus when a pending picker finishes", async () => {
     const s = await setup(manual);
     const outside = button("Outside");

@@ -680,7 +680,7 @@ describe("live picker", () => {
     expect(api.getDraft()).toEqual([{ kind: "text", text: "Before  after" }]);
     expect(screen.getByRole("dialog")).toBe(dialog);
     check(/600519/);
-    expect((button("Send") as HTMLButtonElement).disabled).toBe(true);
+    expect((button("Send") as HTMLButtonElement).disabled).toBe(false);
     fireEvent.keyDown(input, { key: "Escape" });
     expect(document.activeElement).toBe(editor);
     expect(screen.queryByRole("dialog")).toBeNull();

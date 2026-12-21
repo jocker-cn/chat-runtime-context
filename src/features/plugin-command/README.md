@@ -338,7 +338,7 @@ export function ManagedChat({ sessionId, presets, settingsOpen, accept }: Props)
 
 **关闭策略**　省略 `pickerPresentation.dismissMode` 或设为 `"auto"` 时沿用旧行为。设置 `{ mode: "popover", placement: "above", dismissMode: "manual" }` 后，外部点击、失焦、Esc 和普通确认均保留主弹窗。`mode: "dialog"` 同样支持手动模式，遮罩点击不会关闭。插件需提供可操作的关闭按钮，确认模式和实时模式均可调用 `close()`，原有 `cancel()` 继续有效。`confirm(result, { close: true })` 只在成功写入后关闭，`{ close: false }` 则保持打开。关闭不会撤销已写入的内容，禁用、会话失效和卸载仍会清理。参见[关闭策略示例](../../../.agents/skills/plugin-common/references/composer.md#picker-dismissal)。
 
-**写入和交互**　Picker 的 `insert`、`insertText`、`confirm` 和 `syncChoices` 都返回布尔结果，旧代码可以忽略。弹窗打开时由它处理写入，发送、启动另一个命令和宿主插入仍受保护。宿主的单条和批量引用插入在编辑锁下均抛错，正常时仍返回 ID 或 ID 数组。异步 Action 完成时，焦点已移到其他控件就不会抢回。
+**写入和交互**　Picker 的 `insert`、`insertText`、`confirm` 和 `syncChoices` 都返回布尔结果，旧代码可以忽略。弹窗打开时仍可发送已写入的草稿。发送成功后统一清空正文，失败保留草稿。启动另一个命令和宿主插入仍受保护。宿主的单条和批量引用插入在编辑锁下均抛错，正常时仍返回 ID 或 ID 数组。异步 Action 完成时，焦点已移到其他控件就不会抢回。
 
 **标题和关闭按钮**　默认显示标题，内置 × 在自动模式显示、手动模式隐藏。`showCloseButton` 可显式覆盖，`showHeader: false` 隐藏整行，保留命令名作为无障碍名称。仅隐藏 × 不改变关闭策略。
 

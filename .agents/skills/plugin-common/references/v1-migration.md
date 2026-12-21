@@ -41,6 +41,11 @@ if (setStatus({ label: "Europe", value: "eu" })) { close() }
 - 宿主 `insertReference` 和 `insertReferences` 共用 `insertionPoint()` 的编辑锁，弹窗打开、禁用、组词或发送锁定时拒绝外部插入。仍分别返回 ID 和 ID 数组，保留原本的选区规则。Picker 内部写入走当前会话校验，避免被外部编辑锁拦截。
 - 保持 `insert` 默认最新光标，`insertText` 沿用书签，`syncChoices` 未指定位置时跟随原组，`at: "cursor"` 仅影响新增项。不要把所有调用统一成文末追加。
 
+### 保持浮层打开时发送
+
+- `CommandComposer.tsx` 的 `sendDisabled` 移除 `|| !!picker`。
+- `ComposerSession.ts` 的 `send()` 从解构与提前返回条件中移除 `activePicker`。保留其他编辑锁和关闭策略。复用 `submit()` 成功后的 `clearContent()`，不再单独清理或关闭 Picker。
+
 ## 3. 焦点与状态栏
 
 - `runAction` 的中途插入不要立即 focus。异步动作结束、弹窗关闭和发送成功时，仅在编辑器仍为当前实例、可用、且 ownerDocument.activeElement 为空或 body 时恢复焦点。其他控件已有焦点就保留。显式 `api.focus()` 不变。替换草稿时取消旧 Action。

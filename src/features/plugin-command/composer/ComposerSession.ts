@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { isHistoryTransaction } from "@tiptap/pm/history";
-import { CommandCatalog, createReference, isJson, type RegisteredCommand } from "../catalog";
+import { createReference, isJson, type CommandCatalog, type RegisteredCommand } from "../catalog";
 import {
   createId, type ActionResult, type Choice, type CommandDraft, type CommandReference, type CommandSubmission,
   type ComposerApi, type LiveChoice, type LiveSyncOptions, type PickerResult, type PluginStatus, type Trigger,
@@ -55,11 +55,6 @@ function copyStatus(data: PluginStatus) {
     // Some reactive proxies look like plain JSON but cannot be cloned.
     return undefined;
   }
-}
-
-function cursor(editor: Editor): CommandRange {
-  const { from, to } = editor.state.selection;
-  return { from, to };
 }
 
 function references(entry: RegisteredCommand, choice?: Choice | Choice[], previous?: CommandReference) {
@@ -261,7 +256,7 @@ export class ComposerSession {
     if (!editor || disabled || editor.isDestroyed || locked || activePicker || this.composing || this.writing || editor.view.composing) {
       throw new Error("Finish the current edit and try again.");
     }
-    const { to } = cursor(editor);
+    const { to } = editor.state.selection;
     return { editor, range: { from: to, to } };
   }
 
@@ -321,7 +316,7 @@ export class ComposerSession {
     },
     insertReference: (key, choice) => {
       const { editor } = this.insertionPoint();
-      return this.insert(this.catalog.require(key), cursor(editor), choice)[0] ?? "";
+      return this.insert(this.catalog.require(key), editor.state.selection, choice)[0] ?? "";
     },
     insertReferences: (key, choices) => {
       const { range } = this.insertionPoint();
@@ -572,8 +567,8 @@ export class ComposerSession {
   }
 
   async send(onSend?: Send) {
-    const { editor, disabled, activePicker, preparation, composing } = this;
-    if (!onSend || !editor || disabled || activePicker || preparation || composing) { return; }
+    const { editor, disabled, preparation, composing } = this;
+    if (!onSend || !editor || disabled || preparation || composing) { return; }
     const controller = new AbortController();
     this.preparation = controller;
     this.set({ busy: true, error: undefined, notice: "" });
