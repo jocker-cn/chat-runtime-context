@@ -13,7 +13,10 @@ const summary = {
   icon: z.string().trim().max(32).optional(),
 };
 const command = { ...summary, aliases: z.array(title).optional() };
-const reference = { ...command, resource: identifier, exclusiveGroup: identifier.optional() };
+const reference = {
+  ...command, resource: identifier, exclusiveGroup: identifier.optional(),
+  instanceMode: z.enum(["single", "multiple"]).optional(),
+};
 
 export const manifestSchema = z.strictObject({
   ...summary,

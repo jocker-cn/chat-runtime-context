@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { CommandCatalog } from "../catalog";
-import type { CommandDraft } from "../contract";
-import { createId } from "../contract";
+import type { CommandDraft, CommandReference } from "../contract";
+import { createId, keyOf } from "../contract";
 import { documentBlocks } from "../insertion/content";
 import { draftContent, readDraft, referenceText } from "./document";
 
@@ -29,12 +29,28 @@ export class CommandClipboard {
     return true;
   }
 
+  private withoutExistingSingles(editor: Editor, draft: CommandDraft) {
+    const { from, to } = editor.state.selection;
+    const existing = new Set<string>();
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name !== "commandReference" || (pos >= from && pos < to)) { return; }
+      const ref = node.attrs as CommandReference;
+      const command = this.catalog.find(ref)?.command;
+      if (command && command.select !== "action" && command.instanceMode === "single") { existing.add(keyOf(ref)); }
+    });
+    const skipped = new Set(draft.flatMap(p => p.kind === "ref" && existing.has(keyOf(p)) ? [p.refId] : []));
+    return draft.filter(p => p.kind === "ref" ? !skipped.has(p.refId)
+      : p.kind !== "text" || !p.suffixOf || !skipped.has(p.suffixOf));
+  }
+
   paste(editor: Editor, data: DataTransfer) {
     const text = data.getData("text/plain").replace(/\r\n?/g, "\n");
     if (text && editor.state.selection.$from.parent.type.spec.code) {
       editor.view.dispatch(editor.state.tr.insertText(text));
     } else if (this.last && text === this.last.text && data.getData(format) === this.last.id) {
-      const nodes = draftContent(this.last.draft, true, this.catalog.formats);
+      const draft = this.withoutExistingSingles(editor, this.last.draft);
+      if (!draft.length) { return; }
+      const nodes = draftContent(draft, true, this.catalog.formats);
       editor.commands.insertContent(nodes.some(node => node.type === "codeBlock") ? documentBlocks(nodes) : nodes);
     } else if (text) {
       editor.commands.insertContent(draftContent([{ kind: "text", text }]));

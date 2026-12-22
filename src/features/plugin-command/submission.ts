@@ -7,14 +7,24 @@ export class SubmissionError extends Error {
   constructor(message: string, readonly refId?: string) { super(message); }
 }
 
+function checkInstance(entry: RegisteredCommand, part: CommandReference, instances: Map<RegisteredCommand, string>) {
+  if (entry.command.select === "action" || entry.command.instanceMode !== "single") { return; }
+  const groupId = entry.binding.pickerInteraction === "live" ? part.live?.groupId : undefined;
+  if (instances.has(entry) && (!groupId || instances.get(entry) !== groupId)) {
+    throw new Error("Only one instance of this command is allowed. Remove the duplicate.");
+  }
+  instances.set(entry, groupId ?? "");
+}
+
 function resolveReference(catalog: CommandCatalog, part: CommandReference, entries: Map<string, RegisteredCommand>,
-  groups: Set<string>) {
+  groups: Set<string>, instances: Map<RegisteredCommand, string>) {
   if (!part.refId || entries.has(part.refId)) { throw new Error("Invalid or duplicate reference ID. Remove the reference and select it again."); }
   const entry = catalog.require(part);
   createReference(entry, part.refId, part);
   const group = entry.command.select !== "action" && entry.command.exclusiveGroup;
   if (group && groups.has(group)) { throw new Error("Only one command per group is allowed. Remove the extra command."); }
   if (group) { groups.add(group); }
+  checkInstance(entry, part, instances);
   entries.set(part.refId, entry);
 }
 
@@ -25,10 +35,11 @@ function referenceError(part: CommandReference, error: unknown, fallback: string
 export function validateDraft(catalog: CommandCatalog, draft: CommandDraft) {
   const entries = new Map<string, RegisteredCommand>();
   const groups = new Set<string>();
+  const instances = new Map<RegisteredCommand, string>();
   for (const part of draft) {
     if (part.kind !== "ref") { continue; }
     try {
-      resolveReference(catalog, part, entries, groups);
+      resolveReference(catalog, part, entries, groups, instances);
     } catch (error) {
       throw referenceError(part, error, "Invalid reference.");
     }

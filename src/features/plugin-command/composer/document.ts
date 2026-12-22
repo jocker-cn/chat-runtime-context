@@ -9,7 +9,7 @@ import { EditorReference } from "./ReferenceView";
 import { appendTextNodes, removeSuffixes, suffixOwner } from "./liveSuffix";
 import type { CommandCatalog } from "../catalog";
 import {
-  commandKey, createId, type CommandDraft, type CommandReference, type DraftPart, type Trigger,
+  commandKey, createId, type CommandDraft, type CommandKey, type CommandReference, type DraftPart, type Trigger,
 } from "../contract";
 
 export interface CommandRange { from: number; to: number }
@@ -139,12 +139,14 @@ export function draftContent(draft: CommandDraft, copy = false, formats = builti
   return content;
 }
 
-export function findReference(editor: Editor, id: string) {
+export function findReference(editor: Editor, id: string | CommandKey) {
   let found: { ref: CommandReference; range: CommandRange } | undefined;
   editor.state.doc.descendants((node, pos) => {
-    if (node.type.name === "commandReference" && node.attrs.refId === id) {
-      found = { ref: node.attrs as CommandReference, range: { from: pos, to: pos + node.nodeSize } };
-    }
+    if (found || node.type.name !== "commandReference") { return; }
+    const ref = node.attrs as CommandReference;
+    const matches = typeof id === "string" ? ref.refId === id :
+      ref.pluginId === id.pluginId && ref.commandId === id.commandId && ref.revision === id.revision;
+    if (matches) { found = { ref, range: { from: pos, to: pos + node.nodeSize } }; }
   });
   return found;
 }

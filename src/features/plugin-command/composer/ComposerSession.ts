@@ -57,14 +57,19 @@ function copyStatus(data: PluginStatus) {
   }
 }
 
+function singleInstance(entry: RegisteredCommand) {
+  return entry.command.select !== "action" && entry.command.instanceMode === "single";
+}
+
 function references(entry: RegisteredCommand, choice?: Choice | Choice[], previous?: CommandReference) {
   const choices = Array.isArray(choice) ? choice : [choice];
   const group = entry.command.select !== "action" && entry.command.exclusiveGroup;
-  if (!choices.length || (group && choices.length > 1)) { throw new Error("Select a valid reference."); }
+  if (!choices.length || ((group || singleInstance(entry)) && choices.length > 1)) { throw new Error("Select a valid reference."); }
   // Validate every choice before writing any of them. A multi-select is one undo step.
   const refs = choices.map((value, index) => ({
     kind: "ref" as const,
     ...createReference(entry, index === 0 && previous ? previous.refId : createId(), value),
+    ...(previous?.live && singleInstance(entry) ? { live: previous.live } : {}),
   }));
   return { refs, group };
 }
@@ -225,12 +230,14 @@ export class ComposerSession {
   private insert(entry: RegisteredCommand, range: CommandRange, choice?: Choice | Choice[], previous?: CommandReference, suffix?: string) {
     const { editor, catalog } = this;
     if (!editor || editor.isDestroyed || this.disabled || catalog.find(entry) !== entry) { throw new Error("This command is no longer available."); }
-    const { refs, group } = references(entry, choice, previous);
+    const existing = !previous && singleInstance(entry) ? findReference(editor, entry) : undefined;
+    if (existing && entry.command.select === "reference") { return [existing.ref.refId]; }
+    const { refs, group } = references(entry, choice, previous ?? existing?.ref);
     const item = refs[0]!;
     const other = group ? exclusiveReference(editor, catalog, group, item.refId) : undefined;
     if (other && !window.confirm(`Replace “${other.label}” with “${item.label}”?`)) { return []; }
-    const draft = suffix ? [...refs, { kind: "text" as const, text: suffix.replace(/\r\n?/g, "\n") }] : refs;
-    this.change(() => replaceRange(editor, range, draft, { removeId: other?.refId, focus: !this.activePicker }));
+    const draft = suffix && !existing && !previous ? [...refs, { kind: "text" as const, text: suffix.replace(/\r\n?/g, "\n") }] : refs;
+    this.change(() => replaceRange(editor, existing?.range ?? range, draft, { removeId: other?.refId, focus: !this.activePicker }));
     return refs.map((ref) => ref.refId);
   }
 
@@ -270,13 +277,20 @@ export class ComposerSession {
     editor.commands.focus("end");
   }
 
+  private acceptsInsertion(source: PickerSession | PendingAction, request: InsertRequest) {
+    if (source.trigger === undefined || source.controller.signal.aborted || this.catalog.find(source.entry) !== source.entry) {
+      return false;
+    }
+    // Reopened pickers may only write back to their own single reference.
+    return !this.activePicker?.previous || (request.format === "reference" && singleInstance(source.entry));
+  }
+
   insertContent(request: InsertRequest, source?: PickerSession | PendingAction): boolean {
     const { editor, activePicker, composing, disabled } = this;
     if (!editor || editor.isDestroyed || disabled || composing || editor.view.composing || this.state.busy || this.writing) { return false; }
     if (activePicker && activePicker !== source) { return false; }
     if (source && source !== activePicker && source !== this.action) { return false; }
-    if (source && (source.trigger === undefined || source.controller.signal.aborted || activePicker?.previous
-      || this.catalog.find(source.entry) !== source.entry)) { return false; }
+    if (source && !this.acceptsInsertion(source, request)) { return false; }
     try {
       const range = target(editor, request.at, source?.trigger);
       return this.writeInsertion(editor, request, range, source?.entry);
@@ -358,6 +372,8 @@ export class ComposerSession {
 
   private select(editor: Editor, entry: RegisteredCommand, range: CommandRange, previous?: CommandReference) {
     if (this.catalog.require(entry) !== entry) { throw new Error("The command list has changed. Select again."); }
+    const existing = !previous && singleInstance(entry) ? findReference(editor, entry) : undefined;
+    if (existing) { return this.reactivate(editor, entry, range, existing.ref); }
     if (entry.command.select === "reference") {
       if (this.insert(entry, range).length) { return true; }
       if (range.from !== range.to) { this.change(() => replaceRange(editor, range)); }
@@ -367,6 +383,17 @@ export class ComposerSession {
     if (!previous && range.to !== range.from) { this.change(() => replaceRange(editor, range)); }
     if (entry.command.select === "picker") { this.startPicker(editor, entry, range.from, previous); }
     else { void this.runAction(editor, entry, range.from); }
+    return true;
+  }
+
+  private reactivate(editor: Editor, entry: RegisteredCommand, trigger: CommandRange, ref: CommandReference) {
+    createReference(entry, ref.refId, ref);
+    if (trigger.from !== trigger.to) { this.change(() => replaceRange(editor, trigger)); }
+    if (entry.command.select === "reference") { editor.view.focus(); return true; }
+    // Removing a typed trigger before the original reference can shift its position.
+    const current = findReference(editor, ref.refId);
+    if (!current) { return false; }
+    this.startPicker(editor, entry, current.range.from, current.ref);
     return true;
   }
 

@@ -215,7 +215,7 @@ const bindings = {
 | `PluginBindings` | `{ screen: fundBinding }` | 以 **命令 ID** 为键，保存宿主提供的 React 组件和函数。只留在前端内存 |
 | `RegisteredCommand` | `catalog.find({ pluginId: "research", revision: 7, commandId: "screen" })` | 安装完成后，目录把命令、资源、绑定、来源放在同一条记录里 |
 | `Choice` | `{ label: "基金 A、基金 B", value: { ids: ["F01","F02"] } }` | 选择器的返回值。`label` 用于显示，`value` 是之后校验、编辑和准备提交用的 JSON |
-| `CommandReference` | `CommandKey + refId + label + value` | 草稿中一次具体插入。两次选相同命令也各有自己的 `refId` |
+| `CommandReference` | `CommandKey + refId + label + value` | 草稿中一次具体插入。默认重复选择会产生独立 `refId`，单实例重选会复用 |
 
 **三个经常混淆的标识。** `pluginId + revision + commandId` 找到某一版插件中的命令。`refId` 区分同一份草稿里的多次引用。`submissionId` 标识一次提交。例子中的 `research@7` 可以引用 `risk-check@3`，请求里的 `revision: 7` 取插件版本，后端再从清单解析资源版本。
 
@@ -392,6 +392,14 @@ Picker、Action 的 `run` 和宿主 `ComposerApi` 均提供 `insert({ format, va
 - `exclusiveGroup` 跨命令限制同组只能留一个引用，例如 `agent`。插入时提示替换，发送时再次检查。插入位置由 [document.ts](composer/document.ts) 的 `mapAnchor` 跟随事务变化。重选的引用被删除时会取消选择。新增时若原位置被删除，自动模式取消选择，手动模式改用当前光标。
 - [行内节点](composer/document.ts) 使用 `commandReference` 原子节点，值留在属性中。复制时[剪贴板](composer/clipboard.ts)写入普通文本和随机标记。同一存活编辑器匹配最近一次复制时可恢复带新 `refId` 的引用，跨输入框或外部粘贴按纯文本处理。
 
+### 重复选择
+
+在清单的 `commands[]` 上声明 `instanceMode: "single"`，省略或设为 `"multiple"` 时保留原行为。作用域限于同一草稿内的同一个 `CommandKey`。`@`、`/`、`+` 和 `invokeCommand` 都会复用已有实例。
+
+- 固定引用保留原标签。普通选择器从 `initial` 恢复条件，确认一个 `Choice` 后原位更新，保留 `refId`。多个条件可合进一个 `value`。点标签重开仍由 `editable` 控制。
+- Live 选择器恢复同一组 `choices`，组内可多选。普通文本没有引用身份。不同命令需要互斥时继续用 `exclusiveGroup`。
+- 删除引用或发送成功后可新建。恢复草稿后按当前内容查找。完整示例见 [plugin-common](../../../.agents/skills/plugin-common/references/composer.md#instance-mode)。
+
 ### 实时同步引用
 
 清单设置 `select: "picker"`，需要点击重开时加 `editable: true`。在本地绑定设置 `pickerInteraction: "live"`、`Picker` 和 `validate`。组件接收 `LivePickerProps`。`submit` 仍可选 `"text"` 或 `"prepare"`。
@@ -400,7 +408,7 @@ Picker、Action 的 `run` 和宿主 `ComposerApi` 均提供 `insert({ format, va
 - 需要在每个新标签后插入普通空格时调用 `syncChoices(next, { suffix: " " })`。也可以传 `", "` 或 `"\n"`。省略 `suffix` 沿用原行为。后缀在标签样式之外，光标落在后缀之后。重复同步同一个键不会补写后缀。
 - 引用和后缀可以一起撤销。取消勾选时同时移除该项自动添加且仍未修改的后缀。已有空格可以直接复用，用户自己输入的文字和空格会保留。草稿中的 `suffixOf` 用于记录归属，不会传给 `prepareSubmit` 或模型。
 - [LiveSelection](composer/livePicker.ts) 在一次事务内处理本次变更，保留已有引用的位置和身份，新选项追加在本组末尾。`syncChoices([])` 仅清空本组。校验失败保留原选择，弹窗内显示错误。每次变更都能独立撤销。
-- 从菜单新开一组。点击已插入的标签恢复同一组仍存在的引用，早期没有分组信息的草稿只恢复点击的那一项。复制粘贴后副本独立成组。保留 `getDraft()` 的完整快照才能在恢复草稿后继续按组编辑。
+- 默认从菜单新开一组。点击已插入的标签恢复同一组仍存在的引用，早期没有分组信息的草稿只恢复点击的那一项。多实例模式粘贴后副本独立成组。保留 `getDraft()` 的完整快照才能在恢复草稿后继续按组编辑。
 - `close()` 关闭后保留已同步内容，自动模式按 Esc 和点击浮层外部关闭时也一样。保存按钮直接调用 `close()`，避免重复写入。显式取消需要回退时，可像基金选择器一样缓存打开时的选择并同步回去。插件关闭后 `signal` 终止，过期回调不再写入。
 - [Stock list](../stocks/commands/StockList.tsx) 每只股票一个键、一个标签，标签后追加一个空格。连选两只后发送的正文如 `[stock:000001] [stock:600519]`。[基金筛选](../../chat/demo/extension-poc/plugins/research.tsx) 使用一个固定键，`value.ids` 存放所有勾选项，发送时只生成一份 `fundIds`。两者都不需要直接操作 `ComposerApi`。
 
