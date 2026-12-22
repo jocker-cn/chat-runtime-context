@@ -1,3 +1,6 @@
+import { createReference } from "../src/features/plugin-command/catalog";
+import { reply } from "./reply";
+import { seedResources } from "./resources";
 import { TaskChats } from "./taskChat";
 import { TaskBook } from "./schedule";
 import { chatData } from "../src/chat/demo/extension-poc/chatHistory";
@@ -39,6 +42,36 @@ it("resolves every history chip through the real registry and prepares the origi
   }
   await workspace.setEnabled("plugins", { id: "services", revision: 1 }, false);
   expect(catalog.find({ pluginId: "services", commandId: "metrics", revision: 1 })).toBeUndefined();
+  disconnect();
+});
+
+it("selects tools and skills within the referenced scope and preserves manual selection", async () => {
+  const workspace = new PluginWorkspace(pocResources);
+  await workspace.start();
+  const catalog = new CommandCatalog();
+  const disconnect = workspace.connect(catalog);
+  const store = seedResources();
+  const ask = async (query: string, text: string) => {
+    const entry = catalog.search({ trigger: "@", query })[0]!;
+    const draft = [{ kind: "ref" as const, ...createReference(entry, "r1") }, { kind: "text" as const, text }];
+    const { parts, text: message } = await prepareSubmission(catalog, draft, new AbortController().signal);
+    return reply({ runId: "auto", threadId: "main", message, parts }, store);
+  };
+  expect((await ask("经营分析", "整理订单月报")).content).toContain("经营月报");
+  expect((await ask("经营分析", "查询工单")).calls.map(t => t.name)).toEqual(["ticket_stats"]);
+  expect((await ask("经营分析", "基金")).calls).toEqual([]);
+  expect((await ask("投研助手", "对比股票成交量和基金净值")).calls).toHaveLength(2);
+  const support = await ask("服务质量助手", "整理客服周报和经营月报");
+  expect(support.content).toContain("客服周报");
+  expect(support.content).not.toContain("经营月报");
+  expect(support.calls.map(t => t.name)).toEqual(["ticket_stats"]);
+  const auto = catalog.search({ trigger: "@" }).filter(e => e.pluginId.startsWith("auto:"));
+  expect(auto.length).toBeGreaterThan(0);
+  expect(auto.every(e => e.pluginId.startsWith("auto:plugin:"))).toBe(true);
+  expect(catalog.search({ trigger: "@", query: "行情数据" }).some(e => e.command.select === "picker")).toBe(true);
+  expect(catalog.search({ trigger: "/", query: "全部" })).toEqual([]);
+  await workspace.setEnabled("plugins", { id: "services", revision: 1 }, false);
+  expect(catalog.search({ trigger: "@", query: "经营分析" })).toEqual([]);
   disconnect();
 });
 

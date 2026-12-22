@@ -479,6 +479,77 @@ describe("external commands", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("reactivates a single picker by typed mention, menu or API and commits in place", async () => {
+    const { editor, api, catalog, send } = await setup();
+    const key = { pluginId: "filters", commandId: "screen", revision: 1 };
+    let picker!: PickerProps;
+    act(() => {
+      catalog.register({ id: "filters", revision: 1, name: "Filters",
+        resources: { stock: { type: "local", target: "screen" } },
+        commands: [{ id: "screen", name: "Screener", resource: "stock", select: "picker",
+          editable: true, submit: "text", instanceMode: "single" }],
+      }, { screen: {
+        Picker: (props: PickerProps) => { picker = props; return <span>Filter</span>; },
+        validate: v => typeof v === "string", formatText: v => `Screener with ${v}`,
+      } });
+    });
+    const { editor: instance } = editor as HTMLElement & { editor: Editor };
+    const choice = (value: string) => ({ label: "Screener", value });
+    act(() => api.insertText("Before "));
+    choose(/^Screener/);
+    act(() => { picker.confirm(choice("A"), { close: false }); });
+    const first = api.getDraft()[1]!;
+    if (first.kind !== "ref") { throw new Error("Expected a reference."); }
+    act(() => { picker.confirm(choice("B")); });
+    act(() => api.insertText(" after"));
+    const draft = api.getDraft();
+    expect(draft).toMatchObject([{ text: "Before " }, { refId: first.refId, value: "B" }, { text: " after" }]);
+    act(() => { instance.commands.setTextSelection(1); instance.commands.insertContent("@Screener"); });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(picker.initial).toBe("B");
+    act(() => picker.cancel());
+    expect(api.getDraft()).toEqual(draft);
+    choose(/^Screener/);
+    expect(picker.initial).toBe("B");
+    act(() => { expect(picker.confirm(choice("C"))).toBe(true); });
+    act(() => { expect(api.invokeCommand(key)).toBe(true); });
+    expect(picker.initial).toBe("C");
+    act(() => { expect(picker.insert({ format: "reference", value: choice("D") })).toBe(true); picker.close(); });
+    expect(api.getDraft()).toMatchObject([{ text: "Before " }, { refId: first.refId, value: "D" }, { text: " after" }]);
+    await waitFor(() => expect(editor.querySelectorAll("[data-command-ref]")).toHaveLength(1));
+    click("Send");
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0]![0].text).toBe("Before Screener with D after");
+    act(() => { expect(api.invokeCommand(key)).toBe(true); });
+    expect(picker.initial).toBeUndefined();
+    act(() => picker.cancel());
+  });
+
+  it("keeps a single fixed reference on reselection, same-editor paste and API insertion", async () => {
+    const { editor, api, catalog } = await setup();
+    const key = { pluginId: "solo", commandId: "use", revision: 1 };
+    act(() => {
+      catalog.register({ id: "solo", revision: 1, name: "Solo", resources: { x: { type: "local", target: "solo" } },
+        commands: [{ id: "use", name: "Solo", select: "reference", submit: "reference", resource: "x", instanceMode: "single" }] });
+    });
+    choose(/^Solo/);
+    const first = api.getDraft()[0]!;
+    if (first.kind !== "ref") { throw new Error("Expected a reference."); }
+    choose(/^Solo/);
+    const { editor: instance } = editor as HTMLElement & { editor: Editor };
+    act(() => { instance.commands.insertContent(" @Solo"); });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(api.getDraft()).toEqual([first, { kind: "text", text: " " }]);
+    act(() => { expect(api.insertReference(key)).toBe(first.refId); instance.commands.setTextSelection({ from: 1, to: 2 }); });
+    const data = new Map<string, string>();
+    const clipboardData = { setData: (k: string, v: string) => data.set(k, v), getData: (k: string) => data.get(k) ?? "" };
+    fireEvent.copy(editor, { clipboardData });
+    act(() => { instance.commands.setTextSelection(3); });
+    fireEvent.paste(editor, { clipboardData });
+    expect(api.getDraft().filter(p => p.kind === "ref")).toEqual([first]);
+    act(() => { api.removeReference(first.refId); expect(api.insertReference(key)).not.toBe(first.refId); });
+  });
+
   it("restores an editable dialog in place and rejects late results after removal", async () => {
     const calls: PickerProps[] = [];
     const { api, unregister } = await setup({
@@ -690,6 +761,32 @@ describe("live picker", () => {
       text: "Before [stock:600519] after", parts: [{ kind: "text", text: "Before [stock:600519] after" }],
     });
     expect(JSON.stringify(send.mock.calls[0]![0])).not.toContain("groupId");
+  });
+
+  it("resumes a single live group after restoring a draft and preserves all selected items", async () => {
+    const { api, catalog, send } = await setup();
+    act(() => {
+      const commands = stockCommands.manifest.commands.map(c => ({ ...c, instanceMode: "single" as const }));
+      catalog.register({ ...stockCommands.manifest, commands }, stockCommands.bindings);
+    });
+    choose(/^Stock list/);
+    check(/000001/);
+    check(/600519/);
+    click("确认");
+    const draft = api.getDraft();
+    act(() => api.restoreDraft(draft));
+    choose(/^Stock list/);
+    expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
+    check(/600519/);
+    click("确认");
+    expect(api.getDraft()).toEqual(draft.slice(0, 2));
+    act(() => { api.invokeCommand({ pluginId: "stocks", revision: 1, commandId: "list" }); });
+    expect(screen.getByRole("checkbox", { name: /000001/, checked: true })).toBeTruthy();
+    check(/600519/);
+    click("确认");
+    click("Send");
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0]![0].text).toBe("[stock:000001] [stock:600519]");
   });
 
   it("recovers the clicked group only, even for adjacent groups sharing the same code", async () => {

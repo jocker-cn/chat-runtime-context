@@ -108,13 +108,15 @@ export class TaskBook {
 
   // Both comparison agents receive the same submission. Only create one task.
   submit(input: ChatRequest, enabled = true) {
-    const formal = input.parts?.some(p => p.kind === "reference" && p.pluginId === "schedule" && p.commandId === "create");
+    const formal = input.parts?.some(p => p.kind === "reference" &&
+      ((p.pluginId === "schedule" && p.commandId === "create") ||
+       (p.pluginId === "auto:plugin:schedule" && p.commandId === "use")));
     const literal = /^\s*@schedule(?=\s|$)/i;
     if (!enabled || (!formal && !literal.test(input.message))) { return; }
     const key = input.submissionId ?? input.turnId ?? input.runId;
     const previous = this.receipts.get(key);
     if (previous) { return previous; }
-    const plan = parseTask(input.message.replace(literal, "").replace("[Schedule]", "").trim(), Date.now());
+    const plan = parseTask(input.message.replace(literal, "").replace("[Schedule]", "").replace("[定时任务]", "").trim(), Date.now());
     if (!plan) { return "请给出任务内容和时间，例如「每天早上 9 点汇总订单」或「每周五 17:00 整理工单」。"; }
     const task = this.add(plan);
     const title = task.title.replace(/[^\p{L}\p{N}\p{Zs}，。！？、.-]/gu, " ");

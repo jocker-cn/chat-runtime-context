@@ -112,6 +112,34 @@ export function CustomerChat({ sessionId, accept }: { sessionId: string; accept:
 - 浮层 `placement` 可传 `"above"`、`"below"`（首选侧不足 180px 时选空间更大的一侧）或 `"auto"`（始终选更大的一侧）。要自己决定时，传同步纯函数，参数 `above`、`below` 为扣除边距和间隙后的可用高度（px）。返回的方向不会再自动翻转。固定上方可写 `placement: () => "above"`。滚动和尺寸变化时会再次计算。
 - 业务负责内部布局、可滚动区域和 `signal` 取消。避免宿主在捕获阶段强制聚焦编辑器。
 
+<a id="instance-mode"></a>
+
+## 重复选择同一命令
+
+在 `manifest.commands[]` 上配置 `instanceMode`。省略或 `"multiple"` 保留原来的独立插入。`"single"` 只复用当前编辑器草稿、当前有效版本中同插件同命令的引用。无需额外存储、订阅或传入整个 `ComposerApi`。
+
+```tsx
+// 放进 manifest.commands，screen 是清单中的资源键
+const command = {
+  id: "screen", name: "Stock Screener", resource: "screen",
+  select: "picker", submit: "text", editable: true, instanceMode: "single",
+} as const;
+
+// 放进 bindings.screen。筛选条件保存在 value 中，图标与名称由插件渲染。
+const binding: CommandBinding = {
+  Picker: ScreenerPicker,
+  validate: value => typeof value === "string" && value.trim().length > 0,
+  ReferenceContent: ({ label }) => <><FilterIcon />{label}</>,
+  formatText: value => `Screener with ${value}`,
+};
+```
+
+- 在 `ScreenerPicker` 中用 `initial` 初始化表单，例如 `useState(typeof initial === "string" ? initial : "")`。保存时调用 `confirm({ label: "Stock Screener", value: conditions })`。再次用 `@`、`/`、`+` 或 `invokeCommand` 触发时，已有值回填，确认原位更新并保留 `refId`。取消不会提交未确认的修改。`editable` 负责标签是否可点击，`instanceMode` 负责重复选择。
+- 确认模式单实例只提交一个 `Choice`。多个筛选条件可存为一个对象并调整 `validate` 和 `formatText`。实时模式仍用 `syncChoices`，单实例限制的是组数，组内可以多选。再次选择固定 `reference` 会保留原标签。`action` 没有引用实例。
+- 删除标签、清空整组、成功发送后即可重新创建。发送失败、撤销或恢复草稿后以实际草稿为准。粘贴时同一草稿中已存在的单实例不会被重复插入。
+- `formatText` 决定文本引用复制与发送的内容。前缀由引用产生时只保存条件，无需在弹窗维护“是否已插入”。`confirm({ kind: "text", text })` 和普通 `insertText` 不产生引用，无法用 `instanceMode` 追踪。需要检查可编辑正文时让宿主提供只读回调，在插入时读取 `ref.current?.getDraft()`。只在发送时需要草稿可使用 `prepareSubmit` 和目录的 `allowDraft` 授权。
+- 迁移单实例逻辑时同步 `contract.ts`、`submission.ts`、`composer/ComposerSession.ts`、`composer/document.ts` 和 `composer/clipboard.ts`。无需修改宿主样式。若由后端保存清单，确保它能保留可选的 `instanceMode` 字段。
+
 <a id="picker-dismissal"></a>
 
 ## 控制主弹窗的关闭方式
@@ -214,7 +242,7 @@ function LiveCustomerPicker({ choices, syncChoices, close }: LivePickerProps) {
 - `choices` 是同组当前选择。点击标签重开时用它回显，避免每次挂载都把选中列表初始化为空。`syncChoices` 接收完整列表，`key` 在组内唯一且稳定，筛选时保留其他页的已选项。
 - 省略 `at` 时新增项接在同组最后一项后。浮层设置 `allowEditorInteraction: true` 后可点回正文，配合 `syncChoices(next, { at: "cursor", suffix: " " })` 在最新光标处添加，已选项保持原位。
 - `syncChoices(next, { suffix: " " })` 在每个新增标签后插入一个可单独删除的普通空格，空格在标签的自定义样式外。也可以传 `", "` 或 `"\n"`。省略第二个参数时不追加内容，已有标签不会重复追加。取消勾选会清理该项自动追加且未修改的后缀，保留用户输入。保存完整草稿时保留 `suffixOf`，恢复后仍能按项清理。
-- 每次从菜单打开建立独立分组，清空只影响本组。若多个选项应合并为一个标签，把所有 ID 放进同一项的 `value`，保留固定 `key`，同时调整 `validate` 和提交处理器。
+- 默认从菜单打开建立独立分组，`single` 会恢复已有分组，清空只影响本组。若多个选项应合并为一个标签，把所有 ID 放进同一项的 `value`，保留固定 `key`，同时调整 `validate` 和提交处理器。
 - 保存按钮调用 `close()` 即可，自动模式因 Esc 或外部点击关闭也会保留修改。需要显式取消时可在打开时记录 `const [original] = useState(choices)`，取消时先 `syncChoices(original)` 再关闭。要让取消勾选自动删除对应内容，用 `syncChoices` 管理引用。保留草稿快照里的 `live` 信息，用于恢复分组。
 
 ## 发送与草稿
@@ -245,7 +273,7 @@ export const prepareSubmit: NonNullable<CommandBinding["prepareSubmit"]> = ({ va
 | 外部按钮触发 | `<button type="button" onClick={() => ref.current?.invokeCommand({ pluginId: "customers", commandId: "pick", revision: 1 })}>选择客户</button>`。按 `select` 打开选择器、插入引用或直接执行动作。引用在选区末尾插入，原文保留 |
 | 重开已有选择 | `ref.current?.editReference(refId)`。用当前草稿中目标引用的 `refId`。需要 `editable: true`。确认模式回传 `initial`，实时模式恢复同组 `choices`。再次 `invokeCommand` 会开启一组新选择 |
 | 一次插入多项 | `ref.current?.insertReferences({ pluginId: "customers", commandId: "pick", revision: 1 }, choices)`，整批校验后写入选区末尾，保留原选中文字 |
-| 精确修改或删除 | `updateReference(refId, choice)` 用于可重选项，`removeReference(refId)` 删除对应实例。同一命令重复插入时每项有独立的 `refId` |
+| 精确修改或删除 | `updateReference(refId, choice)` 用于可重选项，`removeReference(refId)` 删除对应实例。默认每项有独立的 `refId`，单实例原位更新保留 `refId` |
 | 获取和恢复 | `getDraft()` 读取完整快照，`restoreDraft(draft)` 覆盖当前草稿。仅有标签或纯文本无法还原引用身份 |
 | 只读展示 | `<CommandMessageContent catalog={catalog} draft={draft} text={text}/>`。同版本绑定可复用样式，缺少绑定时显示原标签 |
 

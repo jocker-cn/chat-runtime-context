@@ -176,6 +176,7 @@ function changeMode(command: Command, template: Command, value: string): Command
   const common = {
     id: command.id, name: command.name, resource: command.resource!,
     aliases: command.aliases, description: command.description,
+    ...(command.select !== "action" && command.instanceMode ? { instanceMode: command.instanceMode } : {}),
   };
   return value === "reference" ? { ...common, select: "reference", submit: "text" } : { ...template, ...common };
 }
@@ -213,6 +214,11 @@ function CommandEditor(props: CommandProps) {
       {command.select === "picker" && <label className={styles.check}>
         <input type="checkbox" checked={command.editable ?? false}
           onChange={(e) => change({ ...command, editable: e.target.checked })}/>允许点击引用重新选择
+      </label>}
+      {command.select !== "action" && <label className={styles.check}>
+        <input type="checkbox" checked={command.instanceMode === "single"}
+          onChange={(e) => change({ ...command, instanceMode: e.target.checked ? "single" : "multiple" })}/>
+        再次选择时复用已有引用
       </label>}
       <button type="button" onClick={remove}>移除命令</button>
     </div>

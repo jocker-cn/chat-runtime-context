@@ -40,3 +40,12 @@ it("creates once across both agents, including a one-shot demo that completes", 
   expect(book.submit({ ...chat, parts: [], message: "日常提醒" })).toBeUndefined();
   expect(book.submit(chat, false)).toBeUndefined();
 });
+
+it("schedules only with the explicit task plugin, never through the general skill library", () => {
+  const book = new TaskBook();
+  const chat = { threadId: "main", runId: "r", message: "[定时任务] 每天早上 9 点汇总订单" };
+  const ref = { kind: "reference" as const, pluginId: "auto:plugin:schedule", commandId: "use", revision: 1, refId: "1" };
+  expect(book.submit({ ...chat, parts: [{ ...ref, pluginId: "auto:skills" }] })).toBeUndefined();
+  expect(book.submit({ ...chat, parts: [ref] })).toContain("已创建");
+  expect(book.snapshot()[0].title).not.toContain("定时任务");
+});

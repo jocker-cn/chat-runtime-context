@@ -1841,7 +1841,7 @@ const unregister = catalog.register(research, {
 [股票插件](src/features/stocks/commands/index.ts)在 `manifest.commands` 定义稳定 ID、名称、别名、操作方式和资源，`bindings` 按 ID 绑定组件。`stockCommands` 从股票模块导出，[紧凑模式](src/chat/demo/extension-poc/plugins/compact.ts)由聊天页提供。宿主 [ExtensionPocPage](src/chat/demo/extension-poc/ExtensionPocPage.tsx) 在 `usePluginCatalog` 的 `internal` 列表注册。通过 `/` 或 `@` 均可搜索。后台发布的插件不能覆盖该命名空间。
 
 - Stock Screener 参考[同花顺问财的条件选股](https://www.iwencai.com/screener)，把 66 个指标分成技术面、行情面、基本面、财务面、阶段表现、特色数据。选择下拉项会拼接问句，再选同一项可移除，数值区间同组替换。确认时返回 `{ kind: "text", text }`，只在草稿末尾追加文本。筛选条件由[本地规则](src/features/stocks/commands/conditions.ts)生成，确认不会自动发消息或请求行情。
-- [实时选择](src/features/plugin-command/composer/livePicker.ts)由绑定声明 `pickerInteraction: "live"`，打开新命令时新建一组，点击已有标签时只读取同一命令、版本和组的存活引用。插件传入包含稳定 `key` 的完整选择，核心先整体校验，再按键更新、移除或追加，单次同步可一次撤销。空数组清空本组。更新期间保留弹窗和焦点，关闭、Esc 或点外部保留当前选择，过期回调失效。
+- [实时选择](src/features/plugin-command/composer/livePicker.ts)由绑定声明 `pickerInteraction: "live"`，默认打开新命令时新建一组，点击已有标签时只读取同一命令、版本和组的存活引用。插件传入包含稳定 `key` 的完整选择，核心先整体校验，再按键更新、移除或追加，单次同步可一次撤销。空数组清空本组。更新期间保留弹窗和焦点，关闭、Esc 或点外部保留当前选择，过期回调失效。
 - 插件可调用 `syncChoices(next, { suffix: " " })`，在每个新增引用的样式之外插入普通文本。省略选项时不追加。已有键不会重复追加。引用及其后缀在同一次编辑中写入和撤销。[后缀标记](src/features/plugin-command/composer/liveSuffix.ts)在草稿中通过 `suffixOf` 记录归属。取消勾选时只移除对应的自动后缀，保留原有空格和用户输入。插件的 `prepareSubmit` 和模型请求只接收文本内容。
 - [Stock list](src/features/stocks/commands/StockList.tsx) 使用六位代码作为 `key` 和 `value`，`validate(value, label)` 核对名称和代码。每只股票保留独立的 `refId`，点击任一标签恢复同组选择，确认只关闭弹窗。`formatText` 保证纯文本复制和消息正文中的代码一致。与 Skill 等混用时，代码仍在有序 `parts` 的文本段中。历史中的 `commandDraft` 用于显示与重新编辑，模型只读取消息文本。
 - 已用浏览器验证单项编辑、批量撤销、搜索、多选、复制和刷新后重新编辑。Stock list 开启空格后缀，连选两只股票时，A/B 请求正文均为 `[stock:000001] [stock:600519]`，消息首尾空白按原规则去除。静态名单仅用于交互，不提供证券行情。
@@ -1884,6 +1884,7 @@ const unregister = catalog.register(research, {
 
 - 进入「MCP 服务」新增，或从「新建插件 → MCP → 新增 MCP 服务」进入。填写免认证的 Streamable HTTP 端点，测试连接并勾选需要的工具。内嵌弹窗的「发布并添加」会保留原插件草稿。服务发布与插件发布彼此独立。
 - `POST /mcp/test` 只初始化和枚举模型可见工具，发布时复核勾选范围。打开输入框选择器时，`GET /mcp/{id}/tools?revision=…` 返回仍然可用的已选工具。提交时只传 `toolName`，服务地址由后端解析。服务更新后需在关联插件显式确认新版本。
+- 在 `@` 选择整个插件时沿用 `reference` 协议，以 `auto:plugin:<id>`、插件版本和命令 `use` 指定范围。只授权该插件实际绑定且可用的能力，不代点本地动作和表单。MCP 限于已授权且对模型可见的工具，Skill 先提供摘要，模型调用 `load_skill` 后按本轮许可加载正文。单选 MCP 工具和 Skill 仍走原流程。
 - 显式选择工具时，后端只向模型提供本次选中的 MCP 工具，工具参数由模型按 schema 生成。A/B 对比时仅 A 能调用所选工具，B 分析问题。调用结果通过已有工具事件和模型续答返回。普通对话仍可使用已启用的内置工作区服务。仅当服务地址与 `copilot.mcp.url` 完全相同时，允许通过内置 MCP App 桥展示卡片。旧工作区在读取目录时会升级内置服务命令，保留原有启停状态和历史版本。
 - 支持公网标准 HTTPS，受信的内网或 HTTP 端点由部署者通过 `copilot.mcp.allowed-urls` 明确配置。OAuth、密钥托管、stdio 和有副作用操作的单独审批仍待设计。
 
@@ -1914,7 +1915,8 @@ insertReferences(key: CommandKey, choices: readonly Choice[]): readonly string[]
 ```
 
 - 需要执行命令时调用 `invokeCommand`。`key` 指定 `pluginId`、`revision` 和 `commandId`。[调度逻辑](src/features/plugin-command/composer/ComposerSession.ts)复用命令菜单的注册校验、引用插入、弹窗和立即执行流程。外部调用保留触发文本和选区内容，在选区末尾插入引用。纯文本选择器仍追加到文末。
-- 修改当前草稿中的可编辑引用时调用 `editReference`。按 `refId` 定位原引用，校验当前版本、可用性和引用值。确认模式原位替换，实时模式恢复同组选项。新调用 `invokeCommand` 会建立独立的实时选择组。
+- 修改当前草稿中的可编辑引用时调用 `editReference`。按 `refId` 定位原引用，校验当前版本、可用性和引用值。确认模式原位替换，实时模式恢复同组选项。默认重新触发会建立独立选择组。
+- `instanceMode` 默认 `multiple`。声明 `single` 后，`@`、`/`、`+` 和 `invokeCommand` 在当前草稿内复用同一命令与版本的标签或 Live 组。固定引用不重复写入，确认模式恢复 `initial` 并原位更新，Live 组通过 `choices` 回显。取消保留已提交值，删除或发送成功后可重新创建。纯文本没有引用身份。
 - 两个调度方法同步返回是否受理。输入框未就绪、禁用、正在组词或发送、已有选择器或动作进行中、命令失效或用户拒绝替换互斥引用时返回 `false`。弹窗选择和异步动作各自沿用原有生命周期。参见[外部调用示例](src/features/plugin-command/README.md#history)。
 - 已经拿到选项时可调用 `insertReferences`，写入前校验当前注册版本和全部选项。在选区末尾一次写入，保留选中文字，返回新引用 ID 列表。单项写入可使用 `insertReference`。
 

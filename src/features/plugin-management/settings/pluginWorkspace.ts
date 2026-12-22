@@ -3,6 +3,7 @@ import { z } from "zod";
 import { skillEditorView, type SkillEditorModel } from "../../ai-config/skill";
 import { workspaceRequest } from "../../workspaceApi";
 import { CommandCatalog, manifestSchema, type CatalogOptions, type PluginManifest } from "../../plugin-command";
+import { automaticCommands } from "../plugins/automatic";
 import { mcpHead, mcpPlugin, type McpDraft, type McpService } from "../plugins/mcp";
 import { bindingsFor, resourceOptions, skillPlugin, validateConfiguration, type ResourcePreset } from "../plugins/providers";
 
@@ -155,9 +156,13 @@ export class PluginWorkspace {
 
   private enabledPlugins() {
     const { plugins, skills, mcp } = this.snapshot;
-    return plugins.filter((p) => p.enabled && !p.unavailable).map((p) => p.manifest)
-      .concat(skills.filter((skill) => skill.enabled).map(skillPlugin),
-        mcp.filter((service) => !service.system && service.enabled).map(mcpPlugin));
+    const installed = plugins.filter(p => p.enabled && !p.unavailable).map(p => p.manifest);
+    const services = mcp.filter(service => service.enabled);
+    const activeSkills = skills.filter(skill => skill.enabled);
+    return [
+      ...automaticCommands(installed),
+      ...installed, ...activeSkills.map(skillPlugin), ...services.filter(service => !service.system).map(mcpPlugin),
+    ];
   }
 
   /** Keep unaffected registrations stable while settings change in a hidden chat. */
@@ -166,7 +171,7 @@ export class PluginWorkspace {
     const sync = () => {
       const updates = reconcile(active, this.enabledPlugins());
       for (const [id, { manifest, version }] of updates) {
-        const unregister = catalog.register(manifest, bindingsFor(manifest, this.presets));
+        const unregister = catalog.register(manifest, id.startsWith("auto:") ? {} : bindingsFor(manifest, this.presets));
         active.set(id, { version, unregister });
       }
     };

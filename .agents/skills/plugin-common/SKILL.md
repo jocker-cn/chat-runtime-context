@@ -1,6 +1,6 @@
 ---
 name: plugin-common
-description: 给 React 项目接入 plugin-common 或 plugin-command 核心输入框时使用。涵盖 CommandComposer、宿主样式隔离、CommandCatalog、插件注册、@ 和 / 搜索、MenuIcon 菜单图标、Picker 弹窗与 dismissMode 关闭策略、insert 统一插入、光标跟随、可编辑代码、defineFormat 自定义格式、行内引用、slots 布局、PluginStatusBar 插件状态、发送前处理与 ComposerApi。
+description: 给 React 项目接入 plugin-common 或 plugin-command 核心输入框时使用。涵盖 CommandComposer、宿主样式隔离、CommandCatalog、插件注册、@ 和 / 搜索、MenuIcon 菜单图标、instanceMode 单实例引用与多实例、Picker 弹窗与 dismissMode 关闭策略、insert 统一插入、光标跟随、可编辑代码、defineFormat 自定义格式、行内引用、slots 布局、PluginStatusBar 插件状态、发送前处理与 ComposerApi。
 ---
 
 # 接入 Plugin Common 核心输入框
@@ -23,6 +23,7 @@ description: 给 React 项目接入 plugin-common 或 plugin-command 核心输�
 | 自定义候选项左侧图标 | 适用于所有 `select` 类型 | 在对应的 `bindings[commandId]` 上提供 `MenuIcon: MyIcon`。见[菜单图标](references/composer.md#menu-icon) |
 | 立即执行并临时提示 | `select: "action"`，省略 `submit` | `run({ signal })` 可返回提示文本。关闭提示不撤销动作 |
 | 展示多个持续状态 | 在本地绑定上配置 `status` | `run({ status })` 返回文本或 `{ label, value }`，返回 `null` 清除。布局、示例和手动更新见[插槽与状态栏](references/slots.md) |
+| 重复选择时复用同一标签或 Live 组 | `commands[].instanceMode: "single"`，省略为 `"multiple"` | `@`、`/`、`+` 和 `invokeCommand` 共用当前草稿中的实例。见[单实例选择](references/composer.md#instance-mode) |
 | 直接插入固定引用 | `select: "reference"` | `submit: "reference"` 保留命令身份，`"text"` 只发名称。固定引用没有重选弹窗 |
 | 按光标、选区或指定位置插入 | `picker + text`、Action 或宿主 | 用 `insert({ format, value, at })`，支持代码、引用、自定义格式。先读[统一插入](references/insertion.md) |
 | 逐次插入普通文字并保持弹窗打开 | `picker + text` | 调用 Picker 参数里的 `insertText(text)`，从触发位置连续写入，可逐字编辑。见[插入方式](references/composer.md#picker-text) |
@@ -46,10 +47,10 @@ Picker 内 `insert`、`insertText`、`confirm`、`syncChoices` 均返回 `boolea
 - `menuPlacement` 控制命令菜单。`binding.pickerPresentation` 设置选中后的弹窗模式、宽度和选边策略。`showToolSearch` 只影响 `+` 打开的独立搜索框。
 - 控制主弹窗只需 `pickerPresentation.dismissMode`，省略时沿用自动关闭。手动模式必须提供可操作的关闭入口。点击标题和空白处由核心处理，无需插件监听失焦或全局点击。
 - 要定制外框，给 `pickerPresentation` 配置 `className`、`style` 或 `unstyled`。下拉选项超出滚动区时优先用 Picker 的 `getPopupContainer`，见[弹窗外观与下拉](references/composer.md#picker-surface)。
-- 点击重开由核心根据 `manifest.commands[].editable` 绑定。`select: "picker"` 且 `editable: true` 才能重选引用。省略或设为 `false` 保留整体标签并关闭点击重选。`submit: "text"` 只决定发送格式。默认确认模式从 `initial` 读取旧值，多选传 `Choice[]`。实时模式从 `choices` 读取同组选择，保存按钮只调用 `close()`。`ReferenceContent` 只负责行内展示。
+- 点击重开由核心根据 `manifest.commands[].editable` 绑定。`select: "picker"` 且 `editable: true` 才能重选引用。省略或设为 `false` 保留整体标签并关闭点击重选。`submit: "text"` 只决定发送格式。默认确认模式从 `initial` 读取旧值。多实例可返回 `Choice[]`，单实例把多个条件放进一个 `Choice.value`。实时模式从 `choices` 读取同组选择，保存按钮只调用 `close()`。`ReferenceContent` 只负责行内展示。
 - `onSend(submission, draft)` 收到已准备的内容。不要再次执行 `prepareSubmission`。正文取 `submission.text`，通过 `toCommandRequest(catalog, submission)` 保留必要的结构化参数。`draft` 是可恢复的编辑快照，单独传递。返回真实交接 Promise，失败时拒绝以保留草稿。
 - 外部按钮通过 `ref` 获取 `ComposerApi`。新触发命令用 `invokeCommand(key)`，重开当前草稿里的可编辑引用用 `editReference(refId)`。已有选项时可用 `insertReferences`。只传所需的回调，避免模拟键入 `@` 或直接操作 Tiptap DOM。
 
 ## 验证
 
-按改动验证注册范围、取消未确认选择、已插入文字保留且点击不重开、实时模式关闭后回显、重选原位替换、复制与发送格式、提交失败保留草稿。至少对比一次界面标签、`getDraft()` 和 `onSend` 的实际结果。涉及布局时验证窄屏换行、多个状态独立关闭和切换会话隔离。使用目标项目已有的类型检查和测试，说明哪些行为已实测。
+按改动验证注册范围、单实例重复激活及删除重建、取消未确认选择、已插入文字保留且点击不重开、实时模式关闭后回显、重选原位替换、复制与发送格式、提交失败保留草稿。至少对比一次界面标签、`getDraft()` 和 `onSend` 的实际结果。涉及布局时验证窄屏换行、多个状态独立关闭和切换会话隔离。使用目标项目已有的类型检查和测试，说明哪些行为已实测。

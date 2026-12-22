@@ -48,7 +48,12 @@ describe("MCP 服务", () => {
     expect(plugin.commands[0]).toMatchObject({ name: "时钟服务", select: "picker", submit: "prepare" });
     const catalog = new CommandCatalog();
     const disconnect = workspace.connect(catalog);
-    expect(catalog.search({ trigger: "@", query: "时钟服务" })).toHaveLength(2);
+    const matches = catalog.search({ trigger: "@", query: "时钟服务" });
+    expect(matches.map(item => item.pluginId).sort()).toEqual([
+      `mcp:${server.mcp[1]!.id}`, plugin.id,
+    ].sort());
+    expect(matches.every(item => item.command.select === "picker")).toBe(true);
+    expect(catalog.search({ trigger: "@", query: "日期工具" })[0]?.pluginId).toBe(`auto:plugin:${plugin.id}`);
     click("MCP 服务");
     click("停用 时钟服务");
     await waitFor(() => expect(catalog.search({ trigger: "@", query: "时钟服务" })).toHaveLength(0));

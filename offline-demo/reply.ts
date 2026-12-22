@@ -1,3 +1,4 @@
+import { choose } from "./automatic";
 import { weeklyBrief } from "./taskChat";
 import type { SubmissionPart } from "../src/features/plugin-command";
 import { contribution, funds, orders, ticketQuery, tickets, volumes } from "./samples";
@@ -57,8 +58,26 @@ function report(input: ChatRequest, tool?: string) {
 
 export function reply(input: ChatRequest, store: Directory) {
   const refs = (input.parts ?? []).filter(p => p.kind !== "text");
-  const selected = refs.map(p => label(store, p));
-  const calls = refs.flatMap(p => p.kind === "intent" ? tools.filter(t => t.name === p.args.toolName) : []);
+  const direct = refs.filter(p => !p.pluginId?.startsWith("auto:"));
+  const automatic = direct.length !== refs.length;
+  const { tools: matched, skills, agent } = choose(store, input.parts ?? []);
+  const manual = direct.flatMap(p => p.kind === "intent" ? tools.filter(t => t.name === p.args.toolName) : []);
+  const calls = input.threadId.endsWith(":agent-b") ? []
+    : [...new Map([...manual, ...matched].map(tool => [tool.name, tool])).values()];
+  const selected = [...direct.map(p => label(store, p)), ...skills.map(s => s.name), ...matched.map(t => t.title)];
+  if (agent) { selected.push("投研分析师"); }
+  if (automatic && !selected.length) {
+    return { calls, content: "所选范围内没有匹配的能力。请补充问题，或换一个插件再试。\n\n*Offline demo*" };
+  }
+  if (automatic && !calls.length && !direct.length) {
+    const samples: Record<string, string> = {
+      "channel-review": contribution, "service-review": tickets, "risk-check": funds([], true),
+      "task-planning": "请用 @Schedule 指定任务内容和执行时间，例如每天 9 点汇总订单。",
+    };
+    const steps = skills.map(s => `### ${s.name}\n\n${samples[s.id] ?? s.description}`);
+    if (agent) { steps.push("### 投研分析师\n\n请提供投资目标、比较区间和风险偏好。"); }
+    return { calls, content: `${steps.join("\n\n")}\n\n*自动选择 · Offline demo*` };
+  }
   const note = selected.length ? ` · ${selected.join(" / ")}` : "";
   const reports = [...new Set(calls.map(tool => tool.name))];
   const content = reports.length > 1
