@@ -3,7 +3,11 @@ import type {
   ChatBranchSelectionInput,
   ChatMetadata,
 } from "../contracts/chat-runtime";
-import type { CompareChatRuntimeHistoryTurn } from "../runtime/CompareChatRuntime";
+import type {
+  CompareChatRuntimeHistoryBranch,
+  CompareChatRuntimeHistoryTurn,
+  MainBranchHistoryTurn,
+} from "../runtime/CompareChatRuntime";
 
 export interface CreateMainBranchHistoryTurnsOptions<
   TMessage extends Message = Message,
@@ -99,12 +103,12 @@ export function createMainBranchHistoryTurns<
   TMessage,
   TTurnMetadata,
   TBranchMetadata
->): CompareChatRuntimeHistoryTurn<
+>): MainBranchHistoryTurn<
   TMessage,
   TTurnMetadata,
   TBranchMetadata
 >[] {
-  const turns: CompareChatRuntimeHistoryTurn<
+  const turns: MainBranchHistoryTurn<
     TMessage,
     TTurnMetadata,
     TBranchMetadata
@@ -174,6 +178,61 @@ export function createMainBranchHistoryTurns<
   flushActiveTurn();
 
   return turns;
+}
+
+export interface HistorySource<TMessage extends Message = Message> {
+  sourceBranchId: string;
+  messages: readonly TMessage[];
+}
+
+export interface CreateMultiBranchHistoryTurnsOptions<TMessage extends Message = Message> {
+  /** Use a shared question key when the agents have different message IDs. */
+  createTurnId?: HistoryTurnIdFactory<TMessage>;
+  /** A matching answer retains the entire secondary branch, including its tool and activity messages. */
+  isAnswerMessage?: (message: TMessage) => boolean;
+}
+
+/** The first source owns question order. Additional sources join by turn ID, never by position. */
+export function createMultiBranchHistoryTurns<TMessage extends Message = Message>(
+  sources: readonly HistorySource<TMessage>[],
+  { createTurnId, isAnswerMessage = defaultIsAnswerMessage }: CreateMultiBranchHistoryTurnsOptions<TMessage> = {},
+): CompareChatRuntimeHistoryTurn<TMessage>[] {
+  const [primary, ...others] = sources;
+  if (!primary) return [];
+
+  const main = createMainBranchHistoryTurns({ ...primary, createTurnId });
+  if (!others.length) return main;
+
+  const replies = new Map<string, CompareChatRuntimeHistoryBranch[]>();
+  for (const source of others) {
+    const answers = new Set(source.messages.filter(isAnswerMessage).map((message) => message.id));
+    const turns = createMainBranchHistoryTurns({ ...source, createTurnId });
+    for (const { id, inputMessage, messageIds } of turns) {
+      if (!messageIds.some((messageId) => answers.has(messageId))) continue;
+      const branches = replies.get(id) ?? [];
+      branches.push({ sourceBranchId: source.sourceBranchId, inputMessageId: inputMessage?.id, messageIds });
+      replies.set(id, branches);
+    }
+  }
+
+  return main.map((turn) => {
+    const branches = replies.get(turn.id);
+    if (!branches) return turn;
+    return {
+      id: turn.id,
+      inputMessage: turn.inputMessage,
+      branches: [
+        { sourceBranchId: primary.sourceBranchId, messageIds: turn.messageIds },
+        ...branches,
+      ],
+    };
+  });
+}
+
+function defaultIsAnswerMessage(message: Message) {
+  if (message.role !== "assistant" || message.toolCalls?.length) return false;
+  if ("status" in message && message.status === "error") return false;
+  return Boolean(message.content?.trim());
 }
 
 const defaultIsInputMessage: HistoryInputMessagePredicate = (message) =>

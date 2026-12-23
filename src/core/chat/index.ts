@@ -31,7 +31,9 @@ export {
 } from "./runtime/CompareChatRuntime";
 export type {
   ChatInputMessageFactory,
+  CompareChatRuntimeHistoryBranch,
   CompareChatRuntimeHistoryTurn,
+  MainBranchHistoryTurn,
   CompareChatRuntimeOptions,
 } from "./runtime/CompareChatRuntime";
 export {
@@ -69,9 +71,12 @@ export { removeLastTurn } from "./operations/turns";
 
 export {
   createMainBranchHistoryTurns,
+  createMultiBranchHistoryTurns,
 } from "./history/createMainBranchHistoryTurns";
 export type {
   CreateMainBranchHistoryTurnsOptions,
+  CreateMultiBranchHistoryTurnsOptions,
+  HistorySource,
   HistoryBranchMessageContext,
   HistoryBranchMessagePredicate,
   HistoryBranchMetadataFactory,

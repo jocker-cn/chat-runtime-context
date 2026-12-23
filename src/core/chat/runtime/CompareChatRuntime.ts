@@ -55,23 +55,49 @@ export interface CompareChatRuntimeOptions<
   ) => TBranchMetadata | undefined;
 }
 
-export interface CompareChatRuntimeHistoryTurn<
+interface HistoryTurnInput<TMessage extends Message, TTurnMetadata extends ChatMetadata> {
+  id: string;
+  inputMessage?: TMessage;
+  inputMessageId?: string;
+  createdAt?: number;
+  metadata?: TTurnMetadata;
+}
+
+export interface CompareChatRuntimeHistoryBranch<
+  TBranchMetadata extends ChatMetadata = ChatMetadata,
+> {
+  sourceBranchId: string;
+  /** The user message ID in this source, if different from the shared input. */
+  inputMessageId?: string;
+  /** IDs projected from this source's messageReader, in the same way as a live branch. */
+  messageIds: readonly string[];
+  branchLabel?: string;
+  branchMetadata?: TBranchMetadata;
+  /** Specify on at most one branch. With no selection, all answers stay visible. */
+  selection?: ChatBranchSelectionInput<TBranchMetadata>;
+}
+
+export interface MainBranchHistoryTurn<
   TMessage extends Message = Message,
   TTurnMetadata extends ChatMetadata = ChatMetadata,
   TBranchMetadata extends ChatMetadata = ChatMetadata,
-> {
-  id: string;
+> extends HistoryTurnInput<TMessage, TTurnMetadata>,
+    Omit<CompareChatRuntimeHistoryBranch<TBranchMetadata>, "sourceBranchId" | "inputMessageId"> {
+  /** Defaults to the first source for single-branch history. */
   sourceBranchId?: string;
-  inputMessage?: TMessage;
-  inputMessageId?: string;
-  /** IDs projected from the matching Source messageReader. */
-  messageIds: readonly string[];
-  createdAt?: number;
-  metadata?: TTurnMetadata;
-  branchLabel?: string;
-  branchMetadata?: TBranchMetadata;
-  selection?: ChatBranchSelectionInput<TBranchMetadata>;
+  branches?: never;
 }
+
+export type CompareChatRuntimeHistoryTurn<
+  TMessage extends Message = Message,
+  TTurnMetadata extends ChatMetadata = ChatMetadata,
+  TBranchMetadata extends ChatMetadata = ChatMetadata,
+> =
+  | MainBranchHistoryTurn<TMessage, TTurnMetadata, TBranchMetadata>
+  | (HistoryTurnInput<TMessage, TTurnMetadata> & {
+      /** One question, with answers in display order. */
+      branches: readonly CompareChatRuntimeHistoryBranch<TBranchMetadata>[];
+    });
 
 interface ActiveBranchRun<
   TInput,
@@ -556,16 +582,13 @@ export class CompareChatRuntime<
       const branch = this.snapshot.branchesById[branchId];
       if (!branch) return [];
 
+      const sourceInputId = branch.anchorMessageId ?? inputMessageId;
       const messageScope = this.branchMessageScopesById.get(branchId);
       const ownsInput = messageScope
-        ? messageScope
-            .getMessageIds({ includeInput: true })
-            .has(inputMessageId)
-        : branch.messageReader
-            .getMessages()
-            .some((message) => message.id === inputMessageId);
+        ? messageScope.getMessageIds({ includeInput: true }).has(sourceInputId)
+        : branch.messageReader.getMessages().some((message) => message.id === sourceInputId);
 
-      return ownsInput ? [{ branchId, messageIds: [inputMessageId] }] : [];
+      return ownsInput ? [{ branchId, messageIds: [sourceInputId] }] : [];
     });
 
     await this.deleteOwnedMessages(turn, removals);
@@ -581,7 +604,7 @@ export class CompareChatRuntime<
     const branchesById = { ...this.snapshot.branchesById };
     turn.branchIds.forEach((branchId) => {
       const branch = branchesById[branchId];
-      if (branch?.anchorMessageId === inputMessageId) {
+      if (branch?.anchorMessageId !== undefined) {
         branchesById[branchId] = {
           ...branch,
           anchorMessageId: undefined,
@@ -856,114 +879,106 @@ export class CompareChatRuntime<
       TBranchMetadata
     >[],
   ) {
-    const sourceEntries = this.resolveSourceEntries();
+    const sources = new Map(this.sourceEntries.map((entry) => [entry.sourceBranchId, entry]));
     const turnIds = [...this.snapshot.turnIds];
     const turnsById = { ...this.snapshot.turnsById };
     const branchesById = { ...this.snapshot.branchesById };
     const seenTurnIds = new Set(turnIds);
     const seenBranchIds = new Set(Object.keys(branchesById));
-    const historyEntries = historyTurns.map((historyTurn) => {
-      if (seenTurnIds.has(historyTurn.id)) {
-        throw new Error(`History turn "${historyTurn.id}" is duplicated.`);
+
+    // Validate the entire transcript before creating scopes that subscribe to source readers.
+    const historyEntries = historyTurns.map((turn) => {
+      if (seenTurnIds.has(turn.id)) {
+        throw new Error(`History turn "${turn.id}" is duplicated.`);
+      }
+      seenTurnIds.add(turn.id);
+
+      const branches = turn.branches ?? [
+        { ...turn, sourceBranchId: turn.sourceBranchId ?? this.sourceEntries[0]!.sourceBranchId },
+      ];
+      if (!branches.length) {
+        throw new Error(`History turn "${turn.id}" requires at least one branch.`);
+      }
+      if (branches.filter((branch) => branch.selection).length > 1) {
+        throw new Error(`History turn "${turn.id}" has multiple selected branches.`);
       }
 
-      const sourceEntry = historyTurn.sourceBranchId
-        ? sourceEntries.find(
-            (entry) => entry.sourceBranchId === historyTurn.sourceBranchId,
-          )
-        : sourceEntries[0];
+      const entries = branches.map((branch) => {
+        const sourceEntry = sources.get(branch.sourceBranchId);
+        if (!sourceEntry) {
+          throw new Error(
+            `Cannot initialize history turn "${turn.id}" without a matching source.`,
+          );
+        }
 
-      if (!sourceEntry) {
-        throw new Error(
-          `Cannot initialize history turn "${historyTurn.id}" without a matching source.`,
-        );
-      }
-
-      const branchId = createRuntimeBranchId(
-        historyTurn.id,
-        sourceEntry.sourceBranchId,
-      );
-      if (seenBranchIds.has(branchId)) {
-        throw new Error(`History branch "${branchId}" is duplicated.`);
-      }
-
-      seenTurnIds.add(historyTurn.id);
-      seenBranchIds.add(branchId);
-      return { historyTurn, sourceEntry, branchId };
+        const branchId = createRuntimeBranchId(turn.id, sourceEntry.sourceBranchId);
+        if (seenBranchIds.has(branchId)) {
+          throw new Error(`History branch "${branchId}" is duplicated.`);
+        }
+        seenBranchIds.add(branchId);
+        return { branch, branchId, sourceEntry };
+      });
+      return { turn, entries };
     });
 
-    historyEntries.forEach(({ historyTurn, sourceEntry, branchId }) => {
-      const inputMessageId =
-        historyTurn.inputMessage?.id ?? historyTurn.inputMessageId;
-      const sourceMessageReader = sourceEntry.source.source.messageReader;
-      const inputMessage =
-        historyTurn.inputMessage ??
-        (inputMessageId
-          ? sourceMessageReader
-              ?.getMessages()
-              .find((message) => message.id === inputMessageId)
-          : undefined);
-      const messageScope = sourceMessageReader
-        ? this.getMessageHub(sourceMessageReader).createScope({
-            id: branchId,
-            context: {
-              threadId: this.snapshot.threadId,
-              turnId: historyTurn.id,
-              branchId,
-              anchorMessageId: inputMessageId,
-            },
-            selector: sourceEntry.source.source.selectMessages,
-            inputMessageIds: inputMessageId ? [inputMessageId] : [],
-            messageIds: historyTurn.messageIds,
-          })
-        : undefined;
-      const messageReader =
-        messageScope ?? createMessageStore<TMessage>();
-      const sourceId =
-        sourceEntry.source.sourceId ??
-        sourceEntry.source.source.id ??
-        sourceEntry.sourceBranchId;
+    for (const { turn, entries } of historyEntries) {
+      const inputMessageId = turn.inputMessage?.id ?? turn.inputMessageId;
+      let inputMessage = turn.inputMessage;
+      for (const { branch, branchId, sourceEntry } of entries) {
+        const { source } = sourceEntry;
+        const reader = source.source.messageReader;
+        const anchorMessageId = branch.inputMessageId ?? inputMessageId;
+        if (!inputMessage && inputMessageId && anchorMessageId === inputMessageId) {
+          inputMessage = reader?.getMessages().find((message) => message.id === inputMessageId);
+        }
+        const messageScope = reader
+          ? this.getMessageHub(reader).createScope({
+              id: branchId,
+              context: {
+                threadId: this.snapshot.threadId,
+                turnId: turn.id,
+                branchId,
+                anchorMessageId,
+              },
+              selector: source.source.selectMessages,
+              inputMessageIds: anchorMessageId ? [anchorMessageId] : [],
+              messageIds: branch.messageIds,
+            })
+          : undefined;
 
-      this.branchSourcesById.set(branchId, sourceEntry.source);
-      if (messageScope) {
-        this.branchMessageScopesById.set(branchId, messageScope);
+        this.branchSourcesById.set(branchId, source);
+        if (messageScope) {
+          this.branchMessageScopesById.set(branchId, messageScope);
+        }
+        branchesById[branchId] = {
+          id: branchId,
+          turnId: turn.id,
+          label: branch.branchLabel ?? source.label ?? source.source.label,
+          sourceId: source.sourceId ?? source.source.id ?? sourceEntry.sourceBranchId,
+          anchorMessageId,
+          messageReader: messageScope ?? createMessageStore<TMessage>(),
+          selectMessages: messageScope ? undefined : source.source.selectMessages,
+          status: "completed",
+          metadata: branch.branchMetadata ?? (source.metadata as TBranchMetadata | undefined),
+        };
       }
-      turnIds.push(historyTurn.id);
-      turnsById[historyTurn.id] = {
-        id: historyTurn.id,
+
+      const selected = entries.find(({ branch }) => branch.selection);
+      const branchIds = entries.map(({ branchId }) => branchId);
+      turnIds.push(turn.id);
+      turnsById[turn.id] = {
+        id: turn.id,
         inputMessage,
         inputMessageId,
-        branchIds: [branchId],
-        selectedBranchId: branchId,
-        selection: historyTurn.selection
-          ? {
-              ...historyTurn.selection,
-              branchId,
-              selectedAt: Date.now(),
-            }
+        branchIds,
+        selectedBranchId: selected?.branchId ?? (branchIds.length === 1 ? branchIds[0] : undefined),
+        selection: selected
+          ? { ...selected.branch.selection, branchId: selected.branchId, selectedAt: Date.now() }
           : undefined,
-        createdAt: historyTurn.createdAt ?? Date.now(),
-        metadata: historyTurn.metadata,
+        createdAt: turn.createdAt ?? Date.now(),
+        metadata: turn.metadata,
       };
-      branchesById[branchId] = {
-        id: branchId,
-        turnId: historyTurn.id,
-        label:
-          historyTurn.branchLabel ??
-          sourceEntry.source.label ??
-          sourceEntry.source.source.label,
-        sourceId,
-        anchorMessageId: inputMessageId,
-        messageReader,
-        selectMessages: messageScope
-          ? undefined
-          : sourceEntry.source.source.selectMessages,
-        status: "completed",
-        metadata:
-          historyTurn.branchMetadata ??
-          (sourceEntry.source.metadata as TBranchMetadata | undefined),
-      };
-    });
+    }
 
     this.commitSnapshot({
       ...this.snapshot,
