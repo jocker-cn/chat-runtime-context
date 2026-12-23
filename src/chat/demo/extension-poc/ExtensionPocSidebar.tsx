@@ -1,8 +1,14 @@
 import {useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode} from "react";
 import {chatData, type PocChatSession} from "./chatHistory";
+import type {ChatExample} from "./useChatSession";
 import styles from "./ExtensionPocPage.module.css";
 
-export type ChatDestination = {kind: "session"; id: string} | {kind: "empty"} | {kind: "example"};
+export type ChatDestination = {kind: "session"; id: string} | {kind: "empty"} | {kind: "example"; id: ChatExample};
+
+const examples = [
+    {id: "chart", label: "图表示例", icon: "M2 2v12h12M5 10l3-4 2 2 4-5"},
+    {id: "release", label: "两轮对话示例", icon: "M2 2.5h12v9H7l-4 2.5v-2.5H2zM5 5.5h6M5 8.5h4"},
+] as const;
 
 export function ExtensionPocSidebar({selection, settings, onSelectSession, onOpenSettings, canNavigate, sidebarTools}: {
     sidebarTools?: (collapsed: boolean) => ReactNode;
@@ -49,17 +55,19 @@ export function ExtensionPocSidebar({selection, settings, onSelectSession, onOpe
                             {!collapsed && "插件管理"}
                         </button>
                         {sidebarTools?.(collapsed)}
-                        <button type="button" aria-label="图表示例" title={collapsed ? "图表示例" : undefined}
-                                aria-current={!settings && selection?.kind === "example" ? "page" : undefined}
-                                onClick={() => onSelectSession({kind: "example"})}>
-                            <span className={styles.featureIcon} aria-hidden="true">
-                                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"
-                                     strokeLinecap="round" strokeLinejoin="round">
-                                    <path d="M2 2v12h12M5 10l3-4 2 2 4-5"/>
-                                </svg>
-                            </span>
-                            {!collapsed && <>图表示例<small aria-hidden="true">本地</small></>}
-                        </button>
+                        {examples.map(({id, label, icon}) => (
+                            <button key={id} type="button" aria-label={label} title={collapsed ? label : undefined}
+                                    aria-current={!settings && selection?.kind === "example" && selection.id === id ? "page" : undefined}
+                                    onClick={() => onSelectSession({kind: "example", id})}>
+                                <span className={styles.featureIcon} aria-hidden="true">
+                                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"
+                                         strokeLinecap="round" strokeLinejoin="round">
+                                        <path d={icon}/>
+                                    </svg>
+                                </span>
+                                {!collapsed && <>{label}<small aria-hidden="true">本地</small></>}
+                            </button>
+                        ))}
                     </nav>
                 )}
             />

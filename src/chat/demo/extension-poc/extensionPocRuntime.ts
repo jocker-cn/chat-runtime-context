@@ -6,6 +6,7 @@ import {
   clearErrorMessagesBeforeSend,
   createChatRuntimeQueueTarget,
   createMainBranchHistoryTurns,
+  createMultiBranchHistoryTurns,
   createQueueScheduler,
   createSubmissionQueue,
   type AssistantErrorMessageInput,
@@ -30,10 +31,15 @@ export interface ChatSubmission {
   commandDraft?: CommandDraft;
 }
 
+export type ChatHistory = readonly DemoMessage[] | {
+  agentA: readonly DemoMessage[];
+  agentB?: readonly DemoMessage[];
+};
+
 export interface ExtensionPocRuntimeOptions {
   sseUrl?: string;
   threadId?: string;
-  history?: readonly DemoMessage[];
+  history?: ChatHistory;
 }
 
 export interface ExtensionPocRuntimeController {
@@ -85,17 +91,24 @@ class SessionRuntime implements ExtensionPocRuntimeController {
   readonly scheduler: QueueScheduler<ChatSubmission>;
 
   constructor({ threadId = "extension-poc", history = [], sseUrl = "/api/deepseek/chat/stream" }: ExtensionPocRuntimeOptions) {
-    const initial = history.map(this.transcript.compact);
+    const { agentA, agentB } = "agentA" in history ? history : { agentA: history };
+    const initial = agentA.map(this.transcript.compact);
+    const secondary = agentB?.length ? agentB.map(this.transcript.compact) : undefined;
     const sources = [
       this.createSource("agent-a", "Agent A", sseUrl, threadId, initial),
-      this.createSource("agent-b", "Agent B", sseUrl, threadId, initial),
+      this.createSource("agent-b", "Agent B", sseUrl, threadId, secondary ?? initial),
     ];
     this.runtime = new CompareChatRuntime<ChatInput, DemoMessage>({
       threadId, sources,
       createInputMessage: (input, turnId) => ({
         id: `${turnId}:input`, role: "user", content: typeof input === "string" ? input : input.text,
       }),
-      historyTurns: createMainBranchHistoryTurns({ messages: initial, sourceBranchId: "agent-a" }),
+      historyTurns: secondary
+        ? createMultiBranchHistoryTurns([
+            { sourceBranchId: "agent-a", messages: initial },
+            { sourceBranchId: "agent-b", messages: secondary },
+          ], { createTurnId: (message) => message.clientTurnId ?? message.id })
+        : createMainBranchHistoryTurns({ messages: initial, sourceBranchId: "agent-a" }),
     });
     this.scheduler = this.createScheduler();
   }
@@ -105,7 +118,6 @@ class SessionRuntime implements ExtensionPocRuntimeController {
       transport: "sse", url,
       options: {
         agentId: branchId, description: label, threadId: `${threadId}:${branchId}`,
-        // Both renderers start from the visible transcript. The server keeps model context per branch.
         initialMessages: structuredClone(initial), handleRunErrors: true, showWorkflow: true,
         transport: { serializeRun: serializeChatStreamRun },
       },

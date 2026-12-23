@@ -25,7 +25,7 @@ export function ExtensionPocLayout({sidebarTools, ...features}: LayoutProps = {}
         if (!canNavigate()) { return; }
         setChat((current) => {
             if (!reload && current?.kind === destination.kind &&
-                (current.kind !== "session" || destination.kind === "session" && current.id === destination.id)) {
+                (current.kind === "empty" || destination.kind !== "empty" && current.id === destination.id)) {
                 return current;
             }
             return {...destination, key: (current?.key ?? 0) + 1};
@@ -49,7 +49,7 @@ export function ExtensionPocLayout({sidebarTools, ...features}: LayoutProps = {}
             <div className={styles.contentArea}>
                 <div hidden={settings} className={styles.conversationArea}>
                     {chat && <ExtensionPocPage {...features} key={chat.key} sessionId={chat.kind === "session" ? chat.id : undefined}
-                                               example={chat.kind === "example"} onCreated={onCreated}/>}
+                                               example={chat.kind === "example" ? chat.id : undefined} onCreated={onCreated}/>}
                 </div>
                 <section className={styles.settingsPage} aria-label="插件管理页面" hidden={!settings}>
                     {visited && <PluginSettings workspace={getPluginWorkspace(pocResources)} active={settings}

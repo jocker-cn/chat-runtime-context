@@ -5,6 +5,7 @@ import {
   CompareChatRuntime,
   SingleAgentRuntime,
   createInitialChatRuntimeSnapshot,
+  createMessageStore,
   type AnswerSource,
   type ChatRunHandle,
   type ChatSourceRunContext,
@@ -109,6 +110,124 @@ describe("CompareChatRuntime source invariants", () => {
       runtime.getSnapshot().branchesById[handle.branchIds[0]].status,
     ).toBe("cancelled");
     await runtime.dispose();
+  });
+});
+
+describe("CompareChatRuntime history", () => {
+  it("shares one generated turn ID across both live sources", async () => {
+    const contexts: ChatSourceRunContext[] = [];
+    const runtime = new CompareChatRuntime<string, Message>({
+      createInputMessage,
+      sources: ["a", "b"].map((id) => ({ source: {
+        id,
+        async *run(_input: string, context: ChatSourceRunContext) {
+          contexts.push(context);
+          yield { type: "branch-completed" as const };
+        },
+      } })),
+    });
+    const handle = await runtime.send("Compare");
+    expect(contexts.map((context) => context.turnId)).toEqual([handle.turnId, handle.turnId]);
+    expect(contexts.map((context) => context.branchId)).toEqual(handle.branchIds);
+    await runtime.dispose();
+  });
+
+  it("loads mixed history in branch order and isolates identical message IDs across agents", async () => {
+    const question = createInputMessage("Compare", "pair");
+    const a = createMessageStore<Message>([
+      { id: "old", role: "assistant", content: "Earlier" },
+      question,
+      { id: "reply", role: "assistant", content: "A" },
+    ]);
+    const b = createMessageStore<Message>([
+      { id: "reply", role: "assistant", content: "B" },
+    ]);
+    const run = vi.fn();
+    const deleteMessages = vi.fn();
+    const runtime = new CompareChatRuntime<string, Message>({
+      createInputMessage,
+      sources: [
+        { branchId: "a", source: { id: "agent-a", messageReader: a, run } },
+        { branchId: "b", source: { id: "agent-b", messageReader: b, run, deleteMessages } },
+      ],
+      historyTurns: [
+        { id: "first", messageIds: ["old"], selection: { score: 1 } },
+        {
+          id: "pair", inputMessageId: question.id, createdAt: 42,
+          branches: [
+            { sourceBranchId: "b", messageIds: ["reply"], branchLabel: "Second" },
+            { sourceBranchId: "a", messageIds: ["reply"], branchMetadata: { saved: true } },
+          ],
+        },
+      ],
+    });
+
+    const { turnIds, turnsById, branchesById, status } = runtime.getSnapshot();
+    expect(run).not.toHaveBeenCalled();
+    expect(status).toBe("idle");
+    expect(turnIds).toEqual(["first", "pair"]);
+    expect(turnsById.first).toMatchObject({
+      selectedBranchId: "first:a", selection: { branchId: "first:a", score: 1 },
+    });
+    expect(turnsById.pair).toMatchObject({
+      inputMessage: question, createdAt: 42, branchIds: ["pair:b", "pair:a"],
+    });
+    expect(turnsById.pair.selectedBranchId).toBeUndefined();
+    expect(branchesById["pair:b"]).toMatchObject({ label: "Second", status: "completed" });
+    expect(branchesById["pair:a"].metadata).toEqual({ saved: true });
+    const messages = (id: string) => branchesById[id].messageReader.getMessages();
+    expect(messages("first:a")).toMatchObject([{ content: "Earlier" }]);
+    expect(messages("pair:a")).toMatchObject([{ content: "A" }]);
+    expect(messages("pair:b")).toMatchObject([{ content: "B" }]);
+    await runtime.removeBranchResponse("pair", "pair:b");
+    expect(deleteMessages).toHaveBeenCalledWith(["reply"], expect.objectContaining({ sourceId: "agent-b" }));
+    expect(messages("pair:b")).toEqual([]);
+    expect(messages("pair:a")).toMatchObject([{ content: "A" }]);
+    await runtime.dispose();
+  });
+
+  it("restores a saved selection among three sources", async () => {
+    const ids = ["a", "b", "c"];
+    const runtime = new CompareChatRuntime<string, Message>({
+      createInputMessage,
+      sources: ids.map((id) => ({ source: new FiniteAnswerSource(id) })),
+      historyTurns: [{
+        id: "past",
+        branches: ids.map((sourceBranchId) => ({
+          sourceBranchId, messageIds: [],
+          selection: sourceBranchId === "b" ? { score: 1 } : undefined,
+        })),
+      }],
+    });
+    expect(runtime.getSnapshot().turnsById.past).toMatchObject({
+      branchIds: ["past:a", "past:b", "past:c"],
+      selectedBranchId: "past:b",
+      selection: { branchId: "past:b", score: 1 },
+    });
+    await runtime.dispose();
+  });
+
+  const a = { sourceBranchId: "a", messageIds: ["reply"] };
+  it.each([
+    { branches: [], error: "at least one branch" },
+    { branches: [a, a], error: "duplicated" },
+    { branches: [a, { ...a, sourceBranchId: "missing" }], error: "matching source" },
+    {
+      branches: [{ ...a, selection: {} }, { ...a, sourceBranchId: "b", selection: {} }],
+      error: "multiple selected branches",
+    },
+  ])("validates history before subscribing to any source ($error)", ({ branches, error }) => {
+    const reader = createMessageStore();
+    const subscribe = vi.spyOn(reader, "subscribe");
+    expect(() => new CompareChatRuntime<string, Message>({
+      createInputMessage,
+      sources: ["a", "b"].map((id) => ({ source: { id, messageReader: reader, run: vi.fn() } })),
+      historyTurns: [
+        { id: "valid", messageIds: [] },
+        { id: "invalid", branches },
+      ],
+    })).toThrow(error);
+    expect(subscribe).not.toHaveBeenCalled();
   });
 });
 

@@ -15,6 +15,7 @@ import * as pocRuntime from "../../../src/chat/demo/extension-poc/extensionPocRu
 import { WorkbenchStore, type WorkerRequest } from "../../../src/features/workbench";
 import { processChart, type ChartTask } from "../../../src/features/message-chart/chartTask";
 import { chatData } from "../../../src/chat/demo/extension-poc/chatHistory";
+import { createReleaseRiskHistory } from "../../../src/chat/demo/releaseRiskHistory";
 import { createMockChatData as createMemoryChatSessionRepository } from "./chatHistoryFixture";
 import { pocResources } from "../../../src/chat/demo/extension-poc/plugins/resources";
 import * as config from "../../../src/features/plugin-management/settings/pluginWorkspace";
@@ -647,7 +648,7 @@ describe("ExtensionPocPage", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(sidebar.queryByRole("region", { name: "聊天历史" })).toBeNull();
     expect(sidebar.queryByRole("button", { name: "发布风险讨论" })).toBeNull();
-    for (const name of ["新建对话", "插件管理", "图表示例"]) {
+    for (const name of ["新建对话", "插件管理", "图表示例", "两轮对话示例"]) {
       expect(button(name).textContent).toBe("");
       expect(button(name).title).toBe(name);
       expect(button(name).querySelector("svg")).toBeTruthy();
@@ -861,6 +862,29 @@ describe("empty chat and local controls", () => {
     await screen.findByRole("button", { name: "发布风险讨论" });
     expect(input.textContent).toBe("保留输入");
     expect(FakeSse.requests).toHaveLength(0);
+  });
+
+  it("shows all local release risk answers in two turns without sending or saving", async () => {
+    vi.mocked(chatData.listSessions).mockResolvedValue([]);
+    const network = vi.fn();
+    vi.stubGlobal("fetch", network);
+    render(<ExtensionPocLayout/>);
+    await editor();
+    click("图表示例");
+    click("两轮对话示例");
+    const chat = await screen.findByRole("region", { name: "聊天：发布风险讨论" });
+    const { agentA, agentB = [] } = createReleaseRiskHistory();
+    const answers = new Set([...agentA, ...agentB].filter((m) => m.role === "assistant").map((m) => m.id));
+    const cards = Array.from(chat.querySelectorAll<HTMLElement>("[data-message-id]"));
+    expect(cards.map((card) => card.dataset.messageId).sort()).toEqual([...answers].sort());
+    expect(chat.querySelectorAll("[data-turn-id]")).toHaveLength(2);
+    expect(network).not.toHaveBeenCalled();
+    expect(send().disabled).toBe(true);
+    click("图表示例");
+    expect(screen.getByRole("region", { name: "聊天：图表示例" })).toBeTruthy();
+    expect(chat.isConnected).toBe(false);
+    for (const method of [chatData.getHistory, chatData.getSession, chatData.createSession,
+      chatData.renameSession, chatData.saveHistory]) expect(method).not.toHaveBeenCalled();
   });
 
   it("opens the chart sample independently of history, writes its exact selection to a local draft and keeps both workbenches", async () => {

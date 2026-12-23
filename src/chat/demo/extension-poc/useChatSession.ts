@@ -1,27 +1,22 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react";
-import type { DemoMessage } from "../demoMessage";
+import { createReleaseRiskHistory } from "../releaseRiskHistory";
 import { chartExample } from "./chartExample";
 import { chatData, type PocChatSession } from "./chatHistory";
-import { createExtensionPocRuntime, type ChatSubmission, type ExtensionPocRuntimeController } from "./extensionPocRuntime";
+import { createExtensionPocRuntime, type ChatHistory, type ChatSubmission, type ExtensionPocRuntimeController } from "./extensionPocRuntime";
+
+export type ChatExample = "chart" | "release";
 
 export interface ChatPageProps {
   defaultSecondaryEnabled?: boolean;
   sessionId?: string;
-  example?: boolean;
+  example?: ChatExample;
   onCreated?(id: string): void;
 }
 
-type Session = PocChatSession & { messages: DemoMessage[] };
+type Session = PocChatSession & { messages: ChatHistory };
 type Controller = ExtensionPocRuntimeController;
 type Report = (message: string) => void;
 type Enqueue = (id: string, message: ChatSubmission) => void;
-
-function initialSession({ sessionId, example }: ChatPageProps) {
-  if (sessionId) { return; }
-  return example
-    ? { id: "chart-example", title: "图表示例", messages: chartExample() }
-    : { id: "empty-draft", title: "新对话", messages: [] };
-}
 
 function loadHistory(id: string, accept: (session: Session) => void, report: Report) {
   let active = true;
@@ -36,8 +31,13 @@ function loadHistory(id: string, accept: (session: Session) => void, report: Rep
 
 function useHistory(props: ChatPageProps) {
   const { sessionId, example } = props;
-  const threadId = sessionId ?? (example ? "chart-example" : "empty-draft");
-  const [session, setSession] = useState<Session | undefined>(() => initialSession(props));
+  const threadId = sessionId ?? (example ? `${example}-example` : "empty-draft");
+  const [session, setSession] = useState<Session | undefined>(() => {
+    if (sessionId) { return; }
+    if (example === "release") { return { id: threadId, title: "发布风险讨论", messages: createReleaseRiskHistory() }; }
+    if (example === "chart") { return { id: threadId, title: "图表示例", messages: chartExample() }; }
+    return { id: threadId, title: "新对话", messages: [] };
+  });
   const [historyError, report] = useState("");
   const [reload, setReload] = useState(0);
   useEffect(() => {
@@ -76,7 +76,7 @@ function persistHistory(id: string, controller: Controller, report: Report) {
   };
 }
 
-function useSessionRuntime(threadId: string, history: DemoMessage[] | undefined, sessionId: string | undefined, report: Report) {
+function useSessionRuntime(threadId: string, history: ChatHistory | undefined, sessionId: string | undefined, report: Report) {
   const sseUrl = import.meta.env.VITE_COPILOT_SSE_URL;
   const controller = useMemo(() => createExtensionPocRuntime({ threadId, history, sseUrl }), [threadId, history, sseUrl]);
   const owner = useRef<Controller | null>(null);
@@ -125,7 +125,7 @@ async function startSession(first: FirstSend, owner: RefObject<Controller | null
   return { ...metadata, messages };
 }
 
-function useHandoff(sessionId: string | undefined, history: DemoMessage[] | undefined, enqueue: Enqueue) {
+function useHandoff(sessionId: string | undefined, history: ChatHistory | undefined, enqueue: Enqueue) {
   const first = useRef<FirstSend>({});
   const handoff = useEffectEvent(enqueue);
   useEffect(() => {

@@ -619,7 +619,7 @@ function handleDemoAgUiLifecycleNotification(
   // TODO: Forward normalized AG-UI lifecycle notifications to business Zustand actions.
 }
 
-function createSourceAMockHistory(): DemoMessage[] {
+export function createSourceAMockHistory(): DemoMessage[] {
   return [
     {
       id: "history-a-1:user",

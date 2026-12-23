@@ -9,6 +9,7 @@ export interface DemoMessageAction {
 
 export type DemoMessage = Message & {
   actions?: readonly DemoMessageAction[];
+  clientTurnId?: string;
   referencedMessageId?: string;
   commandDraft?: CommandDraft;
   status?: string;

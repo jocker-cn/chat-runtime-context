@@ -153,6 +153,30 @@ describe("extension-poc branch errors", () => {
 });
 
 describe("extension-poc session runtime", () => {
+  it("restores distinct answers immediately and removes each source's own input without a run", async () => {
+    const agentA = createInitialChatHistory().slice(0, 2);
+    agentA[0].clientTurnId = "pair";
+    const agentB = [
+      { ...agentA[0], id: "other-question" },
+      { id: agentA[1].id, role: "assistant" as const, content: "Alternative answer" },
+    ];
+    const controller = createExtensionPocRuntime({ history: { agentA, agentB } });
+    controllers.push(controller);
+    const { status, turnsById, branchesById } = controller.runtime.getSnapshot();
+    expect(status).toBe("idle");
+    expect(turnsById.pair.branchIds.map((id) => branchesById[id].messageReader.getMessages()))
+      .toEqual([[agentA[1]], [agentB[1]]]);
+    expect(controller.readHistory()).toEqual(agentA);
+    const branches = turnsById.pair.branchIds.map((id) => branchesById[id]);
+    expect(branches.map((branch) => branch.anchorMessageId)).toEqual([agentA[0].id, agentB[0].id]);
+    await controller.runtime.removeTurnInput("pair");
+    for (const branch of branches) {
+      const reader = branch.metadata?.liveMessageReader as { getMessages(): readonly unknown[] };
+      expect(reader.getMessages()).toEqual(branch.messageReader.getMessages());
+    }
+    expect(FakeSse.requests).toHaveLength(0);
+  });
+
   it("records native event data independently and resolves each branch's own response ID", async () => {
     const { controller, handle, a, b } = await startChat();
     a.message({ event: "thinking_started", message: { id: "think-a" } });

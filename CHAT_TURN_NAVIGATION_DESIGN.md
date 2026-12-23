@@ -1892,6 +1892,7 @@ const unregister = catalog.register(research, {
 
 - `GET/POST /api/workspace/sessions` 查询和新建会话。`GET /sessions/{id}` 与 `GET/PUT /sessions/{id}/messages` 分离目录和可见历史，`PUT /sessions/{id}/title` 更新标题。每个会话按顺序保存，未加载完成时不回写，版本冲突保护其他页面的新消息。
 - [页面数据访问](src/chat/demo/extension-poc/chatHistory.ts)只收发普通数据。聊天页恢复 Agent A 主历史，包括命令快照、引用与工具卡片。切换设置保留当前聊天，切换会话释放旧 Runtime。模型按 `threadId` 独立追加消息，默认读取最近 10 条。
+- [CompareChatRuntime](src/core/chat/runtime/CompareChatRuntime.ts) 的 `historyTurns` 兼容单分支 `messageIds`。多分支按同一个问题组织 `branches`，每项用 `sourceBranchId` 和 `messageIds` 从对应 Agent 的消息中读取回答。未指定 `selection` 时展示全部分支，最多一个分支可带选择记录。`createMultiBranchHistoryTurns(sources, { createTurnId })` 按首个来源的问题顺序关联其他来源。默认按问题消息 ID 匹配，工作台的「两轮对话示例」使用 `message.clientTurnId ?? message.id`，直接加载两份历史。其他来源有非空助手回答时保留该轮的所有消息，只有事件、工具调用或错误时跳过该分支。业务可通过 `isAnswerMessage` 自定义回答判定。
 - 后端通过 Spring Data Redis 的 `StringRedisTemplate` 保存工作区、版本、消息列表和提交去重键。资源与会话不设置过期时间，去重窗口 24 小时。持久化级别取决于 Redis 的部署配置。当前未启用语义检索或独立的 Spring AI 记忆仓库。
 
 ### 23.7 资源与输入框的后续优化
