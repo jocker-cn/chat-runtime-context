@@ -91,4 +91,4 @@
 }
 .draw:hover { background: var(--ui-hover); }
 .stocks { display: flex; flex-direction: column; flex: 1; min-height: 320px; gap: var(--ui-space-4); }
-.stocks header button { font-size: var(--ui-text-md); }
+.stocks header button { border: 0; background: transparent; padding: 0; cursor: pointer; font: inherit; font-size: var(--ui-text-md); }

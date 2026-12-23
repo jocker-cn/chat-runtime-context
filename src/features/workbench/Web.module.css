@@ -3,26 +3,26 @@
 .bar, .bar a {
   display: flex;
   align-items: center;
-  gap: var(--ui-space-1);
+  gap: var(--workbench-space-1, 4px);
   white-space: nowrap;
 }
 .bar {
-  padding: var(--ui-space-3) var(--ui-space-4);
-  gap: var(--ui-space-2);
-  background: var(--ui-sidebar);
-  font-size: var(--ui-text-md);
-  color: var(--ui-text-secondary);
+  padding: var(--workbench-space-3, 12px) var(--workbench-space-4, 16px);
+  gap: var(--workbench-space-2, 8px);
+  background: var(--workbench-sidebar, #f7f7f8);
+  font-size: var(--workbench-text-md, 13px);
+  color: var(--workbench-text-secondary, #50505a);
 }
 .bar span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.bar a { color: var(--ui-reference-text); text-decoration: none; }
+.bar a { color: var(--workbench-reference-text, #265caa); text-decoration: none; }
 .bar a:hover { text-decoration: underline; }
-.web p { font-size: var(--ui-text-md); margin: var(--ui-space-2) var(--ui-space-4); color: var(--ui-text-muted); }
+.web p { font-size: var(--workbench-text-md, 13px); margin: var(--workbench-space-2, 8px) var(--workbench-space-4, 16px); color: var(--workbench-text-muted, #6e6e77); }
 .external {
   display: grid;
   place-items: center;
   margin: auto;
   text-align: center;
-  gap: var(--ui-space-2);
-  padding: var(--ui-space-5);
+  gap: var(--workbench-space-2, 8px);
+  padding: var(--workbench-space-5, 20px);
   overflow-wrap: anywhere;
 }

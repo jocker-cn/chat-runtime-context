@@ -163,6 +163,38 @@ describe("workbench resource lifetime", () => {
     store.dispose();
   });
 
+  it("registers a view and its actions atomically, scopes identical action ids and cleans up only its own tabs", async () => {
+    const store = new WorkbenchStore();
+    const run = vi.fn();
+    const action = { id: "add", label: "Add", run };
+    const resource = { type: "doc", View: () => null, actions: [action] };
+    const empty = store.getSnapshot();
+    expect(() => store.register({ ...resource, actions: [action, action] })).toThrow();
+    expect(store.getSnapshot()).toBe(empty);
+    expect(store.getView("doc")).toBeUndefined();
+
+    const remove = store.register({ ...resource, resolve: ({ id }) => ({ title: "Doc " + id, output: 42 }) });
+    store.register({ ...resource, type: "chart", title: "Chart" });
+    const charts = store.open({ type: "chart", id: "1" });
+    const id = store.open(target("A"));
+    await vi.waitFor(() => expect(store.getSnapshot().tabs.every(tab => tab.status === "ready")).toBe(true));
+    const { tabs, actions } = store.getSnapshot();
+    const document = tabs.find(tab => tab.id === id)!;
+    expect(document).toMatchObject({ title: "Doc A", output: 42 });
+    expect(actions.filter(item => item.when(document))).toHaveLength(1);
+    await store.run(id, actions.find(item => item.when(document))!);
+    expect(run).toHaveBeenCalledOnce();
+    remove();
+    expect(document.signal.aborted).toBe(true);
+    expect(store.getView("doc")).toBeUndefined();
+    expect(store.getSnapshot().actions).toHaveLength(1);
+    expect(store.getSnapshot().tabs.map(tab => tab.id)).toEqual([charts]);
+    store.register(resource);
+    remove();
+    expect(store.getView("doc")).toBe(resource.View);
+    store.dispose();
+  });
+
   it("does not let a stale unregister handle tear down a reinstalled registration", async () => {
     const store = new WorkbenchStore();
     const provider = { type: "doc", views: ["read"], resolve: resolveDoc };

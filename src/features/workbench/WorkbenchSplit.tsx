@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref, type RefObject, type PointerEvent, type KeyboardEvent } from "react";
-import { Workbench } from "./Workbench";
+import { Workbench, type WorkbenchProps } from "./Workbench";
 import type { WorkbenchStore } from "./WorkbenchStore";
 import styles from "./WorkbenchSplit.module.css";
 
@@ -8,7 +8,7 @@ export interface WorkbenchSplitHandle {
   revealMain(): void;
 }
 
-interface SplitProps {
+export interface WorkbenchSplitProps extends Pick<WorkbenchProps, "className" | "slots"> {
   workbench: WorkbenchStore;
   visible: boolean;
   onClose(): void;
@@ -33,7 +33,7 @@ function useSplitSize() {
   return { body, ...size };
 }
 
-function useSplitPanel({ visible, ref, onClose }: SplitProps) {
+function useSplitPanel({ visible, ref, onClose }: WorkbenchSplitProps) {
   const { body, inLayout, narrow } = useSplitSize();
   const [visited, setVisited] = useState(visible);
   const [expanded, setExpanded] = useState(false);
@@ -82,7 +82,7 @@ function ResizeHandle(props: HandleProps) {
 
 type Panel = ReturnType<typeof useSplitPanel>;
 
-function Dock({ id, visible, workbench, panel }: Pick<SplitProps, "id" | "visible" | "workbench"> & { panel: Panel }) {
+function Dock({ id, visible, workbench, panel, slots }: Pick<WorkbenchSplitProps, "id" | "visible" | "workbench" | "slots"> & { panel: Panel }) {
   const [width, setWidth] = useState(46);
   const { expanded, narrow, body, close, visited, setExpanded, inLayout } = panel;
   const overlay = visible && (expanded || narrow);
@@ -92,17 +92,17 @@ function Dock({ id, visible, workbench, panel }: Pick<SplitProps, "id" | "visibl
       if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) { close(); }
     }}>
     {!overlay && <ResizeHandle body={body} width={width} setWidth={setWidth}/>}
-    {(visited || visible) && <Workbench workbench={workbench} visible={visible && inLayout} expanded={expanded}
+    {(visited || visible) && <Workbench workbench={workbench} slots={slots} visible={visible && inLayout} expanded={expanded}
       onExpand={narrow ? undefined : () => setExpanded(!expanded)} onClose={close}/>}
   </aside>;
 }
 
 /** The host decides what to open and when. The split owns sizing and narrow-screen behavior. */
-export function WorkbenchSplit(props: SplitProps) {
+export function WorkbenchSplit(props: WorkbenchSplitProps) {
   const panel = useSplitPanel(props);
   const { id, visible, children, workbench } = props;
-  return <div className={styles.split} ref={panel.body}>
+  return <div className={[styles.split, props.className].filter(Boolean).join(" ")} data-workbench="split" ref={panel.body}>
     <div className={styles.main} inert={visible && (panel.expanded || panel.narrow)}>{children}</div>
-    <Dock id={id} visible={visible} workbench={workbench} panel={panel}/>
+    <Dock id={id} slots={props.slots} visible={visible} workbench={workbench} panel={panel}/>
   </div>;
 }

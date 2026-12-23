@@ -1354,7 +1354,7 @@ Skill 页支持 SKILL.md 表单/源码、配套文件和附件、Markdown/单根
 
 ### 21.2 中性主题与集中 Tokens
 
-`src/theme/tokens.css` 集中维护调色板、语义颜色、字体/字号、间距、圆角、阴影、焦点和禁用状态。页面、Skill 编辑器、输入框、两级工具菜单和工具弹窗只引用语义 tokens，业务 CSS 保留布局与尺寸限制，不分散维护颜色副本。
+`src/theme/tokens.css` 集中维护调色板、语义颜色、字体/字号、间距、圆角、阴影、焦点和禁用状态。页面、Skill 编辑器、输入框、两级工具菜单和工具弹窗只引用语义 tokens，业务 CSS 保留布局与尺寸限制。独立 `features/workbench` 使用带本地默认值的 `--workbench-*`，不加载宿主主题。
 
 新工作台采用 Codex 风格的灰白表面、灰色选中态、深色主按钮与蓝色引用高亮。复用的原 demo 消息卡片仅在新页面根节点范围内覆写，不改变原 demo 配色。后续主题调整集中修改 tokens；新增功能复用这一入口。
 
@@ -2020,6 +2020,7 @@ flowchart TB
 
 | 接口 | 职责 |
 | --- | --- |
+| `register` | [单视图接入](src/features/workbench/README.md)。一次注册资源、组件和该类型的操作，返回统一注销函数。多视图、共享视图和沙箱继续使用下方接口 |
 | `registerProvider` | 按 `type` 声明 `views`、`execution`、快捷项、搜索与可选地址识别。`canOpen` 检查权限，`resolve(target, signal)` 只解析标题、图标和已批准的视图名 |
 | `registerView` | 为本地视图注册组件。组件拥有正文布局，接收 `target`、`output`、`active`、`signal`、`selection`、`setSelection`、`requestOpen` 和 `fail` |
 | `registerSandboxView` | 注册经过宿主审核的 iframe 容器，必须明确配合 `execution.mode = "sandbox"`。实际的 iframe 权限、来源和消息校验由容器实现 |
@@ -2027,6 +2028,8 @@ flowchart TB
 | `registerAction` | 宿主通过 `when` 和 `enabled` 决定动作是否显示和可用。`run(context, signal)` 在点击时重新验证选择，支持异步取消和成功后清空选择 |
 | `open` | 接受 `{ type, id, revision?, at? }`，可传 `{ source, mode, focus }`。同步返回标签 ID，解析与渲染随后完成。`mode: "new"` 强制新开，`focus: false` 不切换当前标签 |
 | `close`、`dispose` | 单页释放与整实例销毁。各注册接口均返回可重复调用的注销函数。注销提供方会关闭其标签并撤销相关操作及计算任务 |
+
+`useWorkbenchLifetime(store, setup)` 按实例初始化。替换注册回调不会重置标签或选区，切换实例和卸载时释放资源。`Workbench` 和 `WorkbenchSplit` 支持 `className` 与工具栏、标签标题、新标签页插槽。
 
 #### 给某种资源单独定义布局
 
@@ -2038,30 +2041,25 @@ import { Workbench, WorkbenchStore } from "./src/features/workbench"
 const reports = new Map([["monthly", "月度报告"]])
 const workbench = new WorkbenchStore()
 
-workbench.registerView("report.detail", ({ target, setSelection }) => (
-  <article>
-    <h2>{reports.get(target.id)}</h2>
-    <button onClick={() => setSelection({ kind: "report", ids: [target.id] })}>
-      选中这份报告
-    </button>
-  </article>
-))
-workbench.registerProvider({
+workbench.register({
   type: "report",
-  views: ["report.detail"],
   shortcuts: [{ title: "月度报告", target: { type: "report", id: "monthly" } }],
   canOpen: ({ id }) => reports.has(id),
-  resolve: ({ id }) => ({ title: reports.get(id)!, view: "report.detail" }),
-})
-workbench.registerAction({
-  id: "copy-title",
-  label: "复制标题",
-  when: ({ target }) => target.type === "report",
-  enabled: ({ target, selection }) => selection?.ids[0] === target.id,
-  run: async ({ target }) => {
-    const title = reports.get(target.id)
-    if (title) await navigator.clipboard.writeText(title)
-  },
+  resolve: ({ id }) => ({ title: reports.get(id)! }),
+  View: ({ target, setSelection }) => (
+    <article>
+      <h2>{reports.get(target.id)}</h2>
+      <button onClick={() => setSelection({ kind: "report", ids: [target.id] })}>
+        选中这份报告
+      </button>
+    </article>
+  ),
+  actions: [{
+    id: "copy-title",
+    label: "复制标题",
+    enabled: ({ target, selection }) => selection?.ids[0] === target.id,
+    run: ({ target }) => navigator.clipboard.writeText(reports.get(target.id)!),
+  }],
 })
 
 export const panel = <Workbench workbench={workbench} />

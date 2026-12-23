@@ -11,8 +11,7 @@ import { getPluginWorkspace, usePluginCatalog } from "../src/features/plugin-man
 import { CommandComposer, CommandMessageContent, PluginStatusBar, toCommandRequest,
   type ComposerApi, type CommandComposerProps } from "../src/features/plugin-command";
 import { stockCommands } from "../src/features/stocks/commands";
-import { Icon } from "../src/features/workbench/Icon";
-import type { WorkbenchStore, WorkbenchViewProps } from "../src/features/workbench";
+import { WorkbenchIconView, type WorkbenchStore, type WorkbenchViewProps } from "../src/features/workbench";
 import chat from "../src/chat/demo/extension-poc/ExtensionPocPage.module.css";
 import styles from "./SideChat.module.css";
 
@@ -20,15 +19,15 @@ import styles from "./SideChat.module.css";
 export function registerSideChat(store: WorkbenchStore) {
   const target = { type: "side-chat", id: "conversation" };
   const entry = { title: "Side chat 侧聊", icon: "chat" as const, target };
-  store.registerView("side-chat", SideChat);
-  store.registerProvider({
-    type: target.type, views: ["side-chat"], shortcuts: [entry], canOpen: item => item.id === target.id,
+  return store.register({
+    type: target.type, View: SideChat, title: entry.title, icon: entry.icon,
+    shortcuts: [entry], canOpen: item => item.id === target.id,
     resolve(_, signal) {
       const threadId = `side-${crypto.randomUUID()}`;
       const controller = createExtensionPocRuntime({ threadId, sseUrl: import.meta.env.VITE_COPILOT_SSE_URL });
       controller.setSecondaryAgentEnabled(false);
       signal.addEventListener("abort", () => { void controller.dispose(); }, { once: true });
-      return { title: entry.title, icon: entry.icon, view: "side-chat", output: controller };
+      return { output: controller };
     },
   });
 }
@@ -82,7 +81,7 @@ function SideChat({ output, active }: WorkbenchViewProps) {
       <ChatRuntimeView runtime={controller.runtime} renderer={demoRenderer} extensions={extensions}
         renderInput={renderInput} classNames={{ root: chat.runtime, branch: chat.branch }}
         empty={<div className={styles.intro}>
-          <Icon name="chat" size={34}/><h2>Side chat</h2>
+          <WorkbenchIconView name="chat" size={34}/><h2>Side chat</h2>
           <p>在这里继续追问，不会打断主对话。</p>
         </div>} loadingIndicator={<p role="status">正在生成回复…</p>}/>
     </div>

@@ -665,6 +665,28 @@ describe("ExtensionPocPage", () => {
     expect(chatData.getHistory).toHaveBeenCalledOnce();
   });
 
+  it("preserves selection across inline Workbench setup changes and cleans up once in StrictMode", async () => {
+    const install = vi.fn();
+    const uninstall = vi.fn();
+    const page = () => <StrictMode><ExtensionPocPage example="chart" registerWorkbench={store => {
+      install(store);
+      return uninstall;
+    }}/></StrictMode>;
+    const view = render(page());
+    fireEvent.click(await screen.findByRole("button", { name: "在工作台打开图表：月度渠道订单量" }));
+    const row = await screen.findByRole("button", { name: "11月" });
+    fireEvent.click(row);
+    view.rerender(page());
+    expect(screen.getByRole("button", { name: "11月" })).toBe(row);
+    expect(row.getAttribute("aria-pressed")).toBe("true");
+    expect(install).toHaveBeenCalledOnce();
+    expect(uninstall).not.toHaveBeenCalled();
+    view.unmount();
+    await Promise.resolve();
+    expect(uninstall).toHaveBeenCalledOnce();
+    expect(install.mock.calls[0]![0].getSnapshot().tabs).toHaveLength(0);
+  });
+
   it("starts narrow with usable icons and keeps the open Workbench tab and selection across toggles", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({matches: query === "(max-width: 700px)"}));
     await renderPage();

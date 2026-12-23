@@ -1,23 +1,23 @@
-.file { padding: var(--ui-space-5); overflow-wrap: anywhere; }
-.file label { display: grid; gap: var(--ui-space-4); font-size: var(--ui-text-title); font-weight: var(--ui-weight-semibold); }
-.file input { width: 100%; font-size: var(--ui-text-md); color: var(--ui-text-secondary); }
+.file { padding: var(--workbench-space-5, 20px); overflow-wrap: anywhere; }
+.file label { display: grid; gap: var(--workbench-space-4, 16px); font-size: var(--workbench-text-title, 17px); font-weight: var(--workbench-weight-semibold, 600); }
+.file input { width: 100%; font-size: var(--workbench-text-md, 13px); color: var(--workbench-text-secondary, #50505a); }
 .file input::file-selector-button {
   font: inherit;
   border: 0;
-  background: var(--ui-primary);
-  color: var(--ui-on-primary);
-  border-radius: var(--ui-radius-pill);
-  padding: var(--ui-space-2) var(--ui-space-4);
-  margin-right: var(--ui-space-2);
+  background: var(--workbench-primary, #17171b);
+  color: var(--workbench-on-primary, #ffffff);
+  border-radius: var(--workbench-radius-pill, 999px);
+  padding: var(--workbench-space-2, 8px) var(--workbench-space-4, 16px);
+  margin-right: var(--workbench-space-2, 8px);
   cursor: pointer;
 }
-.file p { color: var(--ui-text-muted); font-size: var(--ui-text-md); }
-.file [role=alert] { color: var(--ui-danger); }
+.file p { color: var(--workbench-text-muted, #6e6e77); font-size: var(--workbench-text-md, 13px); }
+.file [role=alert] { color: var(--workbench-danger, #b42318); }
 .file pre {
-  background: var(--ui-sidebar);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-  padding: var(--ui-space-4);
-  font: var(--ui-text-md)/var(--ui-leading-relaxed) var(--ui-font-mono);
+  background: var(--workbench-sidebar, #f7f7f8);
+  border: 1px solid var(--workbench-border, #dedee1);
+  border-radius: var(--workbench-radius-md, 8px);
+  padding: var(--workbench-space-4, 16px);
+  font: var(--workbench-text-md, 13px)/var(--workbench-leading-relaxed, 1.7) var(--workbench-font-mono, "SFMono-Regular", Consolas, "Liberation Mono", monospace);
   white-space: pre-wrap;
 }

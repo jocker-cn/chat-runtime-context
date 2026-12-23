@@ -27,10 +27,15 @@ describe("neutral workbench theme tokens", () => {
       "src/core/tools/ToolPresentation.module.css",
     ]) {
       const css = readFileSync(path, "utf8");
-      const style = !path.includes("/plugin-command/") ? css : css.replace(
-        /var\((--ui-[\w-]+),\s*((?:[^();]|\([^()]*\))+)\)/g, (_, key, fallback) => {
-          expect(fallback, key).toBe(resolve(key));
-          return `var(${key})`;
+      const portable = path.includes("/plugin-command/") || path.startsWith("src/features/workbench/");
+      if (path.startsWith("src/features/workbench/")) {
+        expect(css, path).not.toMatch(/--ui-|:root|@import/);
+      }
+      const style = !portable ? css : css.replace(
+        /var\((--(?:ui|workbench)-[\w-]+),\s*((?:[^();]|\([^()]*\))+)\)/g, (_, key, fallback) => {
+          const token = key.replace(/^--workbench-/, "--ui-");
+          expect(fallback, key).toBe(resolve(token));
+          return "var(" + token + ")";
         },
       );
       expect(style, path).not.toMatch(/#[\da-f]{3,8}\b|rgba?\(/i);

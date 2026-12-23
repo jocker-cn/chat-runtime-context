@@ -181,7 +181,7 @@ function SearchResults({ listId, matches, selected, open }: Pick<Search, "listId
 export function NewTab(props: NewTabProps) {
   const search = useSuggestions(props);
   const { query, error, matches, shortcuts, open, loading } = search;
-  return <div className={styles.start}>
+  return <div className={styles.start} data-workbench="new-tab">
     <SearchField search={search}/>
     {error && <p role="alert">{error}</p>}
     {!query && !!shortcuts.length && <Shortcuts shortcuts={shortcuts} open={open}/>}

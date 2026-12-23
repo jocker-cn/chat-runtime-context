@@ -52,12 +52,10 @@ function LocalFile({ signal }: WorkbenchViewProps) {
 }
 
 export function registerLocalFiles(workbench: WorkbenchStore) {
-  const removeView = workbench.registerView("local.reader", LocalFile);
-  const removeProvider = workbench.registerProvider({
-    type: "local", views: ["local.reader"],
-    shortcuts: [{ title: "本地文件", icon: "folder", target: { type: "local", id: "reader" } }],
+  const title = "本地文件";
+  return workbench.register({
+    type: "local", title, icon: "folder", View: LocalFile,
+    shortcuts: [{ title, icon: "folder", target: { type: "local", id: "reader" } }],
     canOpen: ({ id }) => id === "reader",
-    resolve: () => ({ title: "本地文件", icon: "folder", view: "local.reader" }),
   });
-  return () => { removeProvider(); removeView(); };
 }

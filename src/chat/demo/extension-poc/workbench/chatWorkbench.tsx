@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, type RefObject } from "react";
 import {
-  ResourceVersions, WorkbenchStore, useWorkbenchLifetime, type ActionContext, type ResourceView, registerLocalFiles, registerWebPages, type WorkbenchEntry,
+  ResourceVersions, WorkbenchStore, useWorkbenchLifetime, registerLocalFiles, registerWebPages,
+  type ActionContext, type ResourceAction, type ResourceView, type WorkbenchEntry, type WorkbenchSetup,
   type WorkbenchTarget, type WorkbenchViewProps,
 } from "../../../../features/workbench";
 import {
@@ -82,18 +83,36 @@ function locateMessage(viewport: HTMLElement | null, source: Origin | undefined,
   });
 }
 
-function registerSessionTools(store: WorkbenchStore, controller: ExtensionPocRuntimeController) {
-  store.registerView("log", ({ active }) => <RunLog runtime={controller.runtime} active={active}/>);
-  store.registerView("stock-list", Stocks);
-  store.registerProvider({
-    type: "stocks", views: ["stock-list"], canOpen: ({ id }) => id === "list",
+function addToChat(dock: DockRef, composer: ComposerRef, kind: string,
+  insert: (api: ComposerApi, ids: readonly string[], context: ActionContext) => boolean): ResourceAction {
+  return {
+    id: "insert", label: "加入输入框", primary: true, clearSelection: true,
+    enabled: ({ selection }) => selection?.kind === kind && selection.ids.length > 0,
+    run(context) {
+      const api = composer.current;
+      if (!api) { throw new Error("The composer is not ready."); }
+      if (!context.selection || !insert(api, context.selection.ids, context)) {
+        throw new Error("Could not insert the selection. Finish the current edit and try again.");
+      }
+      dock.current?.revealChat();
+      requestAnimationFrame(() => { if (api === composer.current) { api.focus(); } });
+    },
+  };
+}
+
+function registerSessionTools(store: WorkbenchStore, controller: ExtensionPocRuntimeController, dock: DockRef, composer: ComposerRef) {
+  store.register({
+    type: "stocks", View: Stocks, title: "股票列表", icon: "list", canOpen: ({ id }) => id === "list",
     shortcuts: [{ title: "股票列表", detail: "选择 A 股", icon: "list", target: { type: "stocks", id: "list" } }],
-    resolve: () => ({ title: "股票列表", icon: "list", view: "stock-list" }),
+    actions: [addToChat(dock, composer, "stocks", (api, ids) => {
+      const { id: pluginId, revision } = stockCommands.manifest;
+      return api.insertReferences({ pluginId, revision, commandId: "list" }, stockChoices(ids)).length > 0;
+    })],
   });
-  store.registerProvider({
-    type: "activity", views: ["log"], canOpen: ({ id }) => id === "current",
+  store.register({
+    type: "activity", title: "运行日志", icon: "activity", canOpen: ({ id }) => id === "current",
+    View: ({ active }) => <RunLog runtime={controller.runtime} active={active}/>,
     shortcuts: [{ title: "运行日志", icon: "activity", target: { type: "activity", id: "current" } }],
-    resolve: () => ({ title: "运行日志", icon: "activity", view: "log" }),
   });
 }
 
@@ -108,14 +127,19 @@ class ChatResources {
   private readonly example = this.capture({ type: "chart", chart: sample }, "sample");
   private readonly controller: ExtensionPocRuntimeController;
 
-  constructor(controller: ExtensionPocRuntimeController, register?: (store: WorkbenchStore) => void) {
+  constructor(controller: ExtensionPocRuntimeController, dock: DockRef, composer: ComposerRef, viewport: RefObject<HTMLElement | null>) {
     this.controller = controller;
-    register?.(this.store);
+    this.store.registerAction({
+      id: "locate", label: "定位原消息",
+      when: ({ target }) => !!this.versions.lookup(target)?.source,
+      run: ({ target }) => locateMessage(viewport.current, this.get(target).source, dock.current),
+    });
+    this.registerAttachments();
     this.registerReplies();
-    this.registerCharts();
+    this.registerCharts(dock, composer);
     this.registerDashboard();
     registerLocalFiles(this.store);
-    registerSessionTools(this.store, controller);
+    registerSessionTools(this.store, controller, dock, composer);
     registerWebPages(this.store, import.meta.env.VITE_WORKBENCH_EMBED_ORIGINS?.split(","));
   }
 
@@ -187,25 +211,29 @@ class ChatResources {
     if (chart) { return <button type="button" className={styles.draw} onClick={() => view(chart)}>在工作台绘图</button>; }
   }
 
-  private registerReplyViews() {
-    const { runtime, readText } = this.controller;
-    this.store.registerView("attachment", ({ target }) => {
-      const file = this.get(target);
-      if (file.type !== "attachment") { throw new Error("File unavailable."); }
-      return <article className={styles.page}>
-        <h2>{file.name}</h2>
-        <pre className={styles.fileText}>{file.content || "空文件"}</pre>
-      </article>;
-    });
-    this.store.registerProvider({
-      type: "attachment", views: ["attachment"],
+  private attachment(target: WorkbenchTarget) {
+    const file = this.get(target);
+    if (file.type !== "attachment") { throw new Error("File unavailable."); }
+    return file;
+  }
+
+  private registerAttachments() {
+    this.store.register({
+      type: "attachment", icon: "document",
       canOpen: (target) => this.versions.lookup(target)?.type === "attachment",
-      resolve: (target) => {
-        const file = this.get(target);
-        if (file.type !== "attachment") { throw new Error("File unavailable."); }
-        return { title: file.name, icon: "document", view: "attachment" };
+      resolve: (target) => ({ title: this.attachment(target).name }),
+      View: ({ target }) => {
+        const file = this.attachment(target);
+        return <article className={styles.page}>
+          <h2>{file.name}</h2>
+          <pre className={styles.fileText}>{file.content || "空文件"}</pre>
+        </article>;
       },
     });
+  }
+
+  private registerReplies() {
+    const { runtime, readText } = this.controller;
     this.store.registerView("replies", ({ requestOpen, active }) =>
       <Replies runtime={runtime} readText={readText} active={active} entry={this.replyEntry} requestOpen={requestOpen}/>);
     this.store.registerView("reader", ({ target, requestOpen }) => {
@@ -216,11 +244,6 @@ class ChatResources {
           renderBlock={(block) => this.renderBlock(() => record.source, block, requestOpen)}/>
       </article>;
     });
-  }
-
-  private registerReplies() {
-    this.registerReplyViews();
-    const { runtime, readText } = this.controller;
     this.store.registerProvider({
       type: "reply", views: ["reader", "replies"],
       shortcuts: [{ title: "会话回复", icon: "document", target: { type: "reply", id: "list" } }],
@@ -271,53 +294,23 @@ class ChatResources {
     if (large) { return chartDetailTask(large.code); }
   }
 
-  private registerCharts() {
-    this.store.registerView("chart", (props) => {
-      const { chart, source, large } = this.chart(props.target);
-      return <ChartPage {...props} data={chart} sample={large?.sample} reply={source && (() => this.fullReply(source))}/>;
-    });
-    this.store.registerProvider({
-      type: "chart", views: ["chart"],
+  private registerCharts(dock: DockRef, composer: ComposerRef) {
+    this.store.register({
+      type: "chart", icon: "chart",
+      View: (props) => {
+        const { chart, source, large } = this.chart(props.target);
+        return <ChartPage {...props} data={chart} sample={large?.sample} reply={source && (() => this.fullReply(source))}/>;
+      },
       execution: { mode: "worker-canvas", createWorker: createChartWorker, input: (target) => this.chartInput(target) },
       search: (query) => this.searchCharts(query),
       canOpen: (target) => !!this.versions.lookup(target),
-      resolve: (target) => ({ title: this.chart(target).chart.title, view: "chart", icon: "chart" }),
-    });
-  }
-
-  private insert(api: ComposerApi | null, { target, selection, output }: ActionContext) {
-    if (!api || !selection) { throw new Error("The composer is not ready."); }
-    if (target.type === "stocks" && selection.kind === "stocks") {
-      const { id: pluginId, revision } = stockCommands.manifest;
-      api.insertReferences({ pluginId, revision, commandId: "list" }, stockChoices(selection.ids));
-    } else if (target.type === "chart" && selection.kind === "point" && selection.ids.length === 1) {
-      const record = this.chart(target);
-      api.insertText(describePoint(record.chart, Number(selection.ids[0]), readChartColumns(output, record.large?.sample)));
-    } else {
-      throw new Error("Select valid content.");
-    }
-  }
-
-  registerActions(dock: DockRef, composer: ComposerRef, viewport: RefObject<HTMLElement | null>) {
-    this.store.registerAction({
-      id: "locate", label: "定位原消息",
-      when: ({ target }) => !!this.versions.lookup(target)?.source,
-      run: ({ target }) => locateMessage(viewport.current, this.get(target).source, dock.current),
-    });
-    this.store.registerAction({
-      id: "insert", label: "加入输入框", primary: true, clearSelection: true,
-      when: ({ target }) => target.type === "stocks" || target.type === "chart",
-      enabled: ({ selection }) => !!selection?.ids.length,
-      run: (context) => this.insertAndFocus(context, dock, composer),
-    });
-  }
-
-  private insertAndFocus(context: ActionContext, dock: DockRef, composer: ComposerRef) {
-    this.insert(composer.current, context);
-    dock.current?.revealChat();
-    const currentDock = dock.current;
-    requestAnimationFrame(() => {
-      if (currentDock && currentDock === dock.current) { composer.current?.focus(); }
+      resolve: (target) => ({ title: this.chart(target).chart.title }),
+      actions: [addToChat(dock, composer, "point", (api, ids, { target, output }) => {
+        if (ids.length !== 1) { return false; }
+        const record = this.chart(target);
+        const value = describePoint(record.chart, Number(ids[0]), readChartColumns(output, record.large?.sample));
+        return api.insert({ format: "text", value });
+      })],
     });
   }
 
@@ -347,13 +340,10 @@ function bindMessages(resources: ChatResources, dock: DockRef, onError: (message
 }
 
 export function useChatWorkbench(controller: ExtensionPocRuntimeController, composer: ComposerRef,
-  viewport: RefObject<HTMLElement | null>, onError: (message: string) => void, register?: (store: WorkbenchStore) => void) {
+  viewport: RefObject<HTMLElement | null>, onError: (message: string) => void, register?: WorkbenchSetup) {
   const dock = useRef<WorkbenchDock>(null);
-  const session = useMemo(() => {
-    const resources = new ChatResources(controller, register);
-    resources.registerActions(dock, composer, viewport);
-    return { store: resources.store, messages: bindMessages(resources, dock, onError) };
-  }, [controller, composer, viewport, onError, register]);
-  useWorkbenchLifetime(session.store);
-  return { ...session, dock };
+  const resources = useMemo(() => new ChatResources(controller, dock, composer, viewport), [controller, composer, viewport]);
+  const messages = useMemo(() => bindMessages(resources, dock, onError), [resources, onError]);
+  useWorkbenchLifetime(resources.store, register);
+  return { store: resources.store, messages, dock };
 }

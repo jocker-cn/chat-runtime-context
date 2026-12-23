@@ -18,13 +18,14 @@
   isolation: isolate;
 }
 .dock {
+  box-sizing: border-box;
   position: relative;
   min-inline-size: 360px;
   max-inline-size: calc(100cqw - 410px);
   min-block-size: 0;
   grid-area: 1 / 2;
-  background: var(--ui-surface);
-  border-inline-start: 1px solid var(--ui-border);
+  background: var(--workbench-surface, #ffffff);
+  border-inline-start: 1px solid var(--workbench-border, #dedee1);
   z-index: 2;
 }
 .dock[hidden] { display: none; }
@@ -49,7 +50,7 @@
   content: "";
   display: block;
   margin-inline: auto;
-  background: var(--ui-reference-text);
+  background: var(--workbench-reference-text, #265caa);
   inline-size: 2px;
   height: 100%;
 }

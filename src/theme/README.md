@@ -1,6 +1,6 @@
 # Workbench Design Tokens
 
-`tokens.css` 是中性灰白工作台主题的唯一基础值入口，不在每个功能页面维护配色副本。
+`tokens.css` 维护当前应用的中性灰白主题。独立复制的 [Workbench](../features/workbench/README.md) 不导入此文件，使用带默认值的 `--workbench-*` 变量。默认值由测试核对，宿主可以在组件的 `className` 范围内自行覆盖。
 
 - 原始值：`--color-neutral-*` 调色板。
 - 语义值：`--ui-surface`、`--ui-text`、`--ui-border`、`--ui-primary` 等。

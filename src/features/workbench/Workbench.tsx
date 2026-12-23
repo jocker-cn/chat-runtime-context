@@ -7,9 +7,16 @@ import type { WorkbenchStore, WorkbenchTab } from "./WorkbenchStore";
 import { Icon } from "./Icon";
 import { NewTab } from "./NewTab";
 import styles from "./Workbench.module.css";
-import "../../theme/tokens.css";
+
+export interface WorkbenchSlots {
+  toolbarEnd?: ReactNode;
+  tabTitle?(tab: WorkbenchTab): ReactNode;
+  newTab?: ReactNode;
+}
 
 export interface WorkbenchProps {
+  className?: string;
+  slots?: WorkbenchSlots;
   workbench: WorkbenchStore;
   visible?: boolean;
   expanded?: boolean;
@@ -30,7 +37,7 @@ class Boundary extends Component<{
 
 export function Workbench(props: WorkbenchProps) {
   const [reset, setReset] = useState(0);
-  return <div className={styles.shell} hidden={props.visible === false}>
+  return <div className={[styles.shell, props.className].filter(Boolean).join(" ")} data-workbench="shell" hidden={props.visible === false}>
     <Boundary key={reset} fallback={<div className={styles.empty} role="alert">
       <strong>Workbench is temporarily unavailable.</strong>
       <button type="button" onClick={() => setReset(reset + 1)}>重新载入工作台</button>
@@ -45,6 +52,7 @@ type Snapshot = ReturnType<WorkbenchStore["getSnapshot"]>;
 interface Tabs {
   workbench: WorkbenchStore;
   state: Snapshot;
+  slots?: WorkbenchSlots;
   prefix: string;
   visible: boolean;
 }
@@ -56,7 +64,7 @@ function Workspace(props: WorkbenchProps) {
     workbench.setVisible(visible);
     return () => workbench.setVisible(false);
   }, [visible, workbench]);
-  const tabs = { state, prefix: useId(), workbench, visible };
+  const tabs = { state, prefix: useId(), workbench, visible, slots: props.slots };
   return <>
     <TabBar {...tabs} controls={props}/>
     {state.tabs.map((tab) => <TabPanel key={tab.id} {...tabs} tab={tab}/>)}
@@ -89,13 +97,14 @@ function observeStrip(container: HTMLElement, reveal: () => void) {
 function TabBar({ controls, ...tabs }: Tabs & { controls: WorkbenchProps }) {
   const { workbench, state: { canGoBack } } = tabs;
   const { active, strip } = useActiveTab(tabs);
-  return <div className={styles.top}>
+  return <div className={styles.top} data-workbench="toolbar">
     {canGoBack && <button type="button" className={styles.icon} title="返回" aria-label="返回" onClick={() => workbench.back()}>
       <Icon name="back" />
     </button>}
     <TabStrip {...tabs} strip={strip}/>
     {active?.status !== "new" && <button type="button" className={styles.icon} aria-label="新建标签页"
       title="新建标签页" onClick={() => workbench.newTab()}><Icon name="plus" /></button>}
+    {controls.slots?.toolbarEnd}
     <PanelControls {...controls}/>
   </div>;
 }
@@ -147,7 +156,7 @@ function TabStrip(props: Strip) {
   const drag = useRef("");
   return <div className={styles.strip} ref={strip} role="tablist" aria-label="工作台标签">
     {tabs.map((tab, index) => <div className={styles.tab} key={tab.id} role="presentation"
-      draggable data-active={tab.id === activeId}
+      draggable data-workbench="tab" data-active={tab.id === activeId}
       onDragStart={(event) => { drag.current = tab.id; event.dataTransfer.effectAllowed = "move"; }}
       onDragEnd={() => { drag.current = ""; }}
       onDragOver={(event) => { if (drag.current) { event.preventDefault(); } }}
@@ -160,11 +169,11 @@ function TabStrip(props: Strip) {
 function TabButtons({ group, tab, index }: { group: Strip; tab: WorkbenchTab; index: number }) {
   const { state: { activeId }, prefix, strip, workbench } = group;
   return <>
-    <button type="button" role="tab" title={tab.title} aria-selected={tab.id === activeId}
+    <button type="button" role="tab" title={tab.title} aria-label={tab.title} aria-selected={tab.id === activeId}
       id={prefix + tab.id} aria-controls={prefix + "body-" + tab.id} tabIndex={tab.id === activeId ? 0 : -1}
       onClick={() => workbench.activate(tab.id)} onKeyDown={(event) => tabKey(event, index, group)}>
       <Icon name={tab.status === "new" ? "plus" : tab.view?.icon ?? "document"} size={15} />
-      <span>{tab.title}</span>
+      <span>{group.slots?.tabTitle?.(tab) ?? tab.title}</span>
     </button>
     <button type="button" className={styles.dismiss} title="关闭标签" aria-label={`关闭标签：${tab.title}`}
       tabIndex={tab.id === activeId ? 0 : -1} onClick={() => { workbench.close(tab.id); focusActive(strip); }}>
@@ -180,14 +189,14 @@ interface TabProps {
 
 const loading = <div className={styles.empty} role="status">正在加载…</div>;
 
-function TabPanel({ workbench, state, prefix, visible, tab }: Tabs & TabProps) {
+function TabPanel({ workbench, state, prefix, visible, tab, slots }: Tabs & TabProps) {
   const active = visible && state.activeId === tab.id;
   return <section className={styles.body} role="tabpanel" id={prefix + "body-" + tab.id}
     aria-labelledby={prefix + tab.id} hidden={tab.id !== state.activeId} aria-busy={tab.status === "loading"}>
     {tab.status === "error" ? <ResourceFailure tab={tab} workbench={workbench}/>
       : <Boundary key={tab.generation} fallback={null} onFailure={(error) => workbench.fail(tab, error)}>
         <Suspense fallback={loading}>
-          {tab.status === "new" && <NewTab workbench={workbench} providers={state.providers} active={active}/>}
+          {tab.status === "new" && (slots?.newTab ?? <NewTab workbench={workbench} providers={state.providers} active={active}/>)}
           {tab.status === "loading" && loading}
           {tab.status === "ready" && <Resource workbench={workbench} tab={tab} registered={state.actions} active={active}/>}
         </Suspense>
@@ -213,7 +222,7 @@ interface ResourceProps extends TabProps {
 function Actions({ workbench, tab, registered }: ResourceProps) {
   const actions = registered.filter((action) => action.when(tab));
   if (!actions.length) { return null; }
-  return <div className={styles.actions} role="group" aria-label="资源操作">
+  return <div className={styles.actions} data-workbench="actions" role="group" aria-label="资源操作">
     {actions.map((action) => <button type="button" key={action.id} data-primary={action.primary}
       disabled={!!tab.busy || action.enabled?.(tab) === false} aria-busy={tab.busy === action.id}
       onClick={() => void workbench.run(tab.id, action)}>
@@ -230,7 +239,7 @@ const Resource = memo(function Resource(props: ResourceProps) {
   return <>
     <Actions {...props}/>
     {tab.notice && <p className={styles.notice} role="alert">{tab.notice}</p>}
-    <div className={styles.view}>
+    <div className={styles.view} data-workbench="view" data-resource-type={tab.target.type}>
       <View target={tab.target} output={tab.output} selection={tab.selection} active={active} signal={tab.signal}
         setSelection={(value) => { if (active) { workbench.setSelection(tab, value); } }}
         requestOpen={(target) => { if (active) { workbench.follow(tab, target); } }}

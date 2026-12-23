@@ -2,13 +2,32 @@
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { registerLocalFiles, registerWebPages, Workbench, WorkbenchStore, type WorkbenchEntry } from "../../../src/features/workbench";
+import { registerLocalFiles, registerWebPages, Workbench, WorkbenchSplit, WorkbenchStore, type WorkbenchEntry } from "../../../src/features/workbench";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const doc = (id: string) => ({ type: "doc", id });
 const entry = (id: string) => ({ target: doc(id), title: id });
 
 describe("standalone workbench", () => {
+  it("supports a host toolbar, tab titles and new tab UI without replacing the split controls", async () => {
+    const store = new WorkbenchStore();
+    store.register({ type: "doc", title: "Document", View: () => <p>Report body</p> });
+    const close = vi.fn();
+    const view = render(<WorkbenchSplit workbench={store} visible onClose={close} className="company" slots={{
+      toolbarEnd: <button type="button" onClick={() => store.open(doc("A"))}>Open report</button>,
+      tabTitle: tab => <strong>{tab.title} preview</strong>,
+      newTab: <p>Choose a report</p>,
+    }}><main>Chat</main></WorkbenchSplit>);
+    expect(screen.getByText("Choose a report").closest(".company")).toBeTruthy();
+    fireEvent.click(screen.getByText("Open report"));
+    expect(await screen.findByText("Report body")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Document" }).textContent).toContain("Document preview");
+    fireEvent.click(screen.getByRole("button", { name: "收起工作台" }));
+    expect(close).toHaveBeenCalledOnce();
+    view.unmount();
+    store.dispose();
+  });
+
   it("works without a host, preserves a custom layout, and dispatches only explicit selections", async () => {
     const store = new WorkbenchStore();
     render(<Workbench workbench={store}/>);

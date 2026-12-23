@@ -93,16 +93,33 @@ export interface ActionContext {
   selection: WorkbenchSelection | null;
 }
 
-export interface WorkbenchAction {
+export interface ResourceAction {
   id: string;
   label: string;
   primary?: boolean;
-  /** Return false to hide an unrelated action. */
-  when(context: ActionContext): boolean;
+  /** Scoped actions are already limited to their own resource type. */
+  when?(context: ActionContext): boolean;
   enabled?(context: ActionContext): boolean;
   run(context: ActionContext, signal: AbortSignal): void | Promise<void>;
   clearSelection?: boolean;
 }
+
+/** Store-wide actions must explicitly select the resources they apply to. */
+export interface WorkbenchAction extends ResourceAction {
+  when(context: ActionContext): boolean;
+}
+
+/** A resource owns its view and actions. Shared views and sandbox adapters use the explicit registration APIs. */
+export interface WorkbenchResource extends Omit<ResourceProvider, "views" | "resolve" | "execution"> {
+  View: WorkbenchView;
+  title?: string;
+  icon?: WorkbenchIcon;
+  execution?: Exclude<ResourceExecution, { mode: "sandbox" }>;
+  resolve?(target: WorkbenchTarget, signal: AbortSignal): ResourceDetails | Promise<ResourceDetails>;
+  actions?: readonly ResourceAction[];
+}
+
+type ResourceDetails = Partial<Omit<ResourceView, "view">>;
 
 export interface OpenOptions {
   source?: WorkbenchTarget;

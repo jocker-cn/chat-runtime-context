@@ -21,7 +21,7 @@ import styles from "./ExtensionPocPage.module.css";
 import {PendoChatSidecar} from "./analytics/sidecars";
 import {workflowModeExtension, type WorkflowMode} from "./WorkflowStatusCard";
 import {useChatWorkbench} from "./workbench/chatWorkbench";
-import type {WorkbenchStore} from "../../../features/workbench";
+import type {WorkbenchSetup} from "../../../features/workbench";
 import {ResponsiveSidePanel} from "./ResponsiveSidePanel";
 
 const workflowModes = [
@@ -31,7 +31,7 @@ const workflowModes = [
 ] as const;
 
 export interface ChatFeatures extends Pick<ChatPageProps, "defaultSecondaryEnabled"> {
-    registerWorkbench?: (store: WorkbenchStore) => void;
+    registerWorkbench?: WorkbenchSetup;
     allowChatFromHere?: boolean;
     showApiRequest?: boolean;
 }

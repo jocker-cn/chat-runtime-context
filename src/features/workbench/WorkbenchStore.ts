@@ -1,7 +1,7 @@
 import { targetKey as key } from "./ResourceVersions";
 import { ResourceScheduler } from "./ResourceScheduler";
 import type {
-  ActionContext, OpenOptions, ResourceProvider, ResourceView, WorkbenchAction,
+  ActionContext, OpenOptions, ResourceProvider, ResourceView, WorkbenchAction, WorkbenchResource,
   WorkbenchSelection, WorkbenchTarget, WorkbenchView, ResourceExecution, WorkerExecution,
 } from "./contract";
 
@@ -111,17 +111,56 @@ export class WorkbenchStore {
     if (this.destroyed || !id || duplicate) { throw new Error(`Cannot register Workbench capability "${id}".`); }
   }
 
-  registerProvider(provider: ResourceProvider) {
-    this.check(provider.type, !!this.provider(provider.type));
-    validateExecution(provider.execution);
-    this.publish({ providers: [...this.state.providers, provider] });
-    return once(() => this.unregisterProvider(provider));
+  /** One native or worker-backed view. Publish its provider and scoped actions together. */
+  register({ View, title, icon, actions = [], resolve, ...resource }: WorkbenchResource) {
+    const { type } = resource;
+    const scoped = actions.map((action): WorkbenchAction => ({
+      ...action,
+      id: action.id && type + "." + action.id,
+      when: (context) => context.target.type === type && (action.when?.(context) ?? true),
+    }));
+    return this.installProvider({
+      ...resource, views: [type],
+      async resolve(target, signal) {
+        const details = resolve && await resolve(target, signal);
+        return {
+          view: type, title: details?.title ?? title ?? target.id,
+          icon: details?.icon ?? icon, output: details?.output,
+        };
+      },
+    }, scoped, View);
   }
 
-  private unregisterProvider(provider: ResourceProvider) {
+  registerProvider(provider: ResourceProvider) {
+    return this.installProvider(provider, []);
+  }
+
+  private installProvider(provider: ResourceProvider, actions: WorkbenchAction[], View?: WorkbenchView) {
+    this.check(provider.type, !!this.provider(provider.type));
+    validateExecution(provider.execution);
+    const ids = new Set(this.state.actions.map(action => action.id));
+    for (const action of actions) {
+      this.check(action.id, ids.has(action.id));
+      ids.add(action.id);
+    }
+    const removeView = View && this.registerView(provider.type, View);
+    this.publish({
+      providers: [...this.state.providers, provider],
+      actions: actions.length ? [...this.state.actions, ...actions] : this.state.actions,
+    });
+    return once(() => {
+      this.unregisterProvider(provider, actions);
+      removeView?.();
+    });
+  }
+
+  private unregisterProvider(provider: ResourceProvider, actions: WorkbenchAction[]) {
     if (this.provider(provider.type) !== provider) { return; }
     this.jobs.cancel(provider.type);
-    this.publish({ providers: this.state.providers.filter((entry) => entry !== provider) });
+    this.publish({
+      providers: this.state.providers.filter((entry) => entry !== provider),
+      actions: actions.length ? this.state.actions.filter(action => !actions.includes(action)) : this.state.actions,
+    });
     for (const tab of this.state.tabs) {
       if (tab.target.type === provider.type) {
         this.close(tab.id);
