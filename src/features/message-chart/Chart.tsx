@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { chartPoint, chartScale, describePoint, type ChartColumns, type ChartData, type ChartSample } from "./chartData";
+import { chartPoint, chartScale, describePoint, formatChartValue, type ChartColumns, type ChartData, type ChartSample } from "./chartData";
 import styles from "./Chart.module.css";
 
 const colors = ["var(--ui-chart-1)", "var(--ui-chart-2)", "var(--ui-chart-3)",
@@ -183,7 +183,7 @@ const Plot = memo(function Plot(props: PlotProps) {
     <div className={styles.legend}>
       <strong>{point.label}</strong>
       {series.map((item, j) => <span key={j}>
-        <i style={{ background: colors[j] }}/>{item.name} <b>{point.values[j]}{unit}</b>
+        <i style={{ background: colors[j] }}/>{item.name} <b>{formatChartValue(point.values[j]!, unit)}</b>
       </span>)}
     </div>
     <PlotCanvas plot={plot}/>

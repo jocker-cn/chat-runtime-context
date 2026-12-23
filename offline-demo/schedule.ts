@@ -13,6 +13,10 @@ export const stamp = (ms: number) => new Date(ms).toLocaleString("zh-CN", {
 
 export function cadence(plan: Plan) {
   if (plan.once) { return "仅一次 · " + stamp(plan.once); }
+  if (import.meta.env.MODE === "english" && plan.weekday !== undefined) {
+    const day = weekdays[plan.weekday]!;
+    return "Every " + day[0]!.toUpperCase() + day.slice(1) + " at " + plan.time;
+  }
   return (plan.weekday === undefined ? "每天" : "每周" + days[plan.weekday]) + " " + plan.time;
 }
 
@@ -67,7 +71,7 @@ export function parseTask(text: string, now: number): Plan | undefined {
 
 function run(task: Task, now: number): Task {
   const title = task.title;
-  const result = /架构周报/.test(title) ? "本周重点：流式消息、MCP 工具调用与工作台状态恢复。"
+  const result = /架构周报|architecture review/i.test(title) ? "本周重点：流式消息、MCP 工具调用与工作台状态恢复。"
     : /订单|经营|sales|orders/i.test(title) ? "渠道订单共 1,240 单，线上 780 单，门店 460 单。"
     : /工单|客服|tickets?|support/i.test(title) ? "新增 450 件，解决 470 件，积压净减少 20 件。"
     : /基金|fund/i.test(title) ? "基金 A 收于 109 点，基金 B 收于 104 点。"

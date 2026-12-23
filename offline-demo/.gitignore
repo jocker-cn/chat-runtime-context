@@ -1,3 +1,4 @@
 dist/
+dist-en/
 node_modules/
 .vite/

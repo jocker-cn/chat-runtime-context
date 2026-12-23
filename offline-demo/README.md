@@ -2,6 +2,19 @@
 
 把 `offline-demo/dist/index.html` 单独复制到演示电脑，用 Chrome 或 Edge 打开即可。无需安装依赖、启动服务或联网。页面刷新后会恢复初始数据。
 
+## English demo
+
+Open `offline-demo/dist-en/index.html` directly in Chrome or Edge. You can copy this single file to another computer. It works offline, uses sample data and resets when you refresh.
+
+- **Sales by channel** — Choose **Open in workbench** on the chart. Select **June**, then **Add to chat** and **Send**.
+- **Compare answers** — Review two questions with two answers each. Open `Release checklist.txt` in the workbench.
+- **Attachments** — Send `Send a file` in the main chat, then select `Weekly support report.md` to preview the report.
+- **Plugins** — Type `@`, choose **Business analytics** and ask “How many support tickets were resolved last week?”
+- **Workbench** — Open **Side chat** in a new tab to ask a follow-up while keeping your main draft.
+- **Tasks** — Choose the 10-second reminder and click **Create**. Keep the page open and check **Done** for the result.
+
+Run `pnpm exec vite build offline-demo --mode english` from the project root to rebuild this file. The original `dist/index.html` stays in place.
+
 ## 演示顺序
 
 1. **经营月报 · 渠道增长** 里点「在工作台打开」，在明细表点「6月」→「加入输入框」→ Send。可以看到回填数据和对应的模拟分析。

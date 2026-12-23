@@ -6,6 +6,8 @@ const now = new Date(2026, 11, 21, 10).getTime();
 it.each([
   ["每天早上 9 点汇总订单", "09:00", "汇总订单"],
   ["每天下午三点半 复核基金", "15:30", "复核基金"],
+  ["Summarize channel orders every day at 9 AM", "09:00", "Summarize channel orders"],
+  ["Review support tickets every Friday at 4 PM", "16:00", "Review support tickets"],
   ["every day at 6:45 pm review tickets", "18:45", "review tickets"],
   ["每天 15:30 分析基金走势", "15:30", "分析基金走势"],
 ])("parses %s", (text, time, title) => {

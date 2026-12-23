@@ -11,7 +11,7 @@ export const weeklyBrief = [
 ].join("\n\n");
 
 function report(task: Task, result: string) {
-  if (/架构周报/.test(task.title)) { return weeklyBrief; }
+  if (/架构周报|architecture review/i.test(task.title)) { return weeklyBrief; }
   if (/订单|经营|sales|orders/i.test(task.title)) { return orders; }
   if (/工单|客服|tickets?|support/i.test(task.title)) { return tickets; }
   if (/基金|fund/i.test(task.title)) { return funds([]); }

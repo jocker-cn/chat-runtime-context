@@ -129,9 +129,13 @@ export function chartPoint(chart: ChartData, index: number, full?: ChartColumns)
   return { label, values };
 }
 
+export function formatChartValue(value: number, unit: string) {
+  return value + (/^[a-z]/i.test(unit) ? " " : "") + unit;
+}
+
 export function describePoint(chart: ChartData, index: number, full?: ChartColumns) {
   const point = chartPoint(chart, index, full);
-  const values = chart.series.map(({ name }, j) => `${name} ${point.values[j]}${chart.unit}`);
+  const values = chart.series.map(({ name }, j) => `${name} ${formatChartValue(point.values[j]!, chart.unit)}`);
   return `${chart.title} · ${point.label}（${values.join("，")}）`;
 }
 

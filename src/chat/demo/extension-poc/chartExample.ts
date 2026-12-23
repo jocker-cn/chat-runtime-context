@@ -4,7 +4,7 @@ const chart = {
     title: "月度渠道订单量",
     type: "line",
     unit: "单",
-    labels: Array.from({length: 12}, (_, i) => `${i + 1}月`),
+    labels: Array.from({length: 12}, (_, i) => new Date(2000, i, 1).toLocaleString("zh-CN", {month: "short"})),
     series: [
         {name: "线上", data: [320, 285, 396, 442, 510, 718, 545, 569, 626, 685, 928, 856]},
         {name: "门店", data: [245, 258, 271, 315, 367, 413, 394, 421, 478, 540, 602, 668]},

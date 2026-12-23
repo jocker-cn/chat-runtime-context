@@ -72,7 +72,7 @@ function TaskList({ book, close, openTask }: { book: TaskBook; close(): void; op
 
   return <>
     <header>
-      <h2 id="tasks-title">定时任务 <span>Scheduled tasks</span></h2>
+      <h2 id="tasks-title">定时任务{import.meta.env.MODE !== "english" && <span> Scheduled tasks</span>}</h2>
       <button aria-label="新建任务" title="新建任务" onClick={() => { setInput(""); setError(""); }}>+</button>
       <button aria-label="关闭定时任务" onClick={close}>×</button>
     </header>
@@ -93,7 +93,7 @@ function TaskList({ book, close, openTask }: { book: TaskBook; close(): void; op
     <ul>{filtered.map(item => <TaskRow key={item.id} item={item} book={book} open={open}/>)}</ul>
     {!filtered.length && <p className={styles.empty}>{query ? "没有匹配的任务" : "暂无任务"}</p>}
     {tab === "active" && !query && <section>
-      <h3>推荐 <span>Suggestions</span></h3>
+      <h3>推荐{import.meta.env.MODE !== "english" && <span> Suggestions</span>}</h3>
       {examples.map(text => <button key={text} onClick={() => { setInput(text); setError(""); }}>{text}<span>＋</span></button>)}
     </section>}
     <footer>在聊天中选择 <b>@schedule</b> 并描述任务即可创建。按本地时间模拟运行，刷新后重置。</footer>

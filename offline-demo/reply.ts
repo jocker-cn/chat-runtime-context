@@ -17,7 +17,7 @@ function label(store: Directory, ref: Reference) {
 }
 
 function pointSummary(text: string) {
-  const point = text.match(/ · ([^（(\n]+)[（(]([^）)\n]+)[）)]/);
+  const point = text.match(/.* · ([^（(\n]+?)\s*[（(]([^）)\n]+)[）)]/);
   if (!point) { return; }
   const values = [...point[2].matchAll(/(?:^|，|, )(.+?) ([\d.]+)\s*(单|点|万手|orders|pts|M shares)/g)];
   if (!values.length) { return; }
@@ -57,7 +57,7 @@ function report(input: ChatRequest, tool?: string) {
 }
 
 export function reply(input: ChatRequest, store: Directory) {
-  if (input.message.trim() === "返回文件") {
+  if (input.message.trim().toLowerCase() === "返回文件".toLowerCase()) {
     const file = { name: "客服周报.md", content: tickets };
     return { calls: [], content: "客服周报已生成，点击文件可在工作台查看。\n\n```file\n" + JSON.stringify(file) + "\n```" };
   }

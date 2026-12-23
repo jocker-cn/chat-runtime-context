@@ -1,3 +1,4 @@
+import { englishLabels } from "./english.ts";
 import { bilingualLabels } from "./bilingual.ts";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
@@ -25,9 +26,10 @@ const portableWorker: Plugin = {
     attrs: { "http-equiv": "Content-Security-Policy", content: "connect-src 'none'; worker-src data: blob:; script-src 'unsafe-inline'" } }],
 };
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: "./",
-  plugins: [bilingualLabels(), react(), portableWorker, viteSingleFile()],
+  build: { outDir: mode === "english" ? "dist-en" : "dist" },
+  plugins: [mode === "english" ? englishLabels() : bilingualLabels(), react(), portableWorker, viteSingleFile()],
   resolve: { alias: { "./ApiRequestAction": fileURLToPath(new URL("./noRemoteAction.ts", import.meta.url)) } },
   server: { host: "127.0.0.1", port: 5175 },
   preview: { host: "127.0.0.1", port: 4175 },
@@ -37,4 +39,4 @@ export default defineConfig({
     "import.meta.env.VITE_PENDO_PUBLIC_APP_ID": JSON.stringify(""),
     "import.meta.env.VITE_PENDO_ENABLED": JSON.stringify("false"),
   },
-});
+}));

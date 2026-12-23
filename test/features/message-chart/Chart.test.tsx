@@ -68,6 +68,13 @@ describe("declarative message charts", () => {
     transcript.dispose();
   });
 
+  it.each([["orders", "-2 orders"], ["单", "-2单"], ["%", "-2%"]])("formats %s consistently in the legend and chat", (unit, value) => {
+    const chart = parseChart(JSON.stringify({ ...sample, unit }))!;
+    render(<ChartPreview chart={chart} onOpen={vi.fn()}/>);
+    expect(screen.getByText(value)).toBeTruthy();
+    expect(describePoint(chart, 1)).toContain(value);
+  });
+
   it("rejects malformed dimensions, arbitrary options, huge or non-finite data", () => {
     expect(describePoint(parseChart(JSON.stringify(sample))!, 1)).toContain("二月（浏览 -2）");
     for (const text of [
