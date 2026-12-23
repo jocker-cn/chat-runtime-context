@@ -232,7 +232,7 @@ function AssistantMessageCard({
             finishEditing();
           }}
           onCancel={finishEditing}
-        /> : <MarkdownMessage content={displayContent} actions={message.actions}
+        /> : <MarkdownMessage content={displayContent} actions={message.actions} streaming={context.branchStatus === "running"}
           restoreChart={savedContent === undefined ? workbench?.restoreChart : undefined}
           renderBlock={workbench && ((block) => block.kind === "table" && context.branchStatus === "running"
             ? null : workbench.renderBlock(readSource, block))} />}

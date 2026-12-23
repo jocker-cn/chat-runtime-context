@@ -7,6 +7,16 @@ import { MarkdownMessage } from "../../../src/chat/demo/MarkdownMessage";
 afterEach(cleanup);
 
 describe("MarkdownMessage", () => {
+  it("keeps partial file payloads out of the streamed reply and shows the finished card", () => {
+    const body = ["```file", '{"name":"report.txt","content":"example"}'];
+    const renderBlock = () => <button>report.txt</button>;
+    const view = render(<MarkdownMessage content={body.join("\n")} streaming renderBlock={renderBlock}/>);
+    expect(screen.getByRole("status").textContent).toContain("正在生成文件");
+    expect(view.container.textContent).not.toContain("example");
+    view.rerender(<MarkdownMessage content={[...body, "```"].join("\n")} renderBlock={renderBlock}/>);
+    expect(screen.getByRole("button", { name: "report.txt" })).toBeTruthy();
+  });
+
   it("renders GFM content and safe external links", () => {
     render(
       <MarkdownMessage

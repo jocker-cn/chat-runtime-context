@@ -9,6 +9,7 @@ export type MarkdownBlock =
   | { kind: "table"; offset: number; rows: string[][] };
 
 export interface MarkdownMessageProps {
+  streaming?: boolean;
   onOpenLink?(url: string): void;
   renderBlock?(block: MarkdownBlock): ReactNode;
   restoreChart?(body: string): string;
@@ -98,8 +99,13 @@ function MessageLink({ children, href, node: _node, ...props }: ComponentProps<"
 
 const components = {
   pre: function Code({ children, node, ...props }) {
-    const { source, renderBlock } = useContext(BlockContext);
+    const { source, renderBlock, streaming } = useContext(BlockContext);
     const block = renderBlock && node && codeBlock(node, source);
+    const code = node?.children[0];
+    if (!block && streaming && renderBlock && code?.type === "element" &&
+        Array.isArray(code.properties.className) && code.properties.className.includes("language-file")) {
+      return <span role="status">正在生成文件…</span>;
+    }
     return (block && renderBlock?.(block)) ?? <pre {...props}>{children}</pre>;
   },
   table: function Table({ children, node }) {
@@ -119,14 +125,14 @@ const readerComponents: Components = {
   img: ({ alt }) => <span>{alt || "图片"}</span>,
 };
 
-export function MarkdownMessage({ content, actions = [], renderBlock, restoreChart, onOpenLink }: MarkdownMessageProps) {
+export function MarkdownMessage({ content, actions = [], renderBlock, restoreChart, onOpenLink, streaming }: MarkdownMessageProps) {
   const [result, setResult] = useState<string>();
   const hasBlocks = !!renderBlock;
   const source = useMemo(() => hasBlocks ? foldCharts(content, restoreChart) : { text: content, fences: [] },
     [content, hasBlocks, restoreChart]);
   return (
     <div className="markdown-message">
-      <BlockContext.Provider value={{ source, renderBlock, actions, onOpenLink, setResult }}>
+      <BlockContext.Provider value={{ source, renderBlock, actions, onOpenLink, setResult, streaming }}>
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={onOpenLink ? readerComponents : components}>
           {source.text}
         </ReactMarkdown>

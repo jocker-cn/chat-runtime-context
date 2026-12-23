@@ -21,6 +21,7 @@ import styles from "./SessionViews.module.css";
 type Origin = Omit<ReplySource, "content">;
 type RecordData =
   | { type: "reply"; source: ReplySource }
+  | { type: "attachment"; source: Origin; name: string; content: string }
   | { type: "chart"; source?: ReplySource; chart: ChartData; large?: { code: string; sample: ChartSample } }
   | { type: "dashboard"; source: Origin; payload: McpAppPayload };
 
@@ -152,6 +153,24 @@ class ChatResources {
 
   private prepare = (code: string, signal: AbortSignal) => this.store.preparePreview("chart", { code }, signal);
 
+  private fileButton(block: Extract<MarkdownBlock, { kind: "code" }>, readSource: () => ReplySource, navigate: Navigate) {
+    let file: unknown;
+    try { file = JSON.parse(block.text); } catch { return; }
+    if (!file || typeof file !== "object" || !("name" in file) || !("content" in file)) return;
+    const { name, content } = file;
+    if (typeof name !== "string" || !name.trim() || typeof content !== "string") return;
+    const open = () => {
+      const source = readSource();
+      const target = this.capture({ type: "attachment", source, name, content }, block.text, block.offset);
+      navigate(target, source);
+    };
+    return <button type="button" className={styles.attachment} onClick={open} aria-label={`在工作台打开文件：${name}`}>
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4"
+           strokeLinejoin="round" aria-hidden="true"><path d="M4 2h7l5 5v11H4zM11 2v5h5M7 10h6M7 13h5"/></svg>
+      <strong>{name}</strong><span>在工作台打开</span>
+    </button>;
+  }
+
   private renderBlock(readSource: () => ReplySource, block: MarkdownBlock, navigate: Navigate) {
     const view = (chart: ChartData, index?: number, sample?: ChartSample) => {
       const source = readSource();
@@ -160,6 +179,7 @@ class ChatResources {
       navigate(index === undefined ? target : { ...target, at: { point: index } }, source);
     };
     if (block.kind === "code") {
+      if (block.language.toLowerCase() === "file") { return this.fileButton(block, readSource, navigate); }
       if (block.language.toLowerCase() === "chart") { return <ChartBlock code={block.text} prepare={this.prepare} onOpen={view}/>; }
       return;
     }
@@ -169,6 +189,23 @@ class ChatResources {
 
   private registerReplyViews() {
     const { runtime, readText } = this.controller;
+    this.store.registerView("attachment", ({ target }) => {
+      const file = this.get(target);
+      if (file.type !== "attachment") { throw new Error("File unavailable."); }
+      return <article className={styles.page}>
+        <h2>{file.name}</h2>
+        <pre className={styles.fileText}>{file.content || "空文件"}</pre>
+      </article>;
+    });
+    this.store.registerProvider({
+      type: "attachment", views: ["attachment"],
+      canOpen: (target) => this.versions.lookup(target)?.type === "attachment",
+      resolve: (target) => {
+        const file = this.get(target);
+        if (file.type !== "attachment") { throw new Error("File unavailable."); }
+        return { title: file.name, icon: "document", view: "attachment" };
+      },
+    });
     this.store.registerView("replies", ({ requestOpen, active }) =>
       <Replies runtime={runtime} readText={readText} active={active} entry={this.replyEntry} requestOpen={requestOpen}/>);
     this.store.registerView("reader", ({ target, requestOpen }) => {

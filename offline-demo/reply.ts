@@ -57,6 +57,10 @@ function report(input: ChatRequest, tool?: string) {
 }
 
 export function reply(input: ChatRequest, store: Directory) {
+  if (input.message.trim() === "返回文件") {
+    const file = { name: "客服周报.md", content: tickets };
+    return { calls: [], content: "客服周报已生成，点击文件可在工作台查看。\n\n```file\n" + JSON.stringify(file) + "\n```" };
+  }
   const refs = (input.parts ?? []).filter(p => p.kind !== "text");
   const direct = refs.filter(p => !p.pluginId?.startsWith("auto:"));
   const automatic = direct.length !== refs.length;

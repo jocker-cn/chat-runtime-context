@@ -56,6 +56,26 @@
 .log [data-state="error"], .log [data-state="failed"] { color: var(--ui-danger); }
 .reader { line-height: var(--ui-leading-relaxed); font-size: var(--ui-text-base); }
 .reader img { max-width: 100%; }
+.attachment {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  width: min(100%, 400px);
+  margin-block: var(--ui-space-3);
+  padding: var(--ui-space-4);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.attachment:hover { border-color: var(--ui-primary); }
+.attachment svg { flex: none; }
+.attachment strong { overflow-wrap: anywhere; }
+.attachment span { margin-left: auto; color: var(--ui-primary); font-size: var(--ui-text-sm); }
+.fileText { white-space: pre-wrap; font: var(--ui-text-md)/var(--ui-leading-relaxed) var(--ui-font-mono); }
 .reader :global(.markdown-message) pre { overflow: auto; }
 .draw {
   display: inline-flex;

@@ -878,6 +878,14 @@ describe("empty chat and local controls", () => {
     const cards = Array.from(chat.querySelectorAll<HTMLElement>("[data-message-id]"));
     expect(cards.map((card) => card.dataset.messageId).sort()).toEqual([...answers].sort());
     expect(chat.querySelectorAll("[data-turn-id]")).toHaveLength(2);
+    const openFile = "在工作台打开文件：发布检查单.txt";
+    expect(screen.queryByText(/验证回滚脚本并记录演练结果/)).toBeNull();
+    click(openFile);
+    await screen.findByRole("tab", { name: "发布检查单.txt" });
+    expect(screen.getByText(/验证回滚脚本并记录演练结果/).tagName).toBe("PRE");
+    expect(screen.queryByRole("button", { name: "加入输入框" })).toBeNull();
+    click(openFile);
+    expect(screen.getAllByRole("tab", { name: "发布检查单.txt" })).toHaveLength(1);
     expect(network).not.toHaveBeenCalled();
     expect(send().disabled).toBe(true);
     click("图表示例");
