@@ -1,4 +1,5 @@
 import type { Message } from "@ag-ui/client";
+import { v4 as uuidv4 } from "uuid";
 import type {
   ChatBranch,
   ChatBranchSelectionInput,
@@ -893,9 +894,10 @@ export class CompareChatRuntime<
       }
       seenTurnIds.add(turn.id);
 
-      const branches = turn.branches ?? [
-        { ...turn, sourceBranchId: turn.sourceBranchId ?? this.sourceEntries[0]!.sourceBranchId },
-      ];
+      const branches: readonly CompareChatRuntimeHistoryBranch<TBranchMetadata>[] =
+        "messageIds" in turn
+          ? [{ ...turn, sourceBranchId: turn.sourceBranchId ?? this.sourceEntries[0]!.sourceBranchId }]
+          : turn.branches;
       if (!branches.length) {
         throw new Error(`History turn "${turn.id}" requires at least one branch.`);
       }
@@ -959,7 +961,7 @@ export class CompareChatRuntime<
           messageReader: messageScope ?? createMessageStore<TMessage>(),
           selectMessages: messageScope ? undefined : source.source.selectMessages,
           status: "completed",
-          metadata: branch.branchMetadata ?? (source.metadata as TBranchMetadata | undefined),
+          metadata: (branch.branchMetadata ?? source.metadata) as TBranchMetadata | undefined,
         };
       }
 
@@ -1278,13 +1280,7 @@ export class CompareChatRuntime<
 }
 
 function createDefaultId(prefix: string) {
-  return () => {
-    if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-      return `${prefix}-${crypto.randomUUID()}`;
-    }
-
-    return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  };
+  return () => `${prefix}-${uuidv4()}`;
 }
 
 function createRuntimeBranchId(turnId: string, sourceBranchId: string) {

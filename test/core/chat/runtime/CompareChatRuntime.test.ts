@@ -127,6 +127,7 @@ describe("CompareChatRuntime history", () => {
       } })),
     });
     const handle = await runtime.send("Compare");
+    expect(handle.turnId).toMatch(/^turn-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
     expect(contexts.map((context) => context.turnId)).toEqual([handle.turnId, handle.turnId]);
     expect(contexts.map((context) => context.branchId)).toEqual(handle.branchIds);
     await runtime.dispose();
