@@ -22,9 +22,6 @@ describe("neutral workbench theme tokens", () => {
       "src/features/stocks/commands/Stocks.module.css",
       "src/features/plugin-management/settings/PluginSettings.module.css",
       "src/features/ai-config/ui/SkillEditor.module.css",
-      "src/core/tools/ToolList.module.css",
-      "src/core/tools/ToolMenu.module.css",
-      "src/core/tools/ToolPresentation.module.css",
     ]) {
       const css = readFileSync(path, "utf8");
       const portable = path.includes("/plugin-command/") || path.startsWith("src/features/workbench/");

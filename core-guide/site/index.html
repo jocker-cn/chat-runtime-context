@@ -39,7 +39,7 @@
 <a href="#integration"><i data-icon="code"></i>Connect RuntimeView</a>
 <a href="#demo"><i data-icon="play"></i>Live example</a>
 <h2>Reference</h2>
-<a href="#components"><i data-icon="list"></i>Component index<span class="count">146</span></a>
+<a href="#components"><i data-icon="list"></i>Component index<span class="count">118</span></a>
 <a href="#downloads"><i data-icon="download"></i>Diagrams and code</a>
 </nav>
 <div class="side-foot">
@@ -113,15 +113,13 @@
 </div>
 <p>The view subscribes to status and text separately. When B streams a new chunk, only subscribers to B’s messages need to update. Choosing A hides B by default. B keeps running until it finishes or you cancel it.</p>
 <h2 id="modules">What does each module provide?</h2>
-<p>This guide covers five modules. Start with <code>chat</code>, then add a queue, front-end tools or browser storage as needed.</p>
+<p><code>chat</code> receives AG-UI messages, groups replies into turns and branches, and renders them. The optional <code>queue</code> holds new input during a run. <code>react</code> handles keyboard navigation between messages.</p>
 <div class="table-wrap"><table>
 <thead><tr><th>Module</th><th>Responsibility</th><th>Examples</th></tr></thead>
 <tbody>
 <tr><td><code>chat</code></td><td>Connect sources, manage turns, restore history and render cards.</td><td><a href="#components/SingleAgentRuntime">SingleAgentRuntime</a>, <a href="#components/ChatRuntimeView">ChatRuntimeView</a></td></tr>
 <tr><td><code>queue</code></td><td>Keep new submissions until the runtime is ready.</td><td><a href="#components/SubmissionQueue">SubmissionQueue</a>, <a href="#components/QueueScheduler">QueueScheduler</a></td></tr>
 <tr><td><code>react</code></td><td>Move keyboard focus between messages and controls.</td><td><a href="#components/RuntimeFocusController">RuntimeFocusController</a></td></tr>
-<tr><td><code>tools</code></td><td>Register, display and invoke front-end tools.</td><td><a href="#components/ToolRegistry">ToolRegistry</a>, <a href="#components/ToolMenu">ToolMenu</a></td></tr>
-<tr><td><code>indexedDB</code></td><td>Read and write local records. The app chooses what to persist.</td><td><a href="#components/createIndexedDB">createIndexedDB</a></td></tr>
 </tbody>
 </table></div>
 <p class="aside-note">Blue indicates runtime state, green tracks message data and purple covers rendering. The <a href="#components">component index</a> lists each component’s role, visibility and source location.</p>
@@ -230,6 +228,7 @@
 <p class="aside-note">The diagram follows one branch. Channels 05 A and 05 B update independently. The question appears as soon as the turn exists. Each reply updates as its own text arrives.</p>
 <h2 id="dispatch">When can the next request start?</h2>
 <p><code>await runtime.send(input)</code> resolves with a <a href="#components/ChatRunHandle">ChatRunHandle</a> containing <code>turnId</code> and <code>branchIds</code>. The request is accepted at this point. The runtime stays <code>running</code> while a branch is active and rejects overlapping calls to send.</p>
+<p>With a queue, <a href="#components/QueueScheduler">QueueScheduler</a> waits for the runtime to be ready. It uses <a href="#components/QueueSelectionPolicy">QueueSelectionPolicy</a> to choose an eligible item and passes it to the <a href="#components/QueueDispatchTarget">QueueDispatchTarget</a>. <a href="./en/architecture/core-architecture.pdf#page=3" target="_blank" rel="noopener">See the queue diagram on page 3 of the PDF</a>.</p>
 <div class="table-wrap"><table>
 <thead><tr><th>Outcome</th><th>Branch</th><th>Runtime and queue</th></tr></thead>
 <tbody>
@@ -421,13 +420,13 @@ const handle = await runtime.send("Compare the two replies");
 </article>
 <article data-source="src/core/index.ts" hidden="" id="components">
 <h1>Component index</h1>
-<p class="lead">The 146 entries span five modules under <code>src/core</code>. They include 70 exported functions, classes and constants, plus key types, internal implementations and React bindings.</p>
+<p class="lead">These 118 entries trace messages from AG-UI events to rendered cards in <code>src/core</code>. They include 60 exported functions, classes and constants, plus key types and internal implementations.</p>
 <div class="filter-head">
 <label class="catalog-query"><i data-icon="search"></i><input aria-label="Search components" autocomplete="off" id="catalog-q" placeholder="Find a component, responsibility or path" spellcheck="false" type="search"/></label>
 <select aria-label="Filter by category" id="category"><option value="">All categories</option></select>
 <select aria-label="Filter by visibility" id="kind">
 <option value="">All API levels</option>
-<option>Public API</option><option>Type</option><option>Internal</option><option>React binding</option>
+<option>Public API</option><option>Type</option><option>Internal</option>
 </select>
 </div>
 <div class="result-line"><span aria-live="polite" id="result-count"></span><button class="link-button" id="clear-catalog">Clear filters</button><button class="link-button" data-zoom="components"><i data-icon="expand"></i>Open map</button></div>
@@ -437,11 +436,11 @@ const handle = await runtime.send("Compare the two replies");
 <h1>Diagrams and code</h1>
 <p class="lead">The diagrams trace a message from AG-UI events through ChatRuntime to ChatRuntimeView. The React examples show how to connect a standard AG-UI endpoint or a custom SSE stream.</p>
 <div class="files">
-<div><i data-icon="book"></i><div><strong>Core architecture handbook</strong><p>Seven pages with navigation, bookmarks and zoom links for each component group.</p></div><a href="./en/architecture/core-architecture.pdf" rel="noopener" target="_blank">Open<i data-icon="external"></i></a><a download="" href="./en/architecture/core-architecture.pdf">Get PDF<i data-icon="download"></i></a></div>
-<div><i data-icon="edit"></i><div><strong>Editable diagrams</strong><p>Seven editable pages. Hover over a component to see its source location.</p></div><a download="" href="./en/architecture/core-architecture.drawio">Get draw.io<i data-icon="download"></i></a></div>
+<div><i data-icon="book"></i><div><strong>Core architecture handbook</strong><p>Six pages with navigation, bookmarks and zoom links for each component group.</p></div><a href="./en/architecture/core-architecture.pdf" rel="noopener" target="_blank">Open<i data-icon="external"></i></a><a download="" href="./en/architecture/core-architecture.pdf">Get PDF<i data-icon="download"></i></a></div>
+<div><i data-icon="edit"></i><div><strong>Editable diagrams</strong><p>Six editable pages. Hover over a component to see its source location.</p></div><a download="" href="./en/architecture/core-architecture.drawio">Get draw.io<i data-icon="download"></i></a></div>
 <div><i data-icon="boxes"></i><div><strong>Architecture overview</strong><p>PNG · AG-UI, ChatRuntime and the React view.</p></div><button class="link-button" data-zoom="overview">Preview<i data-icon="expand"></i></button><a download="" href="./en/architecture/core-overview.png">Get PNG<i data-icon="download"></i></a></div>
 <div><i data-icon="flow"></i><div><strong>Message flow</strong><p>PNG · Input, dispatch, event conversion and card rendering.</p></div><button class="link-button" data-zoom="flow">Preview<i data-icon="expand"></i></button><a download="" href="./en/architecture/core-flow.png">Get PNG<i data-icon="download"></i></a></div>
-<div><i data-icon="list"></i><div><strong>All 146 components</strong><p>PNG · Component names, responsibilities and API visibility.</p></div><button class="link-button" data-zoom="components">Preview<i data-icon="expand"></i></button><a download="" href="./en/architecture/core-components.png">Get PNG<i data-icon="download"></i></a></div>
+<div><i data-icon="list"></i><div><strong>All 118 components</strong><p>PNG · Component names, responsibilities and API visibility.</p></div><button class="link-button" data-zoom="components">Preview<i data-icon="expand"></i></button><a download="" href="./en/architecture/core-components.png">Get PNG<i data-icon="download"></i></a></div>
 <div><i data-icon="code"></i><div><strong>ProjectChatExample.tsx</strong><p>React · The project SSE adapter, queue and two-agent comparison.</p></div><a href="#integration/project">Setup<i data-icon="arrow"></i></a><a download="" href="./en/architecture/example/ProjectChatExample.tsx">Get TSX<i data-icon="download"></i></a></div>
 <div><i data-icon="code"></i><div><strong>CoreChatExample.tsx</strong><p>React · A standard AG-UI client with one agent.</p></div><a href="#demo">Demo<i data-icon="play"></i></a><a download="" href="./en/architecture/example/CoreChatExample.tsx">Get TSX<i data-icon="download"></i></a></div>
 </div>
@@ -449,11 +448,10 @@ const handle = await runtime.send("Compare the two replies");
 <ol class="page-list">
 <li><a href="./en/architecture/core-architecture.pdf#page=1">Overview</a> · How the main components work together</li>
 <li><a href="./en/architecture/core-architecture.pdf#page=2">Component map</a> · Roles and source names</li>
-<li><a href="./en/architecture/core-architecture.pdf#page=3">Dispatch and branching</a> · Sending one prompt to two agents</li>
+<li><a href="./en/architecture/core-architecture.pdf#page=3">Dispatch and branching</a> · How the queue selects a prompt and sends it to two agents</li>
 <li><a href="./en/architecture/core-architecture.pdf#page=4">Streaming</a> · Separate status and text updates</li>
 <li><a href="./en/architecture/core-architecture.pdf#page=5">Views and cards</a> · Rendering a message in React</li>
-<li><a href="./en/architecture/core-architecture.pdf#page=6">Supporting modules</a> · Queues, tools and local storage</li>
-<li><a href="./en/architecture/core-architecture.pdf#page=7">End-to-end flow</a> · From input to the next dispatch</li>
+<li><a href="./en/architecture/core-architecture.pdf#page=6">End-to-end flow</a> · From input to the next dispatch</li>
 </ol>
 <p class="aside-note">Source links target revision <a data-src="src/core/index.ts">c7d609a</a> and require access to the repository. The guide, diagrams and demo work offline. <a href="./architecture/example/THIRD-PARTY-LICENSES.txt">Third-party licenses</a></p>
 </article>
@@ -478,6 +476,6 @@ const handle = await runtime.send("Compare the two replies");
 <div class="image-pane" tabindex="0"><div id="poster"><img alt="" draggable="false" id="image-view"/><span aria-hidden="true" hidden="" id="spot"></span></div></div>
 </dialog>
 <div id="toast" role="status"></div>
-<noscript>Enable JavaScript to read every chapter or open the <a href="./en/architecture/core-architecture.pdf">seven-page PDF</a>.</noscript>
+<noscript>Enable JavaScript to read every chapter or open the <a href="./en/architecture/core-architecture.pdf">six-page PDF</a>.</noscript>
 </body>
 </html>

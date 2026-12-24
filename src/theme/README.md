@@ -6,7 +6,7 @@
 - 语义值：`--ui-surface`、`--ui-text`、`--ui-border`、`--ui-primary` 等。
 - 基础尺度：`--ui-space-*`、`--ui-text-*`、`--ui-weight-*`、`--ui-leading-*`、`--ui-radius-*`、字体、阴影、焦点与禁用状态。
 
-页面、Skill 编辑器、输入框、两级菜单、工具弹窗只引用语义 tokens。组件 CSS 保留布局、尺寸限制与断点，不为每个几何尺寸额外创建一个 token。
+页面、Skill 编辑器、输入框、命令菜单只引用语义 tokens。组件 CSS 保留布局、尺寸限制与断点，不为每个几何尺寸额外创建一个 token。
 
 ```css
 .panel {
@@ -20,7 +20,7 @@
 
 纯色/阴影调整集中修改 tokens；业务布局只改对应模块。输入框中的能力引用使用蓝色语义 tokens，不与主按钮颜色绑定。
 
-`core/tools/index.ts` 引入基础 tokens；独立使用时也可在应用入口显式导入 `src/theme/tokens.css`。未来主题覆盖可在宿主根节点重定义语义 tokens，不改组件。
+`ExtensionPocLayout.tsx` 引入基础 tokens。独立使用时可在应用入口导入 `src/theme/tokens.css`。未来主题覆盖可在宿主根节点重定义语义 tokens，不改组件。
 
 旧 demo 复用的消息卡片只在新工作台 `.page` 范围内覆盖；原 demo 的全局配色不改。
 

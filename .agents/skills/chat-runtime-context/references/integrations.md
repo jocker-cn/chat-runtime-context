@@ -4,7 +4,7 @@
 
 按名称、kind、market 与精确 version 选择函数或组件。指定版本时依次尝试市场精确、全局精确、市场 fallback、全局 fallback。省略版本只查 fallback；空市场归到全局。版本区分大小写，注册声明显式选择 version 或 fallback。
 
-声明模块用稳定 module ID 成组收集并原子 commit；冲突保留旧代，卸载 dispose 自己的注册。实现声明在 React render 前装载。随条件变化需保持组件边界时用 `CapabilityView`，排查命中用 `explain`。用户可见工具的发现/调用仍走 core/tools。验证 `test/core/capability/`。[模块说明](../../../../src/core/capability/README.md)
+声明模块用稳定 module ID 成组收集并原子 commit；冲突保留旧代，卸载 dispose 自己的注册。实现声明在 React render 前装载。随条件变化需保持组件边界时用 `CapabilityView`，排查命中用 `explain`。输入框命令由 `src/features/plugin-command/` 管理。验证 `test/core/capability/`。[模块说明](../../../../src/core/capability/README.md)
 
 ## 单次回答的响应轨迹
 

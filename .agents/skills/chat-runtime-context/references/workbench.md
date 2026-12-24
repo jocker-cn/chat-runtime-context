@@ -10,14 +10,9 @@
 | `ExtensionSettings.tsx` / `src/features/ai-config/ui/` | 各功能拥有表单和业务状态；共用 `DefinitionManager` 只负责可搜索目录、独立滚动编辑区和操作栏。切换编辑对象处理未保存草稿，搜索保持当前编辑。 |
 | `src/theme/tokens.css` | 工作台与工具 UI 引用语义颜色、字级、间距、焦点 tokens；布局宽高与断点留在组件。复用旧 demo 卡片时把样式覆盖限制在工作台作用域。[主题约定](../../../../src/theme/README.md) |
 
-## 增加一个可选择工具
+## 增加输入框命令
 
-先确认用户需要的是菜单入口、按市场/版本选实现，还是模型执行工具。菜单用 `src/core/tools/`，实现选择用 `src/core/capability/`，后端调用走实际传输与执行链路。
-
-- 工具描述可存 POJO。注册/执行回调、Dialog 句柄、JSX、编辑器实例只在运行时存在。模块顶层创建类型绑定，React 所有者通过 `useRegisterTool` 注册并随卸载注销；普通模块保存 `register` 返回的清理函数。ID 唯一。
-- `ToolMenu`、`useToolMenu` 处理两级菜单、搜索与键盘。进入 group 只展开，选子项先关闭再交给该分类的回调。`extensionToolMenu.tsx` 负责业务字段及详情。区分 `onSelect` 与 `onReferenceClick`，让工具决定插入引用、打开预览或 Dialog。
-- 需要公共 Dialog 的工具可复用 `ToolPresentation` 机制，业务组件负责确认、校验、请求与错误。保留焦点恢复、旧句柄隔离与替换语义。不要为一个消息弹窗包住整个会话。
-- POC 已使用两级菜单，Composer 能生成 invocation。修改正式工具行为时核对其是否真的注册、是否序列化到请求、是否有 BE 消费者。选择条目本身不授予执行权限。[工具模块说明](../../../../src/core/tools/README.md)
+输入框通过 `CommandCatalog` 和 `CommandComposer` 展示命令、生成引用和提交数据。命令注册及示例见[接入指南](../../../../src/features/plugin-command/README.md)。按市场或版本选实现仍使用 `src/core/capability/`。模型调用由实际传输与执行链路处理，选择条目本身不授予执行权限。
 
 ## 改 MCP App 消息
 
@@ -25,4 +20,4 @@
 
 这条真实资源/交互路径与配置页的 MCP 服务条目、未来的远程 Workbench Host 分别验收。改变菜单不能证明模型已执行，iframe 能显示也不能证明后端已采用用户配置的授权与版本。[本地联调入口](../../../../README.md)
 
-**测试入口**　工作台用 `test/chat/demo/ExtensionPocPage.test.tsx`，Session 与运行用 `test/chat/demo/extensionPocRuntime.test.ts`，工具用 `test/core/tools/`，主题用 `test/theme/tokens.test.ts`。
+**测试入口**　工作台用 `test/chat/demo/ExtensionPocPage.test.tsx`，Session 与运行用 `test/chat/demo/extensionPocRuntime.test.ts`，输入框命令用 `test/features/plugin-command/`，主题用 `test/theme/tokens.test.ts`。

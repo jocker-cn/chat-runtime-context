@@ -2,7 +2,7 @@
 
 > 初始设计：2026-10-02；进度核对：2026-10-24。状态：部分实现。基础领域/数据层与 Skill 文件包流程已落地；Agent/MCP 正式页面、完整业务迁移和 BE 真实执行尚未完成。
 >
-> 承接 `CHAT_TURN_NAVIGATION_DESIGN.md` 第 19、20 节。本文件定义领域数据、标准映射、存储和执行边界；不改变 Chat Runtime 的 Turn/Branch，不把业务配置写进 `core/tools` 的展示注册表。
+> 承接 `CHAT_TURN_NAVIGATION_DESIGN.md` 第 19、20 节。本文件定义领域数据、标准映射、存储和执行边界；不改变 Chat Runtime 的 Turn/Branch，业务配置由功能模块维护。
 
 阅读进度优先看第 14 节实施记录：阶段 A 的基础合约/数据层和阶段 B 的主要 Skill 流程已实现，但版本 diff、完整迁移报告等仍有待办；第 13 节保留原始实施顺序，不表示每个阶段已全部验收。后续配置主线为阶段 C 的 MCP 正式配置页、阶段 D 的 Agent 组合，再到阶段 E 的 BE 执行。单次 AI 响应的独立录制、结束后弹窗查看及最小 DeepSeek 工具闭环已实施，另见 `CHAT_TURN_NAVIGATION_DESIGN.md` 第 22 节；演示工具闭环不代表正式 MCP/Agent 执行已接入。
 
@@ -47,7 +47,7 @@ MCP 规定协议和能力交互；我们的连接 ID、标签、启停、版本�
 BE：权限校验、定义解析、凭据管理、Skill 文件提供、MCP Client、Agent 执行
 ```
 
-`core/tools` 只维护可发现的 UI 入口及运行时行为；业务领域建议放在独立 `src/features/ai-config/`。如果后续形成多个应用共用的能力，再提取领域包，不先塞入 Runtime Core。
+业务领域建议放在独立 `src/features/ai-config/`。如果后续形成多个应用共用的能力，再提取领域包，不先塞入 Runtime Core。
 
 禁止把 JSX、React 组件、Tiptap 实例、MCP SDK Client、WebSocket、连接句柄存进领域 POJO。二级详情继续由功能自己的 `renderItem` 提供，Workbench 继续是可选 API，不是配置的一部分。
 
@@ -631,7 +631,7 @@ HTTP 配置、认证声明、授权/连接/发现状态与 capability 详情。�
 
 ### 阶段 D：Agent 组合与输入框迁移
 
-模型/策略 profile 数据源、固定 Skill/MCP 引用、输入/输出/执行限制、依赖影响分析。将三种业务选择行为注册到现有工具机制，Tiptap 只承接结构化意图，不维护完整领域对象。
+模型/策略 profile 数据源、固定 Skill/MCP 引用、输入/输出/执行限制、依赖影响分析。通过 `CommandCatalog` 提供业务选择入口，Tiptap 只承接结构化意图，不维护完整领域对象。
 
 ### 阶段 E：BE Resolver 与真实执行
 

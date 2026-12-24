@@ -11,9 +11,9 @@
 | 内容 | 当前状态 | 详细记录 |
 | --- | --- | --- |
 | 对话导航轨 | 已实现 Turn 刻度、点击定位、悬浮/键盘焦点预览、可见 Turn 高亮与刻度区滚动；拖动浏览、具体虚拟列表及历史分页接入仍是后续能力 | 第 6、8、10、11 节；`src/core/chat/plugins/chat-turn-navigation/` |
-| 聊天工作台 | 已实现左栏折叠、单 Session 生命周期、A/B 后续发送开关、引用和原消息定位 | 第 20.8、21.4 节 |
+| 聊天工作台 | 已实现左栏折叠、单 Session 生命周期、A/B 后续发送开关、引用和原消息定位 | 第 20.5、21.4 节 |
 | 统一 Plugin 与输入框 Command | 已实现统一注册、引用、选择器、即时操作与发送前处理。`/` 查内部功能，`@` 查全部可用命令。内置选股问句和股票列表已接入 | [第 23 节](#23-统一-plugin-与输入框-command-设计) |
-| 独立工具机制 | `core/tools` 提供 Registry、React 接入、列表、两级菜单和可选 Dialog。当前输入框使用第 23 节的 `CommandCatalog`，旧迁移顺序仅供回顾 | 第 20.5～20.9、23 节 |
+| 输入框命令 | `CommandCatalog` 提供命令，`CommandComposer` 处理菜单选择、引用和提交 | 第 23 节 |
 | 正式配置与 Skill 包 | 插件、Skill 和 MCP 服务的详情在工作台展示，新增与编辑使用弹窗。后端通过 Redis 保存发布版本和会话消息。Agent 使用内置投研角色 | 第 23.6、24.10 节 |
 | 消息临时编辑 | 已实现当前消息内源码编辑/预览/保存/取消，刷新或卸载恢复原文；引用与 LLM 上下文继续使用原文 | 第 21.5 节 |
 | 可选 Pendo 接入 | 已实现通用 Provider、缓冲/清理、业务统计与主动对话事件接口；当前 demo 不自动上传正文 | 第 21.6 节 |
@@ -1219,7 +1219,7 @@ type Invocation = {
 
 ### 20.3 Composer 与调用语义
 
-本段描述现有 POC 行为；2026-10-02 新增的独立工具机制见第 20.5 节。输入框已接入第 20.9 节的两级菜单展示，既有引用/预览/提交行为暂不迁移；完整迁移后选择行为由工具决定，不再默认插入引用或展开预览。
+本段保留早期 POC 的交互记录。当前输入框的命令、引用和提交方式见第 23 节。
 
 输入 `/` 时，先展示分类名称和描述；进入分类后只列出启用的具体能力。选择具体条目后，Composer 在 Tiptap 文档内插入可点击的类型化引用节点，而不是在输入框外单独显示 Chip。引用节点保留完整 `kind/id/name`，可见文本如 `skills:发布风险检…`：名称最多展示 5 个字符，超出用省略号表示。节点不是普通消息文本，发送时由节点 ID 组装 `Invocation` POJO，用户输入的正文仍由现有 Queue 发送到 Compare Runtime。选择节点后仅在该能力有可预览内容时，在输入框上方展示内容；关闭预览后可点击节点重新打开。未来节点点击可以路由到 Workbench 右侧内容、专用面板或其他宿主动作，当前 POC 不预先固定这些交互。
 
@@ -1233,70 +1233,21 @@ Agent 的 Prompt 与所选 Skill/MCP/Plugin 是配置关系，不改变 Runtime 
 
 - 固定左侧导航：上方是自定义 Agent、Skill、MCP、Plugin 功能入口，下方是独立滚动的聊天历史；点击后切换右侧内容区，不把配置面板固定在聊天旁边。
 - 右侧功能页面：按类型展示目录与新建/编辑/启停/删除表单，使用浏览器本地存储。Agent 可写 Prompt 并按 ID 关联已定义的 Skill、MCP 与 Plugin；其他类型分别编辑工作流或连接/Manifest 配置。
-- 右侧聊天页面：复用现有 `CompareChatRuntime` 和 `demoRenderer`，Tiptap 输入框固定在底部；`/` 使用公共两级菜单展示分类和已启用条目，选择具体条目后保留高亮引用与有内容时展开预览的行为。独立 `core/tools` 的完整业务注册/调用迁移仍在后续阶段。
+- 右侧聊天页面：复用现有 `CompareChatRuntime` 和 `demoRenderer`，Tiptap 输入框固定在底部；`/` 使用公共两级菜单展示分类和已启用条目，选择具体条目后保留高亮引用与有内容时展开预览的行为。
 - Agent B 开关：只影响**后续**发送 Turn 的 `branchIds`；关闭时只请求 Agent A，重新开启时恢复 A/B 并行。历史 Turn 的 Branch 不回写、不隐藏。
 - 当前 `/extension-poc` 通过 SSE 发送聊天正文，默认地址为 `/api/deepseek/chat/stream`。`/` 所选的自定义 Agent、Skill、MCP 和 Plugin 仍只生成 UI 调用意图，不发送给 BE 执行。
 
 后续阶段按依赖顺序推进：
 
-1. **已落地：独立工具基础机制。** `src/core/tools/` 已实现 Registry、React 接入、独立列表展示与可选公共 Dialog；输入框也已接入两级菜单展示。完整业务注册/执行迁移不等于菜单展示接入。
-2. **部分落地：正式领域模型与业务迁移。** 第 21 节的基础领域/异步 Repository 与 Skill 文件包已经实现；Agent/MCP 正式页面与完整业务注册迁移仍待推进，详细边界见 `AGENT_SKILL_MCP_DESIGN.md` 第 14 节。`/` 只负责入口交互；功能模块自己拥有业务行为，Tiptap 不成为 Registry 的依赖。
+1. **输入框命令。** 当前入口为 `src/features/plugin-command/`，接入说明见第 23 节。
+2. **部分落地：正式领域模型与业务迁移。** 第 21 节的基础领域/异步 Repository 与 Skill 文件包已经实现；Agent/MCP 正式页面与完整业务注册迁移仍待推进，详细边界见 `AGENT_SKILL_MCP_DESIGN.md` 第 14 节。
 3. 将第 19 节 Plugin Manifest/Renderer 注册映射到 Extension Catalog；实现可信 Plugin Host 的生命周期和 Workbench Tab。Workbench 是可选宿主能力，不是工具调用的前置依赖。
 4. 增加 BE Invocation Adapter、Agent 编排与 MCP 工具网关，再接入权限审批、凭据管理和执行结果回传。
 5. 增加版本迁移、跨设备同步、插件来源校验和端到端测试。
 
 此 POC 是 UI 层验证，不是第 19 节远程 Plugin Host 的完整实现。特别是「配置一个 MCP 地址」与「模型真的拥有这个工具」是两件不同的事。
 
-### 20.5 独立工具注册与调用机制
-
-> 设计更新：2026-10-02。本阶段只实现公共机制；现有输入框保持原有交互，后续单独迁移。
-
-工具入口不是 Composer 的子功能，Registry 不依赖输入框、ChatRuntime 或弹窗。工具由功能模块、组件或未来的插件独立注册。`/`、固定列表、搜索面板和快捷键都可以成为调用入口。
-
-```text
-Repository / Adapter → 工具描述 POJO
-功能模块 / 插件      → ToolRegistry（描述 + 运行时行为）
-                          ↑
-入口：/、列表、快捷键 → 查询 / 调用
-                          ↓
-                      工具自己的业务逻辑
-                          ├─ 可选输入框 Adapter
-                          ├─ 可选 ToolPresentation Dialog
-                          ├─ 自己已有的业务界面
-                          └─ 未来可选 Workbench API
-```
-
-`ToolDefinition` 只包含 `id/name/description/group/keywords` 等可序列化元数据。`ToolRegistration` 绑定 `onSelect` 和可选 `onReferenceClick`，不写入 Repository。注册 ID 唯一，冲突立即报错，建议使用 `module.action`；一个 Plugin/Agent 可以贡献多个入口，不要求目录记录与工具一一对应。
-
-调用上下文使用应用定义的 TypeScript 能力接口，入口按场景提供能力。没有输入框的入口不必提供 Composer；工具检查自己的可选能力并决定行为。Registry 不引入固定的 Agent/Skill/MCP 类型分支，也不强制工具执行后插入文本、创建引用或打开面板。
-
-现有 `core/capability` 负责 market/version 下的实现解析，独立工具机制负责用户可发现和可调用的入口；两者职责不同，不复制其版本解析逻辑。
-
-### 20.6 列表展示和公共 Dialog 边界
-
-`ToolList` 是纯展示组件，只消费工具描述和选择回调。它可以出现在弹窗中，也可以直接放在页面中；调用者也可以使用自定义列表，复用同一 Registry 和调用 Hook。
-
-工具选择菜单与选择后的业务界面是两个过程：入口先关闭选择菜单（未来 `/` 入口同时清理 `/查询词`），然后调用工具。工具可以直接执行、插入引用、打开配置弹窗，或使用自己的业务 UI。
-
-公共 `ToolPresentationProvider` 提供可选 Dialog 容器：负责遮罩、Esc、焦点和滚动恢复。工具通过 `openDialog({ title, render: ({ close }) => <FeaturePanel /> })` 提供自己的内容组件。业务组件负责表单、确认按钮、校验和后续动作；公共层不假设所有工具都是确认/取消表单。
-
-React 第一版直接使用组件组合，不增加 rendererId/组件注册表。`render`、JSX 和弹窗句柄都属于运行时 UI 对象，不属于描述 POJO。将来的远程 Plugin Host 可以通过自己的 Adapter 接入，不把远程模块协议提前塞进本地 Dialog。
-
-第一版仅有一个活动 Dialog，新请求替换并重置旧内容；旧句柄不会关闭新 Dialog。不实现堆叠弹窗，也不代替工具处理业务请求取消。其他展示形式以后通过独立 Host/宿主能力扩展。
-
-### 20.7 React 接入与维护方式
-
-公共实现使用函数式 TypeScript 注册表与 React Hook，不要求类继承、装饰器、依赖注入容器或全局单例：
-
-- 应用在模块顶层调用 `createToolReactBindings<AppCapabilities>()`，得到类型化 Provider 与 Hooks；每个工作区创建独立 Registry。
-- 功能组件调用 `useRegisterTool({ definition, onSelect, onReferenceClick })`。支持内联对象/回调，使用最新提交的组件状态，只有描述变更才重新注册；卸载自动清理。
-- 列表通过 `useTools(query)` 订阅缓存的描述快照，通过 `useToolLauncher(context)` 调用工具。调用错误由入口或业务界面处理。
-- 非 React 模块直接调用 `registry.register()`，在模块卸载时调用返回的注销函数。
-- 引用点击与首次选择是独立行为。展示引用与提交数据也独立，后续输入框 Adapter 负责结构化提交，不以高亮显示文本充当执行协议。
-
-代码和接入示例位于 `src/core/tools/README.md`。独立回归覆盖注册冲突、快照稳定性、重复清理、React StrictMode、最新回调、固定列表/弹窗共用工具以及 Dialog 关闭和焦点行为。本阶段不修改现有 `/extension-poc` 输入框，也不增加 BE 或 Workbench 实现。
-
-### 20.8 POC 固定导航与聊天历史布局
+### 20.5 POC 固定导航与聊天历史布局
 
 2026-12-13 更新。[左侧导航](src/chat/demo/extension-poc/ExtensionPocSidebar.tsx)管理展开状态和会话目录。桌面首次进入默认展开，视口宽度不超过 700px 时默认收起。点击顶部按钮或在聚焦按钮时按 Enter、空格切换，当前页面内切换功能和会话保留这一选择。
 
@@ -1305,26 +1256,6 @@ React 第一版直接使用组件组合，不增加 rendererId/组件注册表�
 - [页面布局](src/chat/demo/extension-poc/ExtensionPocLayout.tsx)将空出的宽度交给右侧内容。折叠不会重查目录、重建聊天或清空输入草稿。右侧工作台根据可用宽度调整并排或覆盖方式，保留标签和选区。
 
 会话目录与消息历史分开维护。聊天页按 `sessionId` 查询历史，新建会话使用独立 `threadId`，首条消息生成标题。只挂载当前会话的聊天页与 Compare Runtime，切换会话时保存消息数据并释放旧 Runtime。切换到插件管理时暂时隐藏聊天页，保留草稿、引用和 Agent B 设置。会话存储见第 23.6 节，空列表和本地图表示例见第 24.10 节。
-
-### 20.9 两级工具菜单与业务详情贡献
-
-> 菜单更新：2026-10-02。接入独立展示部分，不同时迁移输入框的执行协议。
-
-一级入口按分类展示名称、描述和可用条目数量，例如 Agent、Skill、MCP、Plugin；不会将多个 MCP 配置平铺到根列表。进入分类后展示具体条目，提供独立搜索、返回和空状态。只有选择具体条目才关闭菜单并调用业务行为；打开分类不插入输入框引用。
-
-公共实现位于 `src/core/tools/`：
-
-- `ToolMenuEntry` 区分 `action`（直接执行）与 `group`（进入二级），允许两种入口混用，不强制每个工具都有子项。
-- `group.definition/items` 是描述 POJO；`renderItem/onSelect/empty` 是业务提供的运行时展示与行为，不持久化。
-- `useToolMenu` 管理当前分类 ID、根搜索和二级搜索、活动条目及导航；分类变更后读取最新条目/回调，分类消失时返回根列表。
-- `ToolMenu` 只负责菜单展示；外部入口决定弹窗位置，也可使用自己的列表/弹窗复用 Controller。公共层不识别 Agent、Skill 或 MCP 字段。
-- `renderItem(item)` 自定义可选行内部内容；未提供时使用名称/描述默认展示。业务数据结构变动只调整投影和详情组件，不修改导航逻辑。
-
-根查询可以命中分类或子项信息，但仍展示分类入口。进入分类时，命中分类名称的查询不继续过滤其子项；命中子项的查询保留为二级过滤条件。上下键和 Enter 支持选择，左右键进入/返回，Esc 在二级返回、在一级关闭。菜单搜索输入保留左键移动光标；条目过多时在菜单内部滚动，宽度仍与输入框一致。
-
-`extensionToolMenu.tsx` 负责展示各类条目的详情。MCP 展示服务名称、描述和 Endpoint，已发布 Skill 展示版本并在选中后按需加载正文，Agent 展示 Prompt 和关联数量，Plugin 展示 Manifest 地址。该菜单只展示本地配置记录，未接入 MCP 工具发现、三级菜单、远程加载或 BE 执行。
-
-分类不必是 Registry 中可执行的工具。后续业务迁移可从 `useTools()` 投影子项，在选择回调中调用 `useToolLauncher()`；分类导航层无需修改。当前页面选择具体条目后仍沿用原有引用、预览和发送处理，完整注册行为与 Composer 能力 Adapter 接入继续按第 20.4 节推进。
 
 ## 21. Agent / Skill / MCP 正式领域设计
 
@@ -1336,7 +1267,7 @@ React 第一版直接使用组件组合，不增加 rendererId/组件注册表�
 
 统一管理层引入稳定 ID、展示名与机器名分离、scope/owner、草稿、不可变发布 revision、启用绑定和并发 ETag。Agent 发布引用固定 Skill/MCP 的 ID + revision；发布新版不自动改变历史与已发布 Agent。凭据只在后续 BE 私密存储中维护，UI 配置不保存或回传秘密。
 
-前端正式存储建议异步 Repository + IndexedDB；未来 BE 使用授权后的目录/版本数据与私有文件存储。Controller 保留稳定订阅快照，数据加载与保存异步化；菜单使用轻量摘要、详情按需读取。业务领域位于独立 `src/features/ai-config/`，不把标准字段、文件包或 MCP Client 塞进 `core/tools`、ChatRuntimeSnapshot 或 Workbench Renderer。
+前端正式存储建议异步 Repository + IndexedDB；未来 BE 使用授权后的目录/版本数据与私有文件存储。Controller 保留稳定订阅快照，数据加载与保存异步化；菜单使用轻量摘要、详情按需读取。业务领域位于独立 `src/features/ai-config/`，不把标准字段、文件包或 MCP Client 塞进 ChatRuntimeSnapshot 或 Workbench Renderer。
 
 实施顺序调整为：领域 schema/校验/Repository → 完整 Skill 主文件及包 → MCP 配置/授权/能力状态 → Agent 组合与业务注册迁移 → BE Resolver/真实运行。Workbench Plugin Host 仍按第 19 节独立推进，工具选择不要求接入 Workbench。
 

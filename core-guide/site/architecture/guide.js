@@ -13,8 +13,8 @@
   languageLink.addEventListener("click", syncLanguage);
   const repo = "https://github.com/jocker-cn/chat-runtime-context/blob/c7d609a72e8a5cce29e122e24ec587143d848297/";
   const groups = window.CORE_CATALOG;
-  const parts = groups.flatMap(g => g.items.map(([name, purpose, kind, file, x, y]) =>
-    ({ name, purpose, kind, file, x, y, group: g.name, category: g.category, label: g.label })));
+  const parts = groups.flatMap(g => g.items.map(([name, purpose, kind, file, x, y, height]) =>
+    ({ name, purpose, kind, file, x, y, height, group: g.name, category: g.category, label: g.label })));
   const chapters = $$("#sidebar nav a").map((link, i) => ({
     id: link.hash.slice(1),
     text: link.firstElementChild.nextSibling.textContent.trim(),
@@ -184,7 +184,7 @@
           <a target="_blank" rel="noopener" href="${repo + p.file}" aria-label="${local("查看 " + p.name + " 源码","View source for " + p.name)}" title="${p.file.replace("#L",":")}">${display} ${icon("external")}</a>
         </div>`;
       }).join("");
-      const hue = ({ tools: "queue", interaction: "view" })[g.category] ?? g.category;
+      const hue = ["extensions", "navigation", "focus"].includes(g.category) ? "view" : g.category;
       sections.push(`<section class="${hue}"><h2>${g.name}<small>${g.label} · ${matching.length}</small></h2>${rows}</section>`);
     }
     if (selectedPart) {
@@ -370,20 +370,22 @@
   }
   const area = $("#map-area");
   const spot = $("#spot");
-  // Coordinates are in the 3600 x 3430 draw.io page. Storage rows span the full column.
+  // Map regions and node coordinates use the component page in the draw.io file.
+  const mapWidth = 3600;
+  const mapHeight = 2770;
   const regions = {
     source: [60,367,1136,1650], runtime: [1232,367,1136,1650], view: [2404,367,1136,1650],
-    storage: [60,2131,1136,1200], tools: [1232,2131,1136,1200], interaction: [2404,2131,1136,1200],
+    extensions: [60,2131,1136,532], navigation: [1232,2131,1136,532], focus: [2404,2131,1136,532],
   };
   for (const [id, label] of categories) area.add(new Option(label, id));
   function frame(box, selected = false) {
     const [x, y, w, h] = box;
-    const ratio = Math.min((pane.clientWidth - 22) * 3600 / (image.naturalWidth * w),
-      (pane.clientHeight - 22) * 3430 / (image.naturalHeight * h));
+    const ratio = Math.min((pane.clientWidth - 22) * mapWidth / (image.naturalWidth * w),
+      (pane.clientHeight - 22) * mapHeight / (image.naturalHeight * h));
     zoom(Math.min(.61, selected ? ratio : Math.max(.34, ratio)));
-    pane.scrollLeft = image.clientWidth * (x + w / 2) / 3600 - pane.clientWidth / 2;
-    pane.scrollTop = image.clientHeight * y / 3430 - (selected ?
-      (pane.clientHeight - image.clientHeight * h / 3430) / 2 : 12);
+    pane.scrollLeft = image.clientWidth * (x + w / 2) / mapWidth - pane.clientWidth / 2;
+    pane.scrollTop = image.clientHeight * y / mapHeight - (selected ?
+      (pane.clientHeight - image.clientHeight * h / mapHeight) / 2 : 12);
   }
   function fitImage() {
     spot.hidden = true;
@@ -409,12 +411,12 @@
       image.style.visibility = "";
       fitImage();
       if (!part) return;
-      const { x, y } = part;
-      spot.style.left = x / 36 + "%";
-      spot.style.top = y / 34.3 + "%";
-      const [w,h] = part.category === "storage" ? [1096,154] : [540,80];
-      spot.style.width = w / 36 + "%";
-      spot.style.height = h / 34.3 + "%";
+      const { x, y, height: h } = part;
+      const w = 540;
+      spot.style.left = x * 100 / mapWidth + "%";
+      spot.style.top = y * 100 / mapHeight + "%";
+      spot.style.width = w * 100 / mapWidth + "%";
+      spot.style.height = h * 100 / mapHeight + "%";
       spot.hidden = false;
       frame([x, y, w, h], true);
     };
