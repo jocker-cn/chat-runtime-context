@@ -4,6 +4,8 @@
 
 ## 项目进度入口
 
+[Core 架构与接入指南](core-guide/README.md) 包含 AG-UI 协议、[组件流转图](core-guide/site/architecture/core-flow.png)、[七页架构图册](core-guide/site/architecture/core-architecture.pdf)和两种 React 接入示例。打开 [英文首页](core-guide/site/index.html) 可切换中文。部署时只需复制 [core-guide/site/](core-guide/site/) 的内容。
+
 [输入框和插件接入指南](src/features/plugin-command/README.md) 提供轻量版和管理版的复制清单、可运行的 React 接入示例，以及从选择资源到构造请求和恢复历史的完整例子。
 
 当前业务迭代入口为 `/extension-poc`。导航、工作台、工具机制、Skill 包、消息临时编辑与 Pendo 的已完成项及待办，见 [当前进度总览](CHAT_TURN_NAVIGATION_DESIGN.md#0-当前进度与阅读入口)；Agent/Skill/MCP 的阶段进度见 [实施记录](AGENT_SKILL_MCP_DESIGN.md#14-阶段-a--b-实施记录2026-10-02)。

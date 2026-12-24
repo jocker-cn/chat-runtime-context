@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<meta content="light dark" name="color-scheme"/>
+<title>Core chat architecture · Chat Runtime</title>
+<meta content="A guide to chat architecture, AG-UI events and React integration in chat-runtime-context." name="description"/>
+<link href="./architecture/mark.svg" rel="icon" type="image/svg+xml"/>
+<link href="./architecture/guide.css" rel="stylesheet"/>
+<script>try { const t = localStorage.getItem('core-guide-theme'); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+<script defer="" src="./en/architecture/components.js"></script>
+<script defer="" src="./en/architecture/text.js"></script>
+<script defer="" src="./architecture/guide.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+<div class="top-inner">
+<button aria-controls="sidebar" aria-expanded="false" aria-label="Open navigation" class="icon-button menu" id="menu"><i data-icon="menu"></i></button>
+<a class="brand" href="#overview"><img alt="" height="28" src="./architecture/mark.svg" width="28"/><b>Chat Runtime</b><span>Docs</span></a>
+<button aria-label="Search docs and components" class="find" data-search=""><i data-icon="search"></i><span>Search docs</span><kbd>Ctrl K</kbd></button>
+<nav aria-label="External links and preferences" class="top-actions">
+<a aria-label="Switch to Chinese" href="./zh.html" hreflang="zh-CN" id="language" lang="zh-CN">中文</a>
+<a aria-label="View repository on GitHub" class="repo" href="https://github.com/jocker-cn/chat-runtime-context" rel="noopener" target="_blank"><i data-icon="git"></i><span>GitHub</span><i data-icon="external"></i></a>
+<button aria-label="Toggle theme" class="icon-button" id="theme"><i data-icon="moon"></i></button>
+</nav>
+</div>
+</header>
+<div class="layout">
+<aside id="sidebar">
+<nav aria-label="Guide chapters">
+<h2>Architecture</h2>
+<a aria-current="page" href="#overview"><i data-icon="boxes"></i>Overview</a>
+<a href="#ag-ui"><i data-icon="stream"></i>AG-UI protocol</a>
+<a href="#flow"><i data-icon="flow"></i>Message flow</a>
+<h2>Integration</h2>
+<a href="#integration"><i data-icon="code"></i>Connect RuntimeView</a>
+<a href="#demo"><i data-icon="play"></i>Live example</a>
+<h2>Reference</h2>
+<a href="#components"><i data-icon="list"></i>Component index<span class="count">146</span></a>
+<a href="#downloads"><i data-icon="download"></i>Diagrams and code</a>
+</nav>
+<div class="side-foot">
+<a data-src="package.json#L20">@ag-ui/client <b>1.0.2</b></a>
+<a data-src="src/core/index.ts">src/core <span>c7d609a</span></a>
+</div>
+</aside>
+<button aria-label="Close navigation" hidden="" id="scrim"></button>
+<main id="main" tabindex="-1">
+<div class="crumbs"><div><span id="group">Architecture</span><i data-icon="chevron"></i><span id="chapter">Overview</span></div>
+<a data-src="src/core/index.ts" id="page-src">View source<i data-icon="external"></i></a>
+</div>
+<article data-source="src/core/index.ts" id="overview">
+<h1>Core chat architecture</h1>
+<p class="lead">AG-UI connects the app to an agent. ChatRuntime groups questions and replies into turns and branches. ChatRuntimeView renders each reply as a set of message cards.</p>
+<figure class="architecture figure">
+<div class="figure-heading"><span><i data-icon="boxes"></i>Core components</span>
+<div class="figure-tools"><button class="link-button" data-zoom="components">Full map</button><button class="link-button" data-zoom="overview"><i data-icon="expand"></i>Expand</button></div>
+</div>
+<div class="map-surface">
+<div class="core-map">
+<section class="tier source">
+<h3><i data-icon="stream"></i>AG-UI adapter</h3>
+<p>Wrap the agent as an answer source</p>
+<button data-node="AgUiAgentSource"><strong>AgUiAgentSource</strong><span>Add input, run or stop the agent</span></button>
+<button data-node="AsyncQueue"><strong>AsyncQueue</strong><span>Stream start, finish and error events</span></button>
+<button data-node="AgentMessageReader"><strong>AgentMessageReader</strong><span>Read messages and notify listeners</span></button>
+</section>
+<div aria-label="The runtime manages sources. Sources return run events and messages." class="wires">
+<div class="reverse"><span>Run</span></div>
+<div><span>Events</span></div>
+<div class="message"><span>Updates</span></div>
+</div>
+<section class="tier runtime">
+<h3><i data-icon="flow"></i>ChatRuntime</h3>
+<p>One question, parallel replies</p>
+<button aria-pressed="true" data-node="CompareChatRuntime"><strong>CompareChatRuntime</strong><span>Create turns and start branches</span></button>
+<button data-node="ChatRuntimeSnapshot"><strong>ChatRuntimeSnapshot</strong><span>Track turns, status and selection</span></button>
+<button data-node="BranchMessageHub"><strong>BranchMessageHub</strong><span>Isolate replies and batch updates</span></button>
+</section>
+<div aria-label="The view subscribes to turns and branch messages." class="wires">
+<div class="dotted"><span>Instance</span></div>
+<div><span>Turns</span></div>
+<div class="message"><span>Text</span></div>
+</div>
+<section class="tier view">
+<h3><i data-icon="view"></i>ChatRuntimeView</h3>
+<p>Render questions and replies by turn</p>
+<button data-node="ChatProvider"><strong>ChatProvider</strong><span>Provide runtime and extensions</span></button>
+<button data-node="TurnView"><strong>TurnView</strong><span>Show input and visible branches</span></button>
+<button data-node="BranchView"><strong>BranchView</strong><span>Watch a branch and render its reply</span></button>
+</section>
+</div>
+</div>
+<figcaption class="node-details">
+<div><strong id="node-name">CompareChatRuntime</strong><p id="node-info">A single turn can run multiple agents in parallel. Each source has its own branch, which you can inspect or cancel independently.</p></div>
+<a href="#components/CompareChatRuntime" id="node-more">Details<i data-icon="arrow"></i></a>
+</figcaption>
+</figure>
+<div class="reading-links">
+<a href="#flow"><i data-icon="flow"></i>Follow a request<i data-icon="arrow"></i></a>
+<a href="#integration"><i data-icon="code"></i>Connect AG-UI to the view<i data-icon="arrow"></i></a>
+</div>
+<h2 id="model">How can one question get two replies?</h2>
+<p>Suppose a user asks “How do I connect?” and the app queries two agents. The runtime stores one question in a <a href="#components/ChatTurn">ChatTurn</a> and creates a separate <a href="#components/ChatBranch">ChatBranch</a> for each agent. Both agents can answer at the same time. The view shows the question once.</p>
+<div aria-label="Turn t1 has two independent branches, t1:agent-a and t1:agent-b." class="turn-sample" role="img">
+<div><strong>ChatTurn · t1</strong><small>How do I connect?</small></div>
+<svg aria-hidden="true" preserveaspectratio="none" viewbox="0 0 100 100"><path d="M0 50H40M40 50V25H98M40 50V75H98"></path></svg>
+<div><strong>t1:agent-a</strong><small>Agent A finished</small></div>
+<div><strong>t1:agent-b</strong><small>Agent B is streaming</small></div>
+</div>
+<p>The view subscribes to status and text separately. When B streams a new chunk, only subscribers to B’s messages need to update. Choosing A hides B by default. B keeps running until it finishes or you cancel it.</p>
+<h2 id="modules">What does each module provide?</h2>
+<p>This guide covers five modules. Start with <code>chat</code>, then add a queue, front-end tools or browser storage as needed.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Module</th><th>Responsibility</th><th>Examples</th></tr></thead>
+<tbody>
+<tr><td><code>chat</code></td><td>Connect sources, manage turns, restore history and render cards.</td><td><a href="#components/SingleAgentRuntime">SingleAgentRuntime</a>, <a href="#components/ChatRuntimeView">ChatRuntimeView</a></td></tr>
+<tr><td><code>queue</code></td><td>Keep new submissions until the runtime is ready.</td><td><a href="#components/SubmissionQueue">SubmissionQueue</a>, <a href="#components/QueueScheduler">QueueScheduler</a></td></tr>
+<tr><td><code>react</code></td><td>Move keyboard focus between messages and controls.</td><td><a href="#components/RuntimeFocusController">RuntimeFocusController</a></td></tr>
+<tr><td><code>tools</code></td><td>Register, display and invoke front-end tools.</td><td><a href="#components/ToolRegistry">ToolRegistry</a>, <a href="#components/ToolMenu">ToolMenu</a></td></tr>
+<tr><td><code>indexedDB</code></td><td>Read and write local records. The app chooses what to persist.</td><td><a href="#components/createIndexedDB">createIndexedDB</a></td></tr>
+</tbody>
+</table></div>
+<p class="aside-note">Blue indicates runtime state, green tracks message data and purple covers rendering. The <a href="#components">component index</a> lists each component’s role, visibility and source location.</p>
+</article>
+<article data-source="src/core/chat/source/AgUiAgentSource.ts#L41" hidden="" id="ag-ui">
+<h1>The AG-UI protocol and client</h1>
+<p class="lead">AG-UI (Agent User Interaction Protocol) defines how a client starts a run and how an agent streams back text, tool calls and results. <a href="https://docs.ag-ui.com/concepts/architecture">Protocol architecture<i data-icon="external"></i></a></p>
+<div class="protocol-strip">
+<div><strong>Client application</strong><small>Submit input and context</small></div>
+<div class="bidirectional"><span>RunAgentInput</span><span>BaseEvent stream</span></div>
+<div><strong>Agent service</strong><small>Process input and stream results</small></div>
+</div>
+<p>A run can produce multiple messages, and each message can arrive in chunks. <code>threadId</code> identifies the conversation, <code>runId</code> identifies a single run and <code>messageId</code> ties text chunks to the same message. <a href="https://docs.ag-ui.com/concepts/events">Event reference<i data-icon="external"></i></a></p>
+<h2 id="library">Which SDK features does the project use?</h2>
+<p>The project pins <a data-src="package.json#L20">@ag-ui/client 1.0.2</a>. <code>AbstractAgent</code> manages runs and messages. Core uses <a href="#components/AgUiAgentSource">AgUiAgentSource</a> to expose the agent through the <code>AnswerSource</code> interface. <a href="https://docs.ag-ui.com/sdk/js/client/overview">JavaScript SDK<i data-icon="external"></i></a></p>
+<div class="table-wrap"><table>
+<thead><tr><th>SDK API</th><th>Purpose</th><th>Project code</th></tr></thead>
+<tbody>
+<tr><td><code>AbstractAgent</code> / <code>runAgent()</code></td><td>Run an agent. The project subclasses AbstractAgent for its own transport. Standard services can use HttpAgent.</td><td><a data-src="src/chat/demo/adapters/backendTransportAgent.ts#L52">BackendTransportAgent</a></td></tr>
+<tr><td><code>RunAgentInput</code> / <code>RunAgentParameters</code></td><td>Supply tools, context and forwardedProps. Serialize the full input for the backend.</td><td><a data-src="src/chat/demo/extension-poc/extensionPocRuntime.ts#L239">serializeChatStreamRun</a></td></tr>
+<tr><td><code>BaseEvent</code> / <code>EventType</code></td><td>Convert incoming packets to text, activity, tool and lifecycle events.</td><td><a data-src="src/chat/demo/adapters/backendMessage.ts#L168">Event converter</a></td></tr>
+<tr><td><code>AgentSubscriber</code></td><td>Map callbacks from one runAgent call to branch events.</td><td><a data-src="src/core/chat/source/AgUiAgentSource.ts#L87">Run subscriber</a></td></tr>
+<tr><td><code>Message</code> / <code>agent.messages</code></td><td>Append input via addMessages. Listen to onMessagesChanged, read the list on demand and use setMessages for removal.</td><td><a data-src="src/core/chat/source/AgUiAgentSource.ts#L69">Message subscription</a></td></tr>
+<tr><td><code>abortRun()</code> / <code>unsubscribe()</code></td><td>Abort the request on cancellation. On disposal, unsubscribe and close the transport if supported.</td><td><a data-src="src/core/chat/source/AgUiAgentSource.ts#L154">Cleanup</a></td></tr>
+<tr><td><code>MiddlewareFunction</code> / <code>agent.use()</code></td><td>Install middleware that handles chart messages separately from transcript display.</td><td><a data-src="src/chat/demo/extension-poc/extensionPocRuntime.ts#L125">Chart middleware</a></td></tr>
+</tbody>
+</table></div>
+<p class="aside-note">SSE transports the data. AG-UI defines the events. The workbench at <code>/extension-poc</code> receives custom SSE messages. The <a data-src="src/chat/demo/adapters/createAgent.ts#L28">createAgent</a> factory also supports WebSocket. Both adapters expose the same interface to Core.</p>
+<h2 id="conversion">How does a text chunk reach a card?</h2>
+<p>Suppose the server has already opened message <code>m1</code>. The adapter forwards the original packet as a <code>RAW</code> event and maps <code>message.content</code> to the <code>delta</code> field of a text event.</p>
+<div class="conversion">
+<div class="code-box"><div>Backend SSE message</div><pre><code>{
+  "event": "streaming",
+  "runId": "r1",
+  "message": {
+    "id": "m1",
+    "content": "Hello"
+  }
+}</code></pre></div>
+<i data-icon="arrow"></i>
+<div class="code-box"><div>AG-UI text event</div><pre><code>{
+  "type": "TEXT_MESSAGE_CONTENT",
+  "messageId": "m1",
+  "delta": "Hello"
+}</code></pre></div>
+</div>
+<p>The SDK appends the chunk to the matching message in <code>agent.messages</code>. <code>AgentMessageReader</code> notifies <code>BranchMessageHub</code>. The branch that owns m1 reads the new text and the card displays “Hello”. <strong>AsyncQueue carries only run events on the AG-UI path.</strong></p>
+<h2 id="events">Backend event mapping</h2>
+<p>The adapter ignores packets with a mismatched runId. Activity snapshots may accompany text events. <a data-src="src/chat/demo/adapters/backendTransportAgent.ts#L144">See the event handler</a></p>
+<div class="table-wrap"><table class="events-table">
+<thead><tr><th>Trigger</th><th>AG-UI event</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td>Local run start</td><td>RUN_STARTED</td><td>The adapter emits the start event locally and ignores duplicate run_started packets.</td></tr>
+<tr><td>streaming_started</td><td>TEXT_MESSAGE_START</td><td>Open an assistant message with the given messageId.</td></tr>
+<tr><td>streaming</td><td>TEXT_MESSAGE_CONTENT</td><td>Append only the new delta to the same messageId.</td></tr>
+<tr><td>streaming_completed</td><td>TEXT_MESSAGE_END</td><td>Close that text message. The run may continue.</td></tr>
+<tr><td>thinking_started / thinking_delta</td><td>ACTIVITY_SNAPSHOT</td><td>Update the thinking activity and optionally the workflow card.</td></tr>
+<tr><td>function_call</td><td>TOOL_CALL_START / TOOL_CALL_ARGS / TOOL_CALL_END</td><td>Describe the tool and arguments. Backend and MCP calls update activity when workflow display is enabled.</td></tr>
+<tr><td>tool_result</td><td>TOOL_CALL_RESULT or ACTIVITY_SNAPSHOT</td><td>Produce a tool result or update the workflow activity when enabled.</td></tr>
+<tr><td>tool_started / tool_failed / mcp_started / mcp_result</td><td>ACTIVITY_SNAPSHOT</td><td>Track tool and MCP progress when workflow display is enabled.</td></tr>
+<tr><td>mcp_app</td><td>ACTIVITY_SNAPSHOT</td><td>Create an MCP app activity for its card.</td></tr>
+<tr><td>messages_snapshot</td><td>MESSAGES_SNAPSHOT</td><td>Replace the agent message list with the supplied snapshot.</td></tr>
+<tr><td>completed</td><td>RUN_FINISHED</td><td>Finish the run successfully. The branch settles after the source stream closes.</td></tr>
+<tr><td>error</td><td>RUN_ERROR</td><td>Record a branch error. With handleRunErrors, also emit an error activity.</td></tr>
+</tbody>
+</table></div>
+<p>See the <a data-src="src/chat/demo/adapters/backendMessage.ts#L156">project converter</a> and <a href="https://docs.ag-ui.com/sdk/js/client/abstract-agent">AbstractAgent reference<i data-icon="external"></i></a>, or <a href="#demo">run the example</a> to compare the events from both service types.</p>
+</article>
+<article data-source="src/chat/demo/extension-poc/extensionPocRuntime.ts#L93" hidden="" id="flow">
+<h1>From send to render</h1>
+<p class="lead">Follow one request through the /extension-poc workbench. Select a node to see its inputs, outputs and source code.</p>
+<figure class="figure flow-figure">
+<div class="figure-heading"><span><i data-icon="flow"></i>Component flow</span><button class="link-button" data-zoom="flow"><i data-icon="expand"></i>Expand</button></div>
+<div class="flow-map map-surface">
+<div class="frow first-row">
+<button aria-pressed="true" class="fnode queue" data-step="1"><span>01  Submit</span><strong>SubmissionQueue</strong><small>Hold input for dispatch</small></button>
+<div class="right-arrow"><span>send</span></div>
+<button class="fnode runtime" data-step="2"><span>02  Create a turn</span><strong>CompareChatRuntime</strong><small>One branch per target source</small></button>
+<div class="right-arrow"><span>run</span></div>
+<button class="fnode source" data-step="3"><span>03  Start a branch</span><strong>AgUiAgentSource</strong><small>Add input and call runAgent</small></button>
+</div>
+<div class="down-arrow from-end"><span>Response</span></div>
+<button class="fnode source long" data-step="4"><span>04  Adapt</span><strong>Backend SSE → Event converter → AG-UI SDK</strong><small>SseAdapterAgent extends BackendTransportAgent. It converts backend data to AG-UI events. The SDK updates messages and calls subscribers.</small></button>
+<div class="fork"><b></b><b></b></div>
+<div class="frow dual">
+<button class="fnode runtime" data-step="5"><span>05 A  Run status</span><strong>AsyncQueue → ChatRuntime<wbr/>Snapshot</strong><small>Consume start, finish and error events.</small></button>
+<button class="fnode source" data-step="6"><span>05 B  Reply text</span><strong>AgentMessage<wbr/>Reader → BranchMessage<wbr/>Hub</strong><small>Isolate each reply and batch notifications per frame.</small></button>
+</div>
+<div class="frow dual"><div class="down-arrow"><span>Turns</span></div><div class="down-arrow"><span>Messages</span></div></div>
+<div class="frow dual">
+<button class="fnode view" data-step="7"><span>06  Render turns</span><strong>ChatRuntimeView → TurnView</strong><small>Show input and mount each visible branch.</small></button>
+<div class="bridge-arrow"></div>
+<button class="fnode view" data-step="8"><span>07  Group replies</span><strong>BranchView → FrameListView</strong><small>Read branch status and messages. Group the reply.</small></button>
+</div>
+<div class="down-arrow from-branch"><span>Render</span></div>
+<button class="fnode view long" data-step="9"><span>08  Render cards</span><strong>FrameSlot → FrameMessage → renderer.getCard()</strong><small>Match the role and conditions. Pass message and context to the chosen card.</small></button>
+</div>
+<figcaption class="trace-detail">
+<div class="trace-bar">
+<div><button aria-label="Previous node" class="small-icon" id="prev-step"><i data-icon="left"></i></button><span>Node <span id="step-index">1 / 9</span></span><button aria-label="Next node" class="small-icon" id="next-step"><i data-icon="chevron"></i></button></div>
+<a data-src="src/chat/demo/extension-poc/useChatSession.ts#L102" id="step-src">Source<i data-icon="external"></i></a>
+</div>
+<div aria-live="polite"><strong id="step-title">Submit a question</strong><p id="step-explain">Select a node to inspect the corresponding call.</p></div>
+</figcaption>
+</figure>
+<p class="aside-note">The diagram follows one branch. Channels 05 A and 05 B update independently. The question appears as soon as the turn exists. Each reply updates as its own text arrives.</p>
+<h2 id="dispatch">When can the next request start?</h2>
+<p><code>await runtime.send(input)</code> resolves with a <a href="#components/ChatRunHandle">ChatRunHandle</a> containing <code>turnId</code> and <code>branchIds</code>. The request is accepted at this point. The runtime stays <code>running</code> while a branch is active and rejects overlapping calls to send.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Outcome</th><th>Branch</th><th>Runtime and queue</th></tr></thead>
+<tbody>
+<tr><td>Completed</td><td>After the finish event, wait for the iterator to end. <code>stopTracking()</code> reads the final messages.</td><td>With all branches settled and no errors, the status returns to idle. The next item can run.</td></tr>
+<tr><td>Cancelled</td><td><code>runtime.cancel({ branchId })</code> aborts the selected branch and marks it <code>cancelled</code>.</td><td>Other branches can continue. Calling cancel without a target stops all active branches.</td></tr>
+<tr><td>Failed</td><td>The source emits <code>branch-error</code> and retains the failed branch.</td><td>The turn reports error after all branches finish. The default target permits another run. The workbench clears errors before dispatch.</td></tr>
+<tr><td>Session change</td><td>Dispose of sources, subscriptions and message tracking.</td><td>A disposed runtime is closed. Create a fresh instance for the new session.</td></tr>
+</tbody>
+</table></div>
+<p><a data-src="src/core/chat/runtime/CompareChatRuntime.ts#L1003">Branch completion</a> · <a data-src="src/core/chat/runtime/CompareChatRuntime.ts#L1253">Runtime status</a> · <a data-src="src/core/chat/queue/createChatRuntimeQueueTarget.ts">Queue target</a></p>
+</article>
+<article data-source="src/chat/demo/extension-poc/ExtensionPocPage.tsx#L152" hidden="" id="integration">
+<h1>Connect AG-UI to RuntimeView</h1>
+<p class="lead">Wrap the service in an agent, adapt it with <code>AgUiAgentSource</code> and create a runtime. The React component is called <code>ChatRuntimeView</code>. It takes the runtime and a card renderer.</p>
+<div class="actions"><a class="primary" href="#demo"><i data-icon="play"></i>Run example</a><a class="secondary" download="" href="./en/architecture/example/CoreChatExample.tsx"><i data-icon="download"></i>Standard AG-UI</a><a class="secondary" download="" href="./en/architecture/example/ProjectChatExample.tsx"><i data-icon="download"></i>Project SSE</a></div>
+<h2 id="setup">Setup</h2>
+<p>Run <code>pnpm install</code> in the repository root. Save the matching TSX file under <code>src/</code>, import it into the page and run <code>pnpm dev</code>. Both examples use the local <code>./core</code> entry and <a data-src="package.json#L20">@ag-ui/client 1.0.2</a>.</p>
+<p class="aside-note">Use <a download="" href="./en/architecture/example/CoreChatExample.tsx">CoreChatExample.tsx</a> with a standard AG-UI endpoint. Use <a download="" href="./en/architecture/example/ProjectChatExample.tsx">ProjectChatExample.tsx</a> with the workbench backend to reuse its queue, comparison toggle and message cards. Each file works independently.</p>
+<h2 id="agent">1. Choose the agent for your backend</h2>
+<div aria-label="Service type" class="switch" role="group">
+<button aria-pressed="true" data-path="standard">Standard AG-UI</button>
+<button aria-pressed="false" data-path="project">Project SSE</button>
+</div>
+<div data-example="standard">
+<p>Use the SDK’s <code>HttpAgent</code> if your service accepts <code>RunAgentInput</code> and returns AG-UI events. Replace <code>/api/ag-ui</code> with the actual endpoint.</p>
+<div class="code-box"><div>Mount CoreChatExample.tsx</div><pre><code>import CoreChatExample from "./CoreChatExample";
+
+export default function App() {
+  return &lt;CoreChatExample url="/api/ag-ui" threadId="session-1" /&gt;;
+}</code></pre></div>
+<div class="code-box"><div>Connect to a standard service</div><pre><code>import { HttpAgent } from "@ag-ui/client";
+
+const agent = new HttpAgent({
+  url: "/api/ag-ui",
+  threadId: "session-1",
+});</code></pre></div>
+<p>Create one agent per session. To restore history, pass <code>initialMessages</code> to the agent and rebuild the runtime’s turns from the same messages. <a href="https://docs.ag-ui.com/sdk/js/client/overview">SDK documentation<i data-icon="external"></i></a></p>
+</div>
+<div data-example="project" hidden="">
+<p>The project endpoint <code>/api/deepseek/chat/stream</code> accepts custom JSON and returns events like <code>streaming</code>. The <a download="" href="./en/architecture/example/ProjectChatExample.tsx">project SSE example</a> uses <a data-src="src/chat/demo/extension-poc/extensionPocRuntime.ts#L179">createExtensionPocRuntime</a> to reuse the adapter. Pass your thread ID and SSE endpoint.</p>
+<div class="code-box"><div>Mount ProjectChatExample.tsx</div><pre><code>import ProjectChatExample from "./ProjectChatExample";
+
+export default function App() {
+  return &lt;ProjectChatExample
+    threadId="session-1"
+    sseUrl="/api/deepseek/chat/stream"
+  /&gt;;
+}</code></pre></div>
+<p>The project example already provides the runtime and renderer. Skip to <a href="#integration/workbench">workbench assembly</a> or expand the text-only adapter below to connect a single agent without the queue.</p>
+<details><summary>Adapt one text-only agent</summary>
+<p>In the standard example, replace <code>new HttpAgent({ url, threadId })</code> with <code>createProjectAgent(url, threadId)</code>, remove the HttpAgent import and add this function.</p>
+<div class="code-box"><div>src/CoreChatExample.tsx · Text requests only</div><pre><code>import { createAgent } from "./chat/demo/adapters/createAgent";
+
+function createProjectAgent(url: string, threadId: string) {
+  return createAgent({
+    transport: "sse", url,
+    options: {
+      agentId: "agent-a", threadId, handleRunErrors: true,
+      transport: {
+        serializeRun(input) {
+          const user = input.messages.findLast(m =&gt; m.role === "user");
+          return JSON.stringify({
+            threadId: input.threadId, runId: input.runId,
+            turnId: user?.id, message: user?.content,
+            context: {}, tools: input.tools,
+          });
+        },
+      },
+    },
+  });
+}</code></pre></div>
+<p>Use the project SSE URL. This example covers plain text. For commands, references, tool context and charts, follow the <a data-src="src/chat/demo/extension-poc/extensionPocRuntime.ts#L239">request serializer</a> and <a data-src="src/chat/demo/extension-poc/extensionPocRuntime.ts#L116">source configuration</a> in the workbench. <code>serializeChatStreamRun</code> is private to that file.</p></details>
+</div>
+<h2 id="source">2. Wrap the agent as an answer source</h2>
+<p><a href="#components/createAgUiAgentSource">createAgUiAgentSource</a> exposes a run method and a message reader. <code>SingleAgentRuntime</code> creates a turn for each request and lets the source add the question to the agent.</p>
+<div class="code-box"><div>Create a single-agent runtime</div><pre><code>import type { AbstractAgent } from "@ag-ui/client";
+import { createAgUiAgentSource, SingleAgentRuntime } from "./core";
+
+function createRuntime(agent: AbstractAgent) {
+  const source = createAgUiAgentSource&lt;string&gt;({ id: "main", agent });
+  return new SingleAgentRuntime&lt;string&gt;({
+    threadId: agent.threadId, source,
+    createInputMessage: (text, turnId) =&gt; ({
+      id: turnId + ":input", role: "user", content: text,
+    }),
+  });
+}</code></pre></div>
+<p><strong>Add each question once.</strong> For a string input, <code>AgUiAgentSource.run</code> passes <code>context.inputMessage</code> to <code>agent.addMessages()</code>. The page only needs to call the runtime.</p>
+<h2 id="cards">3. Register cards and mount the view</h2>
+<p><code>renderInput</code> displays the question. <code>createFrameRenderer</code> looks up the message role and uses the first matching condition. If nothing matches and there is no <code>fallback</code>, the default card renders nothing.</p>
+<div class="code-box"><div>Minimal text rendering</div><pre><code>import { ChatRuntimeView, createFrameRenderer } from "./core";
+import type { Message } from "@ag-ui/client";
+
+const textOf = (m: Message) =&gt;
+  "content" in m &amp;&amp; typeof m.content === "string" ? m.content : "";
+
+const renderer = createFrameRenderer({
+  cards: { assistant: ({ message }) =&gt; &lt;p&gt;{textOf(message)}&lt;/p&gt; },
+});
+
+function Messages({ runtime }: { runtime: ReturnType&lt;typeof createRuntime&gt; }) {
+  return &lt;ChatRuntimeView
+    runtime={runtime}
+    renderer={renderer}
+    renderInput={({ message }) =&gt; &lt;p&gt;{textOf(message)}&lt;/p&gt;}
+    loadingIndicator={&lt;span&gt;Generating…&lt;/span&gt;}
+  /&gt;;
+}</code></pre></div>
+<p>This example renders plain text. For tools, workflows, charts and errors, see how <a data-src="src/chat/demo/demoRenderer.tsx">demoRenderer</a> registers <code>tool</code> and <code>activity</code> cards. Expose actions such as quoting or previewing through <code>extensions</code> and <a href="#components/useChatExtensions">useChatExtensions</a>.</p>
+<h2 id="lifecycle">4. Send, cancel and dispose</h2>
+<p>Give each session its own runtime. Create it in a React effect and dispose of it on session change or unmount. The complete example keys the component by session and subscribes with <code>useSyncExternalStore</code>.</p>
+<div class="code-box"><div>Switch between send and stop</div><pre><code>import { useSyncExternalStore } from "react";
+
+function Controls({ runtime }: { runtime: ReturnType&lt;typeof createRuntime&gt; }) {
+  const { status, activeTurnId } = useSyncExternalStore(
+    runtime.subscribe, runtime.getSnapshot,
+  );
+  if (status === "running") {
+    return &lt;button onClick={() =&gt; void runtime.cancel({ turnId: activeTurnId })}&gt;
+      Stop this turn
+    &lt;/button&gt;;
+  }
+  return &lt;button disabled={status === "closed"} onClick={() =&gt; void runtime.send("Hello")}&gt;
+    Send
+  &lt;/button&gt;;
+}</code></pre></div>
+<p>The standard example calls <code>runtime.dispose()</code> on cleanup. The project example calls <code>controller.dispose()</code> to release the scheduler, runtime and subscriptions. Disable send while a turn is active or use a <a href="#components/SubmissionQueue">SubmissionQueue</a>. To wait for completion, watch <code>runtime.getSnapshot().status</code> until it leaves <code>running</code>. Each failed branch exposes an <code>error</code>.</p>
+<h2 id="workbench">How does the workbench assemble these parts?</h2>
+<ol class="explain-list">
+<li><a data-src="src/chat/demo/extension-poc/useChatSession.ts#L80">useChatSession</a> loads history for the session, creates a controller and releases the old one on session change.</li>
+<li><a data-src="src/chat/demo/extension-poc/extensionPocRuntime.ts#L93">SessionRuntime</a> creates a separate agent and message list for A and B. It passes both sources to CompareChatRuntime and creates a queue scheduler.</li>
+<li><a data-src="src/chat/demo/extension-poc/useChatSession.ts#L102">controller.queue.enqueue({ text })</a> accepts input. Comparison off targets only agent-a. Comparison on runs both agents in the same turn.</li>
+<li><a data-src="src/chat/demo/extension-poc/ExtensionPocPage.tsx#L152">ExtensionPocPage</a> passes controller.runtime, demoRenderer, renderDemoInput and sessionExtensions to ChatRuntimeView. The navigation rail sits beside the view.</li>
+</ol>
+<details>
+<summary>How do I compare two agents in one turn?</summary>
+<p>Give each agent a distinct thread ID and source. Configure both on CompareChatRuntime. Choose sources by source ID when sending. To select or cancel a reply, use the branch IDs returned for that turn.</p>
+<div class="code-box"><div>Run both sources in parallel</div><pre><code>import { CompareChatRuntime, createAgUiAgentSource } from "./core";
+import { HttpAgent } from "@ag-ui/client";
+
+const sources = ["agent-a", "agent-b"].map(branchId =&gt; ({
+  branchId,
+  source: createAgUiAgentSource&lt;string&gt;({
+    id: branchId,
+    agent: new HttpAgent({
+      url: "/api/" + branchId,
+      threadId: "session-1:" + branchId,
+    }),
+  }),
+}));
+const runtime = new CompareChatRuntime&lt;string&gt;({
+  threadId: "session-1", sources,
+  createInputMessage: (content, id) =&gt; ({ id: id + ":input", role: "user", content }),
+});
+
+const handle = await runtime.send("Compare the two replies");
+// For A only, use runtime.send(text, { branchIds: ["agent-a"] }).
+// When the user selects the first reply, call runtime.selectBranch(handle.turnId, handle.branchIds[0]).</code></pre></div>
+<p>The two URLs are placeholders. Set <code>showOnlySelectedBranch={false}</code> to keep both replies visible after selection.</p>
+</details>
+<details>
+<summary>Why is the view empty when the agent has history?</summary>
+<p>The agent’s <code>initialMessages</code> store message content. The runtime uses <code>historyMessages</code> or <code>historyTurns</code> to rebuild turns and branches. Use the same message IDs on both sides.</p>
+<p>For multiple sources, <a href="#components/createMultiBranchHistoryTurns">createMultiBranchHistoryTurns</a> matches replies by turn ID. <a data-src="src/chat/demo/extension-poc/extensionPocRuntime.ts#L106">Workbench history restoration</a></p>
+</details>
+<details>
+<summary>Why is the reply missing or still loading?</summary>
+<p>Check that the start event and text deltas share a messageId, that <code>agent.messages</code> contains an assistant message, that the branch reader can see it and that a matching card is registered.</p>
+<p>After the text ends, emit <code>RUN_FINISHED</code> or <code>RUN_ERROR</code> and close the stream. For the project protocol, send <code>completed</code> or <code>error</code> after <code>streaming_completed</code>.</p>
+</details>
+</article>
+<article data-source="src/core/chat/view/ChatRuntimeView.tsx#L57" hidden="" id="demo">
+<h1>Run the example</h1>
+<p class="lead">Send a sample question and compare the reply, branch status and incoming events. A simulated SSE response drives the real AG-UI client, SingleAgentRuntime and ChatRuntimeView.</p>
+<div class="live-demo" id="live-demo"><p>Loading the local example…</p></div>
+<div class="demo-note"><i data-icon="lock"></i><span>Messages stay on this page. Replies use fixed text. Switching modes, resetting or leaving the demo releases the current session.</span></div>
+<h2>Three behaviors to try</h2>
+<ol class="explain-list">
+<li><strong>Successful reply. </strong>Project SSE emits RAW before the converted events. Standard AG-UI parses protocol events directly. Both modes use the same cards.</li>
+<li><strong>Cancellation. </strong>Click Stop during generation. The branch becomes cancelled and keeps the text already received. In standard mode the SDK may also log RUN_ERROR with Cancelled.</li>
+<li><strong>Failure. </strong>Enable Simulate failure and send a question. Watch for RUN_ERROR and the error status. Disable the option and try again.</li>
+</ol>
+<details id="example-code">
+<summary>Complete React example · CoreChatExample.tsx</summary>
+<div class="code-box"><div>src/CoreChatExample.tsx</div><pre><code id="full-example"></code></pre></div>
+</details>
+<p>Both modes use a single agent for comparison. The <a download="" href="./en/architecture/example/ProjectChatExample.tsx">project SSE example</a> also includes the queue and A/B toggle. The standard download uses HttpAgent against your service. The preview injects a local <code>fetch</code> implementation and reuses <code>createRuntime</code> and <code>ChatPanel</code> from the standard example.</p>
+<div class="actions"><a class="primary" download="" href="./en/architecture/example/CoreChatExample.tsx"><i data-icon="download"></i>Download TSX</a><a class="secondary" href="#integration/project">Project SSE setup<i data-icon="arrow"></i></a></div>
+</article>
+<article data-source="src/core/index.ts" hidden="" id="components">
+<h1>Component index</h1>
+<p class="lead">The 146 entries span five modules under <code>src/core</code>. They include 70 exported functions, classes and constants, plus key types, internal implementations and React bindings.</p>
+<div class="filter-head">
+<label class="catalog-query"><i data-icon="search"></i><input aria-label="Search components" autocomplete="off" id="catalog-q" placeholder="Find a component, responsibility or path" spellcheck="false" type="search"/></label>
+<select aria-label="Filter by category" id="category"><option value="">All categories</option></select>
+<select aria-label="Filter by visibility" id="kind">
+<option value="">All API levels</option>
+<option>Public API</option><option>Type</option><option>Internal</option><option>React binding</option>
+</select>
+</div>
+<div class="result-line"><span aria-live="polite" id="result-count"></span><button class="link-button" id="clear-catalog">Clear filters</button><button class="link-button" data-zoom="components"><i data-icon="expand"></i>Open map</button></div>
+<div id="catalog"></div>
+</article>
+<article data-source="src/core/index.ts" hidden="" id="downloads">
+<h1>Diagrams and code</h1>
+<p class="lead">The diagrams trace a message from AG-UI events through ChatRuntime to ChatRuntimeView. The React examples show how to connect a standard AG-UI endpoint or a custom SSE stream.</p>
+<div class="files">
+<div><i data-icon="book"></i><div><strong>Core architecture handbook</strong><p>Seven pages with navigation, bookmarks and zoom links for each component group.</p></div><a href="./en/architecture/core-architecture.pdf" rel="noopener" target="_blank">Open<i data-icon="external"></i></a><a download="" href="./en/architecture/core-architecture.pdf">Get PDF<i data-icon="download"></i></a></div>
+<div><i data-icon="edit"></i><div><strong>Editable diagrams</strong><p>Seven editable pages. Hover over a component to see its source location.</p></div><a download="" href="./en/architecture/core-architecture.drawio">Get draw.io<i data-icon="download"></i></a></div>
+<div><i data-icon="boxes"></i><div><strong>Architecture overview</strong><p>PNG · AG-UI, ChatRuntime and the React view.</p></div><button class="link-button" data-zoom="overview">Preview<i data-icon="expand"></i></button><a download="" href="./en/architecture/core-overview.png">Get PNG<i data-icon="download"></i></a></div>
+<div><i data-icon="flow"></i><div><strong>Message flow</strong><p>PNG · Input, dispatch, event conversion and card rendering.</p></div><button class="link-button" data-zoom="flow">Preview<i data-icon="expand"></i></button><a download="" href="./en/architecture/core-flow.png">Get PNG<i data-icon="download"></i></a></div>
+<div><i data-icon="list"></i><div><strong>All 146 components</strong><p>PNG · Component names, responsibilities and API visibility.</p></div><button class="link-button" data-zoom="components">Preview<i data-icon="expand"></i></button><a download="" href="./en/architecture/core-components.png">Get PNG<i data-icon="download"></i></a></div>
+<div><i data-icon="code"></i><div><strong>ProjectChatExample.tsx</strong><p>React · The project SSE adapter, queue and two-agent comparison.</p></div><a href="#integration/project">Setup<i data-icon="arrow"></i></a><a download="" href="./en/architecture/example/ProjectChatExample.tsx">Get TSX<i data-icon="download"></i></a></div>
+<div><i data-icon="code"></i><div><strong>CoreChatExample.tsx</strong><p>React · A standard AG-UI client with one agent.</p></div><a href="#demo">Demo<i data-icon="play"></i></a><a download="" href="./en/architecture/example/CoreChatExample.tsx">Get TSX<i data-icon="download"></i></a></div>
+</div>
+<h2>Inside the handbook</h2>
+<ol class="page-list">
+<li><a href="./en/architecture/core-architecture.pdf#page=1">Overview</a> · How the main components work together</li>
+<li><a href="./en/architecture/core-architecture.pdf#page=2">Component map</a> · Roles and source names</li>
+<li><a href="./en/architecture/core-architecture.pdf#page=3">Dispatch and branching</a> · Sending one prompt to two agents</li>
+<li><a href="./en/architecture/core-architecture.pdf#page=4">Streaming</a> · Separate status and text updates</li>
+<li><a href="./en/architecture/core-architecture.pdf#page=5">Views and cards</a> · Rendering a message in React</li>
+<li><a href="./en/architecture/core-architecture.pdf#page=6">Supporting modules</a> · Queues, tools and local storage</li>
+<li><a href="./en/architecture/core-architecture.pdf#page=7">End-to-end flow</a> · From input to the next dispatch</li>
+</ol>
+<p class="aside-note">Source links target revision <a data-src="src/core/index.ts">c7d609a</a> and require access to the repository. The guide, diagrams and demo work offline. <a href="./architecture/example/THIRD-PARTY-LICENSES.txt">Third-party licenses</a></p>
+</article>
+<nav aria-label="Adjacent chapters" id="prev-next"></nav>
+</main>
+</div>
+<dialog aria-label="Search docs and components" id="search-dialog">
+<form method="dialog"><i data-icon="search"></i><input aria-label="Search terms" autocomplete="off" id="search-input" placeholder="Search chapters, components or roles" spellcheck="false" type="search"/><button aria-label="Close search"><kbd>Esc</kbd></button></form>
+<div id="hits"></div>
+<footer>↑ ↓ Select  Enter Open  Esc Close</footer>
+</dialog>
+<dialog aria-labelledby="figure-name" id="viewer">
+<div class="zoom-controls">
+<b id="figure-name">Diagram</b>
+<select aria-label="Zoom to component group" hidden="" id="map-area"><option value="">All components</option></select>
+<button aria-label="Zoom out" class="icon-button" id="smaller"><i data-icon="minus"></i></button>
+<button aria-label="Fit to window" id="fit">Fit</button>
+<button aria-label="Zoom in" class="icon-button" id="larger"><i data-icon="plus"></i></button>
+<a aria-label="Download image" class="icon-button" download="" id="image-dl"><i data-icon="download"></i></a>
+<button aria-label="Close preview" class="icon-button" id="exit-image"><i data-icon="close"></i></button>
+</div>
+<div class="image-pane" tabindex="0"><div id="poster"><img alt="" draggable="false" id="image-view"/><span aria-hidden="true" hidden="" id="spot"></span></div></div>
+</dialog>
+<div id="toast" role="status"></div>
+<noscript>Enable JavaScript to read every chapter or open the <a href="./en/architecture/core-architecture.pdf">seven-page PDF</a>.</noscript>
+</body>
+</html>

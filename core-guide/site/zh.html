@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Core 聊天架构 · Chat Runtime</title>
+  <meta name="description" content="从 AG-UI 到 ChatRuntimeView，了解 chat-runtime-context 的聊天架构、组件职责、事件流和 React 接入方法。">
+  <link rel="icon" href="./architecture/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./architecture/guide.css">
+  <script>try { const t = localStorage.getItem('core-guide-theme'); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+  <script defer src="./architecture/components.js"></script>
+  <script defer src="./architecture/guide.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="topbar">
+  <div class="top-inner">
+    <button class="icon-button menu" id="menu" aria-label="展开目录" aria-controls="sidebar" aria-expanded="false"><i data-icon="menu"></i></button>
+    <a class="brand" href="#overview"><img src="./architecture/mark.svg" alt="" width="28" height="28"><b>Chat Runtime</b><span>技术文档</span></a>
+    <button class="find" data-search aria-label="搜索文档和组件"><i data-icon="search"></i><span>搜索文档和组件</span><kbd>Ctrl K</kbd></button>
+    <nav class="top-actions" aria-label="外部链接与偏好设置">
+      <a id="language" lang="en" hreflang="en" href="./index.html" aria-label="Switch to English">English</a>
+      <a class="repo" href="https://github.com/jocker-cn/chat-runtime-context" target="_blank" rel="noopener" aria-label="在 GitHub 查看仓库"><i data-icon="git"></i><span>GitHub</span><i data-icon="external"></i></a>
+      <button class="icon-button" id="theme" aria-label="切换主题"><i data-icon="moon"></i></button>
+    </nav>
+  </div>
+</header>
+<div class="layout">
+  <aside id="sidebar">
+    <nav aria-label="文档目录">
+      <h2>核心设计</h2>
+      <a href="#overview" aria-current="page"><i data-icon="boxes"></i>架构总览</a>
+      <a href="#ag-ui"><i data-icon="stream"></i>AG-UI 协议</a>
+      <a href="#flow"><i data-icon="flow"></i>组件流转</a>
+      <h2>开发接入</h2>
+      <a href="#integration"><i data-icon="code"></i>接入 RuntimeView</a>
+      <a href="#demo"><i data-icon="play"></i>运行示例</a>
+      <h2>参考资料</h2>
+      <a href="#components"><i data-icon="list"></i>组件索引<span class="count">146</span></a>
+      <a href="#downloads"><i data-icon="download"></i>图纸与源码</a>
+    </nav>
+    <div class="side-foot">
+      <a data-src="package.json#L20">@ag-ui/client <b>1.0.2</b></a>
+      <a data-src="src/core/index.ts">src/core <span>c7d609a</span></a>
+    </div>
+  </aside>
+  <button hidden id="scrim" aria-label="关闭目录"></button>
+  <main id="main" tabindex="-1">
+    <div class="crumbs"><div><span id="group">核心设计</span><i data-icon="chevron"></i><span id="chapter">架构总览</span></div>
+      <a data-src="src/core/index.ts" id="page-src">查看源码<i data-icon="external"></i></a>
+    </div>
+    <article id="overview" data-source="src/core/index.ts">
+      <h1>Core 聊天架构</h1>
+      <p class="lead">AG-UI 负责与 Agent 通信，ChatRuntime 把问答组织成轮次和分支，ChatRuntimeView 将每条分支渲染成消息卡片。</p>
+
+      <figure class="architecture figure">
+        <div class="figure-heading"><span><i data-icon="boxes"></i>核心组件关系</span>
+          <div class="figure-tools"><button class="link-button" data-zoom="components">组件全图</button><button class="link-button" data-zoom="overview"><i data-icon="expand"></i>放大原图</button></div>
+        </div>
+        <div class="map-surface">
+          <div class="core-map">
+            <section class="tier source">
+              <h3><i data-icon="stream"></i>AG-UI 接入</h3>
+              <p>把 Agent 接入统一的回答接口</p>
+              <button data-node="AgUiAgentSource"><strong>AgUiAgentSource</strong><span>写入提问，启动或停止 Agent</span></button>
+              <button data-node="AsyncQueue"><strong>AsyncQueue</strong><span>传递开始、完成和失败事件</span></button>
+              <button data-node="AgentMessageReader"><strong>AgentMessageReader</strong><span>读取 Agent 消息，通知订阅者</span></button>
+            </section>
+            <div class="wires" aria-label="Runtime 控制来源，来源返回运行事件和消息变更">
+              <div class="reverse"><span>调用</span></div>
+              <div><span>事件</span></div>
+              <div class="message"><span>消息</span></div>
+            </div>
+            <section class="tier runtime">
+              <h3><i data-icon="flow"></i>ChatRuntime</h3>
+              <p>管理一次提问和多路回答</p>
+              <button data-node="CompareChatRuntime" aria-pressed="true"><strong>CompareChatRuntime</strong><span>创建轮次，启动各个回答分支</span></button>
+              <button data-node="ChatRuntimeSnapshot"><strong>ChatRuntimeSnapshot</strong><span>记录轮次、分支状态和选择</span></button>
+              <button data-node="BranchMessageHub"><strong>BranchMessageHub</strong><span>按分支隔离正文，合并更新</span></button>
+            </section>
+            <div class="wires" aria-label="视图使用 Runtime 实例，按需订阅轮次和分支正文">
+              <div class="dotted"><span>实例</span></div>
+              <div><span>轮次</span></div>
+              <div class="message"><span>正文</span></div>
+            </div>
+            <section class="tier view">
+              <h3><i data-icon="view"></i>ChatRuntimeView</h3>
+              <p>按轮次显示提问和回答</p>
+              <button data-node="ChatProvider"><strong>ChatProvider</strong><span>提供 Runtime 和业务扩展</span></button>
+              <button data-node="TurnView"><strong>TurnView</strong><span>渲染提问，决定可见分支</span></button>
+              <button data-node="BranchView"><strong>BranchView</strong><span>订阅当前分支并渲染回答</span></button>
+            </section>
+          </div>
+        </div>
+        <figcaption class="node-details">
+          <div><strong id="node-name">CompareChatRuntime</strong><p id="node-info">同一轮可以并行调用多个 Agent。每个来源有独立分支，可分别取消和查看。</p></div>
+          <a href="#components/CompareChatRuntime" id="node-more">组件详情<i data-icon="arrow"></i></a>
+        </figcaption>
+      </figure>
+
+      <div class="reading-links">
+        <a href="#flow"><i data-icon="flow"></i>追踪一条消息的完整流程<i data-icon="arrow"></i></a>
+        <a href="#integration"><i data-icon="code"></i>从 AG-UI 接到视图<i data-icon="arrow"></i></a>
+      </div>
+      <h2 id="model">一条问题，为什么能有两份回答？</h2>
+      <p>例如，用户只问了一次“怎么接入？”，页面同时请求 A 和 B。Runtime 创建一个 <a href="#components/ChatTurn">ChatTurn</a> 保存提问，再为 A 和 B 各建一个 <a href="#components/ChatBranch">ChatBranch</a>。两份回答并行生成，输入只显示一次。</p>
+      <div class="turn-sample" role="img" aria-label="轮次 t1 关联两个独立分支 t1:agent-a 与 t1:agent-b">
+        <div><strong>ChatTurn · t1</strong><small>怎么接入？</small></div>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 50H40M40 50V25H98M40 50V75H98"/></svg>
+        <div><strong>t1:agent-a</strong><small>Agent A 已完成</small></div>
+        <div><strong>t1:agent-b</strong><small>Agent B 仍在生成</small></div>
+      </div>
+      <p>运行状态和流式正文分别订阅。B 每收到一段文字，只有订阅 B 消息的视图需要更新。选中 A 后，<code>TurnView</code> 默认隐藏 B，选择本身不会取消 B 的运行。</p>
+      <h2 id="modules">每一层还提供什么？</h2>
+      <p>本文介绍聊天相关的五个模块。聊天页可以只引入 <code>chat</code>，按业务需要接入队列、前端工具与存储。</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>入口模块</th><th>解决的问题</th><th>代表组件</th></tr></thead>
+        <tbody>
+          <tr><td><code>chat</code></td><td>适配来源，管理轮次、历史和卡片。</td><td><a href="#components/SingleAgentRuntime">SingleAgentRuntime</a>、<a href="#components/ChatRuntimeView">ChatRuntimeView</a></td></tr>
+          <tr><td><code>queue</code></td><td>生成期间保留下一条输入，按策略投递。</td><td><a href="#components/SubmissionQueue">SubmissionQueue</a>、<a href="#components/QueueScheduler">QueueScheduler</a></td></tr>
+          <tr><td><code>react</code></td><td>在问题、回答组和组内按钮间移动键盘焦点。</td><td><a href="#components/RuntimeFocusController">RuntimeFocusController</a></td></tr>
+          <tr><td><code>tools</code></td><td>注册、展示和调用前端工具。</td><td><a href="#components/ToolRegistry">ToolRegistry</a>、<a href="#components/ToolMenu">ToolMenu</a></td></tr>
+          <tr><td><code>indexedDB</code></td><td>封装本地数据库操作。存储哪些内容由业务决定。</td><td><a href="#components/createIndexedDB">createIndexedDB</a></td></tr>
+        </tbody>
+      </table></div>
+      <p class="aside-note">蓝色区域管理状态，绿色路径传递消息，紫色区域负责渲染。<a href="#components">组件索引</a>列出每个节点的用途、公开范围与源码位置。</p>
+    </article>
+
+    <article id="ag-ui" hidden data-source="src/core/chat/source/AgUiAgentSource.ts#L41">
+      <h1>AG-UI 协议与客户端</h1>
+      <p class="lead">AG-UI（Agent User Interaction Protocol）定义了前端如何发起请求，以及 Agent 如何逐步返回文字、工具调用和运行结果。<a href="https://docs.ag-ui.com/concepts/architecture">协议架构<i data-icon="external"></i></a></p>
+      <div class="protocol-strip">
+        <div><strong>前端应用</strong><small>提供本轮输入与上下文</small></div>
+        <div class="bidirectional"><span>RunAgentInput</span><span>BaseEvent 流</span></div>
+        <div><strong>Agent 服务</strong><small>处理请求并持续响应</small></div>
+      </div>
+      <p>一次 <code>run</code> 可以产生多条消息。一条消息又可以拆成多段文字。<code>threadId</code> 标识会话，<code>runId</code> 标识一次运行，<code>messageId</code> 让多段文字拼到同一条消息上。<a href="https://docs.ag-ui.com/concepts/events">事件规范<i data-icon="external"></i></a></p>
+
+      <h2 id="library">项目实际用到了库的哪些能力？</h2>
+      <p>仓库锁定 <a data-src="package.json#L20"><code>@ag-ui/client</code> 1.0.2</a>。<code>AbstractAgent</code> 负责执行和维护消息，Core 用 <a href="#components/AgUiAgentSource">AgUiAgentSource</a> 把它适配为 <code>AnswerSource</code>。<a href="https://docs.ag-ui.com/sdk/js/client/overview">JavaScript 客户端<i data-icon="external"></i></a></p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>SDK 对象或方法</th><th>用途</th><th>项目中的调用点</th></tr></thead>
+        <tbody>
+          <tr><td><code>AbstractAgent</code> / <code>runAgent()</code></td><td>提供统一的运行接口。项目继承它实现自定义传输，标准端点可以直接使用 HttpAgent。</td><td><a data-src="src/chat/demo/adapters/backendTransportAgent.ts#L52">BackendTransportAgent</a></td></tr>
+          <tr><td><code>RunAgentInput</code> / <code>RunAgentParameters</code></td><td>运行参数可带工具、上下文和 forwardedProps。项目将完整请求转换为后端需要的 JSON。</td><td><a data-src="src/chat/demo/extension-poc/extensionPocRuntime.ts#L239">serializeChatStreamRun</a></td></tr>
+          <tr><td><code>BaseEvent</code> / <code>EventType</code></td><td>把不同的后端消息归一成文本、活动、工具和运行事件。</td><td><a data-src="src/chat/demo/adapters/backendMessage.ts#L168">事件转换器</a></td></tr>
+          <tr><td><code>AgentSubscriber</code></td><td>在单次 runAgent 中接收启动、完成和错误回调，转换成分支事件。</td><td><a data-src="src/core/chat/source/AgUiAgentSource.ts#L87">运行订阅</a></td></tr>
+          <tr><td><code>Message</code> / <code>agent.messages</code></td><td>用 addMessages 写入提问。长期订阅 onMessagesChanged，按需读取最新列表。删除时用 setMessages 更新列表。</td><td><a data-src="src/core/chat/source/AgUiAgentSource.ts#L69">消息订阅</a></td></tr>
+          <tr><td><code>abortRun()</code> / <code>unsubscribe()</code></td><td>收到取消信号时中止请求。销毁来源时解除订阅，并按需关闭连接。</td><td><a data-src="src/core/chat/source/AgUiAgentSource.ts#L154">资源释放</a></td></tr>
+          <tr><td><code>MiddlewareFunction</code> / <code>agent.use()</code></td><td>工作台为图表消息安装中间件，运行记录与正文展示可以分开处理。</td><td><a data-src="src/chat/demo/extension-poc/extensionPocRuntime.ts#L125">工作台中间件</a></td></tr>
+        </tbody>
+      </table></div>
+      <p class="aside-note">SSE 负责传输，AG-UI 定义事件。当前 <code>/extension-poc</code> 调用业务 SSE 接口，<a data-src="src/chat/demo/adapters/createAgent.ts#L28">createAgent</a> 也支持 WebSocket。两种适配器都把结果交给同一套 Agent 和 Core 接口。</p>
+
+      <h2 id="conversion">一段文字怎样进入回答卡片？</h2>
+      <p>假设服务端已经打开消息 <code>m1</code>，现在发回一个片段。转换器保留原消息的 <code>RAW</code> 事件，再把 <code>message.content</code> 作为 <code>delta</code> 交给 SDK。</p>
+      <div class="conversion">
+        <div class="code-box"><div>业务 SSE 消息</div><pre><code>{
+  "event": "streaming",
+  "runId": "r1",
+  "message": {
+    "id": "m1",
+    "content": "你好"
+  }
+}</code></pre></div>
+        <i data-icon="arrow"></i>
+        <div class="code-box"><div>AG-UI 正文事件</div><pre><code>{
+  "type": "TEXT_MESSAGE_CONTENT",
+  "messageId": "m1",
+  "delta": "你好"
+}</code></pre></div>
+      </div>
+      <p>SDK 将片段追加进 <code>agent.messages</code>。<code>AgentMessageReader</code> 通知 <code>BranchMessageHub</code>，属于 m1 的分支读取新正文，回答卡片就能显示“你好”。<strong>AsyncQueue 只负责这条 AG-UI 路径的运行事件。</strong></p>
+      <h2 id="events">业务事件对照表</h2>
+      <p>下面列出文本主流程和常用扩展。传输适配器会忽略其他 runId 的数据，活动快照可能与正文事件同时出现。<a data-src="src/chat/demo/adapters/backendTransportAgent.ts#L144">查看消息处理</a></p>
+      <div class="table-wrap"><table class="events-table">
+        <thead><tr><th>业务端或触发点</th><th>主要 AG-UI 事件</th><th>对本轮的影响</th></tr></thead>
+        <tbody>
+          <tr><td>本地启动运行</td><td>RUN_STARTED</td><td>适配器先发启动事件。后端 run_started 不再触发第二次启动。</td></tr>
+          <tr><td>streaming_started</td><td>TEXT_MESSAGE_START</td><td>用 messageId 打开一条 assistant 消息。</td></tr>
+          <tr><td>streaming</td><td>TEXT_MESSAGE_CONTENT</td><td>每次只传新增文字，复用相同 messageId。</td></tr>
+          <tr><td>streaming_completed</td><td>TEXT_MESSAGE_END</td><td>结束已打开的这条文本消息，运行仍可继续。</td></tr>
+          <tr><td>thinking_started / thinking_delta</td><td>ACTIVITY_SNAPSHOT</td><td>创建或更新思考活动。开启工作流后还可以更新工作流卡。</td></tr>
+          <tr><td>function_call</td><td>TOOL_CALL_START / TOOL_CALL_ARGS / TOOL_CALL_END</td><td>描述工具名称和参数。开启工作流后，后端与 MCP 的工具调用改为更新工作流活动。</td></tr>
+          <tr><td>tool_result</td><td>TOOL_CALL_RESULT 或 ACTIVITY_SNAPSHOT</td><td>未开启工作流时生成工具结果，开启后改为更新工作流活动。</td></tr>
+          <tr><td>tool_started / tool_failed / mcp_started / mcp_result</td><td>ACTIVITY_SNAPSHOT</td><td>工作流开启时跟踪工具和 MCP 的执行进度。</td></tr>
+          <tr><td>mcp_app</td><td>ACTIVITY_SNAPSHOT</td><td>生成 MCP 应用活动，交给对应的业务卡片展示。</td></tr>
+          <tr><td>messages_snapshot</td><td>MESSAGES_SNAPSHOT</td><td>以传入的消息列表更新 Agent 的消息快照。</td></tr>
+          <tr><td>completed</td><td>RUN_FINISHED</td><td>成功结束本次运行。来源的异步事件流关闭后，Runtime 结算分支。</td></tr>
+          <tr><td>error</td><td>RUN_ERROR</td><td>分支记录错误。开启 handleRunErrors 时还会生成错误活动卡。</td></tr>
+        </tbody>
+      </table></div>
+      <p>详细定义见<a data-src="src/chat/demo/adapters/backendMessage.ts#L156">项目事件转换器</a>和<a href="https://docs.ag-ui.com/sdk/js/client/abstract-agent">AbstractAgent 文档<i data-icon="external"></i></a>。也可以<a href="#demo">运行示例</a>，比较相同的回答在两种服务下产生的事件。</p>
+    </article>
+
+    <article id="flow" data-source="src/chat/demo/extension-poc/extensionPocRuntime.ts#L93" hidden>
+      <h1>从发送到渲染</h1>
+      <p class="lead">跟随 <code>/extension-poc</code> 的一次请求，看问题如何进入队列、分给 Agent，再变成可以逐段阅读的回答。点击图中的节点可查看调用细节和源码。</p>
+      <figure class="figure flow-figure">
+        <div class="figure-heading"><span><i data-icon="flow"></i>组件流转图</span><button class="link-button" data-zoom="flow"><i data-icon="expand"></i>放大原图</button></div>
+        <div class="flow-map map-surface">
+          <div class="frow first-row">
+            <button class="fnode queue" data-step="1" aria-pressed="true"><span>01　提交问题</span><strong>SubmissionQueue</strong><small>接收输入，等待调度器投递</small></button>
+            <div class="right-arrow"><span>send</span></div>
+            <button class="fnode runtime" data-step="2"><span>02　创建轮次</span><strong>CompareChatRuntime</strong><small>每个目标来源创建一条分支</small></button>
+            <div class="right-arrow"><span>run</span></div>
+            <button class="fnode source" data-step="3"><span>03　启动分支</span><strong>AgUiAgentSource</strong><small>写入提问并调用 runAgent</small></button>
+          </div>
+          <div class="down-arrow from-end"><span>请求与响应</span></div>
+          <button class="fnode source long" data-step="4"><span>04　转换协议</span><strong>后端 SSE → 事件转换器 → AG-UI SDK</strong><small>SseAdapterAgent 继承 BackendTransportAgent，将业务流转换为协议事件。SDK 再更新消息列表并触发回调。</small></button>
+          <div class="fork"><b></b><b></b></div>
+          <div class="frow dual">
+            <button class="fnode runtime" data-step="5"><span>05 A　运行状态</span><strong>AsyncQueue → ChatRuntime<wbr>Snapshot</strong><small>Runtime 消费开始、完成和错误事件。</small></button>
+            <button class="fnode source" data-step="6"><span>05 B　回答正文</span><strong>AgentMessage<wbr>Reader → BranchMessage<wbr>Hub</strong><small>按分支筛选消息，合并同一帧内的通知。</small></button>
+          </div>
+          <div class="frow dual"><div class="down-arrow"><span>轮次订阅</span></div><div class="down-arrow"><span>消息订阅</span></div></div>
+          <div class="frow dual">
+            <button class="fnode view" data-step="7"><span>06　渲染轮次</span><strong>ChatRuntimeView → TurnView</strong><small>渲染提问，为可见分支创建 BranchView。</small></button>
+            <div class="bridge-arrow"></div>
+            <button class="fnode view" data-step="8"><span>07　组织回答</span><strong>BranchView → FrameListView</strong><small>每条分支订阅自己的状态和正文，组织消息组。</small></button>
+          </div>
+          <div class="down-arrow from-branch"><span>逐条渲染</span></div>
+          <button class="fnode view long" data-step="9"><span>08　显示卡片</span><strong>FrameSlot → FrameMessage → renderer.getCard()</strong><small>根据消息角色和匹配规则选择卡片，将 message 和 context 传给业务组件。</small></button>
+        </div>
+        <figcaption class="trace-detail">
+          <div class="trace-bar">
+            <div><button class="small-icon" id="prev-step" aria-label="上一个节点"><i data-icon="left"></i></button><span>节点 <span id="step-index">1 / 9</span></span><button class="small-icon" id="next-step" aria-label="下一个节点"><i data-icon="chevron"></i></button></div>
+            <a data-src="src/chat/demo/extension-poc/useChatSession.ts#L102" id="step-src">查看此步源码<i data-icon="external"></i></a>
+          </div>
+          <div aria-live="polite"><strong id="step-title">提交问题</strong><p id="step-explain">点击任一节点，查看输入、输出和实际调用。</p></div>
+        </figcaption>
+      </figure>
+      <p class="aside-note">图中展开了一条回答分支。05 A 和 05 B 可以并行通知界面。轮次创建后就能显示提问，正文到达后只更新相应分支。</p>
+      <h2 id="dispatch">下一条消息什么时候能发？</h2>
+      <p><code>await runtime.send(input)</code> 返回 <a href="#components/ChatRunHandle">ChatRunHandle</a>，包含 <code>turnId</code> 和本轮的 <code>branchIds</code>。这时请求已受理，回答可能仍在生成。Runtime 仍有活动分支时状态为 <code>running</code>，直接再发会被拒绝。</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>情形</th><th>分支怎么变化</th><th>Runtime 与队列</th></tr></thead>
+        <tbody>
+          <tr><td>回答完成</td><td>收到完成事件，等异步迭代结束。<code>stopTracking()</code> 读取最后一批消息后停止跟踪。</td><td>最后一条分支结束且没有错误，回到 <code>idle</code>。调度器可投递下一项。</td></tr>
+          <tr><td>用户停止</td><td><code>runtime.cancel({ branchId })</code> 触发中止信号，目标分支变为 <code>cancelled</code>。</td><td>其他分支可以继续。无参数取消当前所有活动分支。</td></tr>
+          <tr><td>服务报错</td><td>来源把运行错误转换为 <code>branch-error</code>，保留失败分支。</td><td>全部结束后汇总为 <code>error</code>。默认聊天队列目标允许继续，工作台在下一次投递前清理错误消息。</td></tr>
+          <tr><td>切换会话</td><td>释放旧来源、订阅和消息跟踪对象。</td><td><code>dispose()</code> 后 Runtime 为 <code>closed</code>，新会话使用自己的实例。</td></tr>
+        </tbody>
+      </table></div>
+      <p><a data-src="src/core/chat/runtime/CompareChatRuntime.ts#L1003">事件消费与分支结束</a> · <a data-src="src/core/chat/runtime/CompareChatRuntime.ts#L1253">状态汇总</a> · <a data-src="src/core/chat/queue/createChatRuntimeQueueTarget.ts">队列目标</a></p>
+    </article>
+
+    <article id="integration" data-source="src/chat/demo/extension-poc/ExtensionPocPage.tsx#L152" hidden>
+      <h1>从 AG-UI 接到 RuntimeView</h1>
+      <p class="lead">先把服务封装成 Agent，再交给 <code>AgUiAgentSource</code> 和 Runtime。React 层只需要拿到运行时实例和卡片渲染规则。项目中的视图组件全名是 <code>ChatRuntimeView</code>。</p>
+      <div class="actions"><a class="primary" href="#demo"><i data-icon="play"></i>运行示例</a><a class="secondary" href="./architecture/example/CoreChatExample.tsx" download><i data-icon="download"></i>标准 AG-UI 版</a><a class="secondary" href="./architecture/example/ProjectChatExample.tsx" download><i data-icon="download"></i>项目 SSE 版</a></div>
+
+      <h2 id="setup">准备工作</h2>
+      <p>在仓库根目录执行 <code>pnpm install</code>。选择与服务匹配的 TSX，保留文件名放进 <code>src/</code>，在页面中挂载后执行 <code>pnpm dev</code>。示例使用本地 <code>./core</code> 源码和 <a data-src="package.json#L20">@ag-ui/client 1.0.2</a>。</p>
+      <p class="aside-note">标准协议服务使用 <a href="./architecture/example/CoreChatExample.tsx" download>CoreChatExample.tsx</a>。现有工作台后端使用 <a href="./architecture/example/ProjectChatExample.tsx" download>ProjectChatExample.tsx</a>，该示例复用项目的调度队列、A/B 开关和业务卡片。两个文件可以独立使用。</p>
+      <h2 id="agent">1. 根据后端选择 Agent</h2>
+      <div class="switch" role="group" aria-label="接入类型">
+        <button data-path="standard" aria-pressed="true">标准 AG-UI</button>
+        <button data-path="project" aria-pressed="false">项目 SSE</button>
+      </div>
+      <div data-example="standard">
+        <p>服务能接收 <code>RunAgentInput</code> 并返回标准 AG-UI 事件时，用 SDK 的 <code>HttpAgent</code>。将下面的 <code>/api/ag-ui</code> 换成实际服务地址。</p>
+        <div class="code-box"><div>在页面挂载 CoreChatExample.tsx</div><pre><code>import CoreChatExample from "./CoreChatExample";
+
+export default function App() {
+  return &lt;CoreChatExample url="/api/ag-ui" threadId="session-1" /&gt;;
+}</code></pre></div>
+        <div class="code-box"><div>标准服务 · 连接方式</div><pre><code>import { HttpAgent } from "@ag-ui/client";
+
+const agent = new HttpAgent({
+  url: "/api/ag-ui",
+  threadId: "session-1",
+});</code></pre></div>
+        <p>每个会话创建独立 Agent。恢复历史时，在构造参数中提供 <code>initialMessages</code>，后面还要用同一份历史恢复轮次。<a href="https://docs.ag-ui.com/sdk/js/client/overview">SDK 文档<i data-icon="external"></i></a></p>
+      </div>
+      <div data-example="project" hidden>
+        <p>项目的 <code>/api/deepseek/chat/stream</code> 接收业务 JSON，返回 <code>streaming</code> 等自定义事件。<a href="./architecture/example/ProjectChatExample.tsx" download>项目 SSE 版</a>通过 <a data-src="src/chat/demo/extension-poc/extensionPocRuntime.ts#L179">createExtensionPocRuntime</a> 复用现有适配器。传入实际会话标识和 SSE 地址即可。</p>
+        <div class="code-box"><div>在页面挂载 ProjectChatExample.tsx</div><pre><code>import ProjectChatExample from "./ProjectChatExample";
+
+export default function App() {
+  return &lt;ProjectChatExample
+    threadId="session-1"
+    sseUrl="/api/deepseek/chat/stream"
+  /&gt;;
+}</code></pre></div>
+        <p>项目版已经组装好 Runtime 与渲染器，直接看<a href="#integration/workbench">工作台组装过程</a>。如果想跳过队列，仅接入一个文本 Agent，可以改用下方的精简适配方式。</p>
+        <details><summary>单独适配一个文本 Agent</summary>
+        <p>在标准版文件中，将 <code>new HttpAgent({ url, threadId })</code> 替换为 <code>createProjectAgent(url, threadId)</code>，删除 HttpAgent 导入，并加入以下代码。</p>
+        <div class="code-box"><div>src/CoreChatExample.tsx · 仅演示文本请求</div><pre><code>import { createAgent } from "./chat/demo/adapters/createAgent";
+
+function createProjectAgent(url: string, threadId: string) {
+  return createAgent({
+    transport: "sse", url,
+    options: {
+      agentId: "agent-a", threadId, handleRunErrors: true,
+      transport: {
+        serializeRun(input) {
+          const user = input.messages.findLast(m =&gt; m.role === "user");
+          return JSON.stringify({
+            threadId: input.threadId, runId: input.runId,
+            turnId: user?.id, message: user?.content,
+            context: {}, tools: input.tools,
+          });
+        },
+      },
+    },
+  });
+}</code></pre></div>
+        <p>同时把页面的 <code>url</code> 换成项目 SSE 地址。上面只保留文本字段。命令、引用、工具上下文与图表请沿用工作台的<a data-src="src/chat/demo/extension-poc/extensionPocRuntime.ts#L239">请求序列化逻辑</a>和<a data-src="src/chat/demo/extension-poc/extensionPocRuntime.ts#L116">来源配置</a>。<code>serializeChatStreamRun</code> 是文件内的私有函数。</p></details>
+      </div>
+
+      <h2 id="source">2. 将 Agent 适配为回答来源</h2>
+      <p><a href="#components/createAgUiAgentSource">createAgUiAgentSource</a> 同时提供运行入口和消息读取器。<code>SingleAgentRuntime</code> 为每次发送创建一轮问答，并把提问交给来源写入 Agent。</p>
+      <div class="code-box"><div>创建单 Agent 运行时</div><pre><code>import type { AbstractAgent } from "@ag-ui/client";
+import { createAgUiAgentSource, SingleAgentRuntime } from "./core";
+
+function createRuntime(agent: AbstractAgent) {
+  const source = createAgUiAgentSource&lt;string&gt;({ id: "main", agent });
+  return new SingleAgentRuntime&lt;string&gt;({
+    threadId: agent.threadId, source,
+    createInputMessage: (text, turnId) =&gt; ({
+      id: turnId + ":input", role: "user", content: text,
+    }),
+  });
+}</code></pre></div>
+      <p><strong>提问只写入一次。</strong>发送文本时，<code>AgUiAgentSource.run</code> 会使用 <code>context.inputMessage</code> 调用 <code>agent.addMessages()</code>。页面直接发给 Runtime 即可。</p>
+
+      <h2 id="cards">3. 注册卡片，挂载视图</h2>
+      <p><code>renderInput</code> 决定问题长什么样。<code>createFrameRenderer</code> 按 <code>message.role</code> 选择回答卡片，同一角色下按条件顺序取第一个匹配项。若没有匹配项且未传 <code>fallback</code>，默认渲染空内容。</p>
+      <div class="code-box"><div>文本消息的最小渲染规则</div><pre><code>import { ChatRuntimeView, createFrameRenderer } from "./core";
+import type { Message } from "@ag-ui/client";
+
+const textOf = (m: Message) =&gt;
+  "content" in m &amp;&amp; typeof m.content === "string" ? m.content : "";
+
+const renderer = createFrameRenderer({
+  cards: { assistant: ({ message }) =&gt; &lt;p&gt;{textOf(message)}&lt;/p&gt; },
+});
+
+function Messages({ runtime }: { runtime: ReturnType&lt;typeof createRuntime&gt; }) {
+  return &lt;ChatRuntimeView
+    runtime={runtime}
+    renderer={renderer}
+    renderInput={({ message }) =&gt; &lt;p&gt;{textOf(message)}&lt;/p&gt;}
+    loadingIndicator={&lt;span&gt;正在生成…&lt;/span&gt;}
+  /&gt;;
+}</code></pre></div>
+      <p>这套规则只显示纯文本。需要工具、工作流、图表或错误活动时，参考 <a data-src="src/chat/demo/demoRenderer.tsx">demoRenderer</a> 注册 <code>tool</code>、<code>activity</code> 等卡片。引用、预览等业务操作通过 <code>extensions</code> 和 <a href="#components/useChatExtensions">useChatExtensions</a> 提供。</p>
+
+      <h2 id="lifecycle">4. 发送、取消和释放</h2>
+      <p>每个会话拥有独立的 Runtime。在 React 的 effect 中创建它，切换会话或卸载时清理。完整示例使用会话键重建组件，用 <code>useSyncExternalStore</code> 订阅状态。</p>
+      <div class="code-box"><div>根据运行状态切换发送与停止按钮</div><pre><code>import { useSyncExternalStore } from "react";
+
+function Controls({ runtime }: { runtime: ReturnType&lt;typeof createRuntime&gt; }) {
+  const { status, activeTurnId } = useSyncExternalStore(
+    runtime.subscribe, runtime.getSnapshot,
+  );
+  if (status === "running") {
+    return &lt;button onClick={() =&gt; void runtime.cancel({ turnId: activeTurnId })}&gt;
+      停止本轮
+    &lt;/button&gt;;
+  }
+  return &lt;button disabled={status === "closed"} onClick={() =&gt; void runtime.send("你好")}&gt;
+    发送
+  &lt;/button&gt;;
+}</code></pre></div>
+      <p>会话结束时，标准版在清理函数里调用 <code>runtime.dispose()</code>。项目版调用 <code>controller.dispose()</code>，同时释放队列调度器、运行时和业务订阅。生成期间可禁用发送，也可以接入 <a href="#components/SubmissionQueue">SubmissionQueue</a>。等待完整回答请观察 <code>runtime.getSnapshot().status</code> 是否退出 <code>running</code>，失败详情在对应分支的 <code>error</code> 上。</p>
+      <h2 id="workbench">工作台怎样把这些组件组装起来？</h2>
+      <ol class="explain-list">
+        <li><a data-src="src/chat/demo/extension-poc/useChatSession.ts#L80">useChatSession</a> 按会话加载历史，创建 controller。切换会话时释放旧实例。</li>
+        <li><a data-src="src/chat/demo/extension-poc/extensionPocRuntime.ts#L93">SessionRuntime</a> 为 A、B 创建独立 Agent，分别绑定来源和消息列表。它把两个来源传给 CompareChatRuntime，并创建队列调度器。</li>
+        <li><a data-src="src/chat/demo/extension-poc/useChatSession.ts#L102">controller.queue.enqueue({ text })</a> 接收输入。关闭对比时只投给 agent-a，开启时同一轮并发请求 A、B。</li>
+        <li><a data-src="src/chat/demo/extension-poc/ExtensionPocPage.tsx#L152">ExtensionPocPage</a> 把 controller.runtime、demoRenderer、renderDemoInput 和 sessionExtensions 传给 ChatRuntimeView。导航轨与消息区并列。</li>
+      </ol>
+      <details>
+        <summary>怎样从单 Agent 扩展到 A/B 两路回答？</summary>
+        <p>为每个 Agent 使用不同的 threadId 和来源对象，把两个来源传给 CompareChatRuntime。发送时用来源标识筛选，选择和取消时使用本轮返回的分支 ID。</p>
+        <div class="code-box"><div>在同一轮启动两个来源</div><pre><code>import { CompareChatRuntime, createAgUiAgentSource } from "./core";
+import { HttpAgent } from "@ag-ui/client";
+
+const sources = ["agent-a", "agent-b"].map(branchId =&gt; ({
+  branchId,
+  source: createAgUiAgentSource&lt;string&gt;({
+    id: branchId,
+    agent: new HttpAgent({
+      url: "/api/" + branchId,
+      threadId: "session-1:" + branchId,
+    }),
+  }),
+}));
+const runtime = new CompareChatRuntime&lt;string&gt;({
+  threadId: "session-1", sources,
+  createInputMessage: (content, id) =&gt; ({ id: id + ":input", role: "user", content }),
+});
+
+const handle = await runtime.send("比较两份回答");
+// 只发给 A 时，改用 runtime.send(text, { branchIds: ["agent-a"] })。
+// 用户选择第一份回答时调用 runtime.selectBranch(handle.turnId, handle.branchIds[0])。</code></pre></div>
+        <p>示例中的两个 URL 是占位符。若选中后仍要同时显示两路回答，传入 <code>showOnlySelectedBranch={false}</code>。</p>
+      </details>
+      <details>
+        <summary>为什么 Agent 有历史，界面却是空的？</summary>
+        <p>Agent 的 <code>initialMessages</code> 保存正文，Runtime 的 <code>historyMessages</code> 或 <code>historyTurns</code> 恢复问题和分支结构。两边需要使用相同消息 ID。只有一边初始化，会缺少另一边的数据。</p>
+        <p>多来源可使用 <a href="#components/createMultiBranchHistoryTurns">createMultiBranchHistoryTurns</a>，按业务轮次 ID 对齐不同 Agent 的回复。<a data-src="src/chat/demo/extension-poc/extensionPocRuntime.ts#L106">工作台历史恢复</a></p>
+      </details>
+      <details>
+        <summary>为什么有事件却没有回答，或一直显示生成中？</summary>
+        <p>依次检查 <code>TEXT_MESSAGE_START</code> 与正文增量是否共用 messageId、<code>agent.messages</code> 是否出现 assistant 消息、分支读取器是否能读到它，以及 renderer 是否注册了对应角色。</p>
+        <p>正文结束后仍需收到 <code>RUN_FINISHED</code> 或 <code>RUN_ERROR</code> 并结束流。在项目协议中，<code>streaming_completed</code> 后还要发 <code>completed</code> 或 <code>error</code>。</p>
+      </details>
+    </article>
+
+    <article id="demo" data-source="src/core/chat/view/ChatRuntimeView.tsx#L57" hidden>
+      <h1>运行接入示例</h1>
+      <p class="lead">点击“发送示例问题”，对照回答、分支状态和事件顺序。这里用模拟 SSE 响应驱动真实的 AG-UI 客户端、SingleAgentRuntime 和 ChatRuntimeView。</p>
+      <div class="live-demo" id="live-demo"><p>正在加载本地示例…</p></div>
+      <div class="demo-note"><i data-icon="lock"></i><span>消息只在当前页面内处理，回复使用固定文本。切换接口、重置或离开本节都会释放当前会话。</span></div>
+      <h2>可以验证的三种行为</h2>
+      <ol class="explain-list">
+        <li><strong>正常回答。</strong>项目 SSE 模式会先看到 RAW，再看到转换后的 AG-UI 事件。切到标准 AG-UI 后，HttpAgent 直接解析协议事件。两种路径共用同一套卡片。</li>
+        <li><strong>中途取消。</strong>在回答生成时点击“停止”。当前分支进入 cancelled，已经显示的文字保留。标准模式下，SDK 可能同时记录带有 Cancelled 的 RUN_ERROR，Core 仍将本分支标为取消。</li>
+        <li><strong>运行失败。</strong>勾选“模拟失败”后发送。观察 RUN_ERROR 与分支状态。取消勾选后可以重新提问。</li>
+      </ol>
+      <details id="example-code">
+        <summary>完整 React 接入代码 · CoreChatExample.tsx</summary>
+        <div class="code-box"><div>src/CoreChatExample.tsx</div><pre><code id="full-example"></code></pre></div>
+      </details>
+      <p>演示中的两个模式都使用单个 Agent，方便对照协议。<a href="./architecture/example/ProjectChatExample.tsx" download>项目 SSE 版</a>还演示了工作台的队列与 A/B 开关。下载的标准版通过 HttpAgent 请求真实接口。上方演示通过可注入的 <code>fetch</code> 在本地生成响应，复用标准版的 <code>createRuntime</code> 与 <code>ChatPanel</code>。</p>
+      <div class="actions"><a href="./architecture/example/CoreChatExample.tsx" download class="primary"><i data-icon="download"></i>下载完整 TSX</a><a href="#integration/project" class="secondary">查看项目 SSE 接法<i data-icon="arrow"></i></a></div>
+    </article>
+
+    <article id="components" data-source="src/core/index.ts" hidden>
+      <h1>组件索引</h1>
+      <p class="lead">图中 146 个节点覆盖 <code>src/core</code> 中的五个模块。其中 70 个是入口导出的函数、类和常量，其余是关键类型、内部实现与工具绑定返回值。</p>
+      <div class="filter-head">
+        <label class="catalog-query"><i data-icon="search"></i><input type="search" id="catalog-q" placeholder="按组件名、用途或路径搜索" aria-label="搜索组件索引" autocomplete="off" spellcheck="false"></label>
+        <select id="category" aria-label="按职责筛选"><option value="">所有职责</option></select>
+        <select id="kind" aria-label="按公开范围筛选">
+          <option value="">全部范围</option>
+          <option>公开导出</option><option>类型契约</option><option>内部实现</option><option>React 绑定返回</option>
+        </select>
+      </div>
+      <div class="result-line"><span id="result-count" aria-live="polite"></span><button class="link-button" id="clear-catalog">清除筛选</button><button class="link-button" data-zoom="components"><i data-icon="expand"></i>查看组件全图</button></div>
+      <div id="catalog"></div>
+    </article>
+
+    <article id="downloads" data-source="src/core/index.ts" hidden>
+      <h1>图纸与源码</h1>
+      <p class="lead">架构图展示 ChatRuntime 如何处理 AG-UI 事件，以及 ChatRuntimeView 如何将消息渲染到界面。两份 React 示例分别演示如何接入标准 AG-UI 接口和自定义 SSE 事件流。</p>
+      <div class="files">
+        <div><i data-icon="book"></i><div><strong>Core 架构图册</strong><p>PDF · 7 页，含页内导航、书签和组件分区放大。</p></div><a href="./architecture/core-architecture.pdf" target="_blank" rel="noopener">打开<i data-icon="external"></i></a><a href="./architecture/core-architecture.pdf" download>下载 PDF<i data-icon="download"></i></a></div>
+        <div><i data-icon="edit"></i><div><strong>可编辑图纸</strong><p>draw.io · 7 页，组件和连线可单独调整，悬停查看源码位置。</p></div><a href="./architecture/core-architecture.drawio" download>下载 draw.io<i data-icon="download"></i></a></div>
+        <div><i data-icon="boxes"></i><div><strong>核心架构总览</strong><p>PNG · AG-UI、ChatRuntime 和视图层的分工。</p></div><button class="link-button" data-zoom="overview">预览<i data-icon="expand"></i></button><a href="./architecture/core-overview.png" download>下载 PNG<i data-icon="download"></i></a></div>
+        <div><i data-icon="flow"></i><div><strong>组件流转图</strong><p>PNG · 从输入、调度、协议转换到卡片渲染。</p></div><button class="link-button" data-zoom="flow">预览<i data-icon="expand"></i></button><a href="./architecture/core-flow.png" download>下载 PNG<i data-icon="download"></i></a></div>
+        <div><i data-icon="list"></i><div><strong>146 个组件全图</strong><p>PNG · 组件名称、用途和公开范围。</p></div><button class="link-button" data-zoom="components">预览<i data-icon="expand"></i></button><a href="./architecture/core-components.png" download>下载 PNG<i data-icon="download"></i></a></div>
+        <div><i data-icon="code"></i><div><strong>ProjectChatExample.tsx</strong><p>React · 项目 SSE 适配器、提交队列与 A/B 两路回答。</p></div><a href="#integration/project">接入<i data-icon="arrow"></i></a><a href="./architecture/example/ProjectChatExample.tsx" download>下载 TSX<i data-icon="download"></i></a></div>
+        <div><i data-icon="code"></i><div><strong>CoreChatExample.tsx</strong><p>React · 标准 AG-UI 客户端与单 Agent 聊天界面。</p></div><a href="#demo">演示<i data-icon="play"></i></a><a href="./architecture/example/CoreChatExample.tsx" download>下载 TSX<i data-icon="download"></i></a></div>
+      </div>
+      <h2>图册各页</h2>
+      <ol class="page-list">
+        <li><a href="./architecture/core-architecture.pdf#page=1">架构总览</a>　核心模块之间怎样协作</li>
+        <li><a href="./architecture/core-architecture.pdf#page=2">组件全图</a>　每个组件的名称和职责</li>
+        <li><a href="./architecture/core-architecture.pdf#page=3">发送与分支</a>　同一个问题怎样交给两个 Agent</li>
+        <li><a href="./architecture/core-architecture.pdf#page=4">流式更新</a>　状态和正文如何分别传递</li>
+        <li><a href="./architecture/core-architecture.pdf#page=5">视图与卡片</a>　消息如何变成 React 组件</li>
+        <li><a href="./architecture/core-architecture.pdf#page=6">通用模块</a>　队列、前端工具和本地存储</li>
+        <li><a href="./architecture/core-architecture.pdf#page=7">全程流转</a>　从输入到回答，再到下一次调度</li>
+      </ol>
+      <p class="aside-note">源码链接对应 GitHub 仓库的 <a data-src="src/core/index.ts">c7d609a</a> 版本，查看源码需要仓库访问权限。页面、图纸和运行示例均可离线使用。<a href="./architecture/example/THIRD-PARTY-LICENSES.txt">第三方许可</a></p>
+    </article>
+    <nav id="prev-next" aria-label="相邻章节"></nav>
+  </main>
+</div>
+
+<dialog id="search-dialog" aria-label="搜索文档和组件">
+  <form method="dialog"><i data-icon="search"></i><input type="search" id="search-input" placeholder="搜索章节、组件名或用途" autocomplete="off" aria-label="输入搜索词" spellcheck="false"><button aria-label="关闭搜索"><kbd>Esc</kbd></button></form>
+  <div id="hits"></div>
+  <footer>↑ ↓ 选择　 Enter 打开　 Esc 关闭</footer>
+</dialog>
+<dialog id="viewer" aria-labelledby="figure-name">
+  <div class="zoom-controls">
+    <b id="figure-name">图纸</b>
+    <select id="map-area" hidden aria-label="放大组件分区"><option value="">全部组件</option></select>
+    <button id="smaller" class="icon-button" aria-label="缩小"><i data-icon="minus"></i></button>
+    <button id="fit" aria-label="适应窗口">适应</button>
+    <button id="larger" class="icon-button" aria-label="放大"><i data-icon="plus"></i></button>
+    <a id="image-dl" class="icon-button" download aria-label="下载图片"><i data-icon="download"></i></a>
+    <button id="exit-image" class="icon-button" aria-label="关闭预览"><i data-icon="close"></i></button>
+  </div>
+  <div class="image-pane" tabindex="0"><div id="poster"><img id="image-view" alt="" draggable="false"><span hidden id="spot" aria-hidden="true"></span></div></div>
+</dialog>
+<div id="toast" role="status"></div>
+<noscript>请启用 JavaScript 阅读所有章节，或直接打开<a href="./architecture/core-architecture.pdf">七页架构图册</a>。</noscript>
+</body>
+</html>

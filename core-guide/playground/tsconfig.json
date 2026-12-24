@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.app.json",
+  "compilerOptions": {
+    "rootDirs": [".", "../site/architecture/example", "../site/en/architecture/example", "../../src"],
+    "tsBuildInfoFile": "../../node_modules/.tmp/core-guide.tsbuildinfo"
+  },
+  "include": ["./*.tsx", "./*.ts", "../site/architecture/example/*.tsx", "../site/en/architecture/example/*.tsx"]
+}
